@@ -2454,6 +2454,21 @@
 - 详见 `LONGEST6_PARSER.md`、`experiments/ad_models/README.md` 7eh。
 - 本轮未跑 CARLA/GPU；只读 Python/XML + CPU 契约校验。
 
+### Round 168（本轮补检：PACR evaluator sensor validation 路径）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，对 Round 166 的 PACR sensor profile 补检本地评测验证路径；不是新论文。
+- 事实：
+  - `tools/evaluate.py` → `b2d_pacr.queue.execute` → `runner.py` 启动 `leaderboard_evaluator.py`；
+  - runner **不传 `--track`**；evaluator 默认 `--track SENSORS`；DiffAD agent `self.track = Track.SENSORS`；
+  - evaluator 在 sensor 初始化时调用 `validate_sensor_configuration(self.sensors, track, args.track)`；
+  - `SENSORS_LIMITS`: camera 8 / LiDAR 2 / **radar 4**；`QUALIFIER`: 4/1/2；**5 radar 在任何常规 track 下都超限**（MAP 也用 SENSORS_LIMITS）；
+  - S7 6V+1L+5R → `SensorConfigurationInvalid: Too many sensor.other.radar used! ...`；**本地 evaluate.py 不绕过验证**。
+- 结论：S7 不能直接跑 PACR；必须先去掉/合并一个 radar（≤4）或改验证逻辑（不建议）。Round 166 的开放问题已关闭。
+- 新增快照 `repos/ad_models/pacr/bench2drive_pacr/{leaderboard_evaluator.py,runner.py,queue.py,tools_evaluate.py,diffad_agent.py}`、`test_pacr_evaluator_validation.py`、`PACR_EVALUATOR_VALIDATION.md`。
+- 未证明：真实 CARLA/evaluator 异常触发、ROS/其他 agent track、修改建议的运行时效果。**CPU-only；未跑 CARLA/GPU**。
+- 详见 `PACR_EVALUATOR_VALIDATION.md`、`experiments/ad_models/README.md` 7ei。
+- 本轮未跑 CARLA/GPU；只读 Python 源码 + CPU 契约校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2677,6 +2692,8 @@
 219. **S7 5 radar 超过 PACR challenge 限制**：QUALIFIER 2 radar/4 cam；SENSORS 4 radar/8 cam；S7 6V+1L+5R 在 SENSORS 仍超 radar 限；van CAM_FRONT radius 3.75 >3.0（未设 SAVE_PATH 时）。
 220. **实际 carla_garage RouteParser 可解析 36/36 Longest6 split 文件**：stub CARLA 下合计 1466 keypoints / 429 scenarios；per-file keypoints/scenarios 与 XML 一致；weather 非空。
 221. **combined longest6.xml 被同一 parser 直接拒绝**：因无 `<waypoints>/<scenarios>`，抛 AttributeError `NoneType has no attribute iter`；不是静默 0 scenario。
+222. **PACR 本地 evaluate.py 不绕过 sensor validation**：tools/evaluate.py → queue → runner → leaderboard_evaluator.py；runner 不传 --track，默认 SENSORS；DiffAD track=SENSORS；validate_sensor_configuration 被调用。
+223. **S7 5 radar 会被 PACR evaluator 拒绝**：SENSORS 上限 radar 4（camera 8/LiDAR 2）；MAP 也用 SENSORS_LIMITS；5 radar 必抛 SensorConfigurationInvalid；需先去/并一个 radar。
 
 ## 4. 未做 / 待办
 
@@ -2729,7 +2746,7 @@
 | P3 | UNIVERSE reference | NeurIPS 2026；Apache-2.0 code；9.33GiB ckpt+Wan2.2；B2D 开环 zero-shot L2 1.33/碰撞 1.19%；前视480×832；非闭环 | 否（开环/非6V/重） |
 | P3 | FIVE-VLA 1V candidate | NeurIPS 2026；641M；B2D 90.95/77.27；F2D Gen 77.5/67.0；A100 29.96fps；仅单前视；checkpoint Coming soon | 1V fallback（待权重/6V不匹配） |
 | P3 | Safe2Drive eval env | arXiv 2606.00191；100=75 work-zone+10 jaywalking+15 occluded-VRU；B2D evaluator；LEAD 94.70→39.95，SimLingo 85.07→41.00；SDS 11.85/15.27；code 未发布 | 评测环境（非模型；未跑） |
-| P1 | PACR regularizer | arXiv 2612.03194；Apache-2.0 loss+weights；P≥4；880 episodes；CARLA0.9.15/3090；**CPU smoke pass on S7 6×2**；**sensor profile: passenger native, 5 radar > challenge max 4**；DiffAD Van +5.2 DS/+8.2 SR | 高优先级（待真实轨迹/自定义 sensor profile） |
+| P1 | PACR regularizer | arXiv 2612.03194；Apache-2.0 loss+weights；P≥4；880 episodes；CARLA0.9.15/3090；**CPU smoke pass on S7 6×2**；**sensor profile: passenger native, 5 radar > challenge max 4; local evaluate.py also validates**；DiffAD Van +5.2 DS/+8.2 SR | 高优先级（需去/并 radar 后评测） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -2915,6 +2932,7 @@
 - 第 165 轮只读/生成：arXiv 2611.23813 PDF/HTML；新增 `repos/ad_models/swift/` + CPU-only `test_swift_contract.py` + `SWIFT_NOTE.md`。
 - 第 166 轮只读/执行：`lensfa-lzd/Bench2Drive-PACR` 的 `configs/vehicles.yaml`、`weather_friction.yaml`、`b2d_pacr/vehicles.py`、`agent_wrapper.py` + 本地 S7 rig JSON；新增 `repos/ad_models/pacr/bench2drive_pacr/` + CPU-only `test_pacr_sensor_profile.py` + `PACR_SENSOR_PROFILE.md`。
 - 第 167 轮只读/执行：真实 `carla_garage` `RouteParser` + Longest6 split/combined XML + CARLA stub；新增 `test_longest6_parser.py` + `LONGEST6_PARSER.md`。
+- 第 168 轮只读/执行：`Bench2Drive-PACR` `tools/evaluate.py`、`runner.py`、`queue.py`、`leaderboard_evaluator.py`、`agent_wrapper.py`、`agents/diffad/agent.py`；新增 `test_pacr_evaluator_validation.py` + `PACR_EVALUATOR_VALIDATION.md`。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
