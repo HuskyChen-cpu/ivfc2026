@@ -135,6 +135,13 @@
 - 本地 smoke（`experiments/rl_algorithms/preference_reward_model_smoke/`，3 seeds，CPU 4.24 s）：4 维合成特征隐藏 reward 权重 [1,.4,.8,.3]；clean pair_acc .998/Pearson .999/regret .0006；symmetric flip .2 pair_acc .983/Pearson .994/regret .0018；**comfort bias .2 pair_acc .934/Pearson .966/regret .0130，comfort 权重 .40→.81**；仅 reward model，不是 PbRL 策略训练/性能。
 - IVFC：P3 研究候选，适合未来舒适/风格偏好 reward（需人类/规则偏好数据），不能替代 failure/cost 数据与 shield；r16 无偏好标签/原始动作/CARLA；第一版仍手工 reward + cost critic + shield。详见 `preference_based_rl_survey.md`。
 
+## 5h. Off-Policy Evaluation（OPE，补充 2026-12-15）
+
+- 新增 `off_policy_evaluation_survey.md`：DM/FQE、IS/PDIS/WIS/SNIPS、DR（Dudík 2011/2015；Jiang & Li 2016）、DICE/DualDICE（Nachum 2019 arXiv:1906.04733；Yang 2020 arXiv:2007.03438）、高置信 OPE；Voloshin 2019/2021 OPE benchmark（arXiv:1911.06854，COBS/OPE-tools）。
+- 核心：support/overlap（`π_e>0 ⇒ π_b>0`）、propensity 已知/可估、长时程/连续动作方差、DM misspecification bias、DR 双稳健但需 support、DICE behavior-agnostic 但超参/函数逼近敏感；OPE 估期望回报不能替代安全/稀有事件/闭环。
+- 本地 contextual bandit smoke（`ope_contextual_bandit_smoke/`，3 seeds×200 reps，CPU 0.28 s）：true value .6300；p_b=.5/.1/.05；DM misspecified bias -.281/-.280/-.279（RMSE ~.282）；IPS std .032/.075/.112；SNIPS .030/.053/.075；DR std .022/.037/.054、bias ~-.002；support 变窄方差增大；仅 contextual bandit。
+- IVFC：OPE 可作 mock/日志上的离线候选筛选/诊断（DR/FQE/DICE），但 r16 当前缺 reward/动作/propensity 与失败数据；support 不足、不能证明安全；第一版仍闭环 mock/CARLA + Pareto/comfort/safety 评估 + 失败数据/shield；排 P2/P3 评估工具。详见 `off_policy_evaluation_survey.md`。
+
 ## 6. 算法对比
 
 | 算法 | 是否查 OOD 动作 | 关键超参 | 数据要求 | 稳定性 | 离线-to-online | IVFC 优先级 |

@@ -177,6 +177,19 @@
 | P3 | GAIfO / Imitation from Observation | 经典 IfO 线 | imitation 库/文献 | observation-only 对抗模仿；训练不稳、需交互 |
 | P3 | 本地 smoke: bco_inverse_dynamics_smoke | `experiments/rl_algorithms/bco_inverse_dynamics_smoke/` | — | 2D point-mass PD 专家；det: IDM MSE .0033/BC(inferred) .0041/oracle .0013；noise .05: IDM .0182；10.90 s；仅 toy |
 
+## 5i. 离策略评估 / OPE（补充 2026-12-15）
+
+| 优先级 | 论文/方法 | 链接 | 代码/实现 | 备注 |
+|---|---|---|---|---|
+| P2 | Empirical Study of Off-Policy Policy Evaluation for RL | https://arxiv.org/abs/1911.06854 | https://github.com/clvoloshin/OPE-tools | Voloshin et al. 2019/NeurIPS D&B 2021；OPE benchmark/COBS；系统比较 IS/DR/FQE/DICE 等；没有单一最优 |
+| P2 | Doubly Robust Policy Evaluation and Learning | https://arxiv.org/abs/1103.4601 | 无统一库 | Dudík/Langford/Li ICML 2011；contextual bandit DR；模型或 propensity 正确则一致 |
+| P2 | Doubly Robust Policy Evaluation and Optimization | https://arxiv.org/abs/1503.02834 | 无统一库 | Dudík et al. 2015；序列决策 DR |
+| P2 | Doubly Robust Off-policy Value Evaluation for RL | ICML 2016（Jiang & Li） | 无统一库 | PDIS/DR 序列版本；长时程+propensity |
+| P3 | MAGIC: Data-Efficient Off-Policy Policy Evaluation | ICML 2016（Thomas & Brunskill） | 无统一库 | 混合 IS/DR；bias-variance 权衡 |
+| P2 | DualDICE / DICE | https://arxiv.org/abs/1906.04733 / https://arxiv.org/abs/2007.03438 | 参考实现分散 | DualDICE（NeurIPS 2019）behavior-agnostic 稳态分布纠正；DICE（NeurIPS 2020）regularized Lagrangian；不需显式 propensity，但需 reward/转移/特征覆盖 |
+| P3 | High-Confidence OPE / FQE | AAAI 2015（Thomas et al.）等 | 参考实现分散 | OPE 置信界/Fitted Q Evaluation；安全策略筛选；方差大/模型依赖 |
+| P2 | 本地 smoke: ope_contextual_bandit_smoke | `experiments/rl_algorithms/ope_contextual_bandit_smoke/` | — | true .6300；DM misspec bias -.28；p_b .5/.1/.05：IPS std .032/.075/.112、SNIPS .030/.053/.075、DR .022/.037/.054；0.28 s；仅 contextual bandit |
+
 ## 6. CARLA / 自动驾驶
 
 | 优先级 | 论文/项目 | 链接 | 代码 | 备注 |
@@ -202,6 +215,7 @@
 11. 稀疏奖励/探索/课程可看 `exploration_curriculum_survey.md`；IVFC 先靠任务先验/硬参数/包络，探索 bonus/自动课程排 P3，安全关键任务需 shield。
 12. 多目标/Pareto 评估与偏好条件策略可看 `multi_objective_rl_survey.md`（Envelope Q-learning/PGMORL/ε-constraint）；安全仍是约束+shield，不是可 trade-off 目标；排 P3。
 13. r16 无原始动作的候选路线可看 `observation_only_imitation_survey.md`（BCO/VPT/LAPO/IDM）；需少量动作标注/CARLA/mock 对齐与可辨识动力学，仍解决不了 reward/cost，排 P3。
+14. 离线候选筛选/OPE 可看 `off_policy_evaluation_survey.md`（IS/SNIPS/DR/FQE/DICE/DualDICE/COBS）；需要 reward/动作/propensity/support，不能替代安全/闭环，排 P2/P3 评估工具。
 
 ## 8. 备注
 

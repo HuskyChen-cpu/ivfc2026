@@ -2613,6 +2613,23 @@
 - 详见 `HUGSIM_ENV_NOTE.md`、`SGDRIVE_NOTE.md`、`experiments/ad_models/README.md` 7eq。
 - 本轮未跑 CARLA/GPU；只读论文/abs + GitHub 源码/config snapshot + CPU 契约校验。
 
+### Round 177（本轮新增：WorldRFT）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **WorldRFT**（AAAI 2026，arXiv 2512.19133v1）论文/仓库可用性/契约检查。
+- 事实：
+  - **WorldRFT: Latent World Model Planning with Reinforcement Fine-Tuning for Autonomous Driving**，AAAI 2026；arXiv **2512.19133v1**（2025-12-22）；中科院自动化所/国科大/理想汽车；paper arXiv nonexclusive；
+  - **repo `pengxuanyang/WorldRFT` Apache-2.0 commit `e59a4b99`（2025-12-23）目前仅含 LICENSE + 150 字节 `readme.md`**（"unable to organize the code in time... uploaded soon"），**0 个 Python 文件、无 config/权重**；不可复现/不可部署；
+  - 方法：冻结 **VGGT** 3D geometry tokens + ResNet 特征融合（SWE）+ Grounded-SAM 伪语义；层级规划分解 **target region（Laplace）/spatial path/temporal trajectory** 查询交互；**local-aware iterative refinement K=3**（相机投影 + deformable conv 局部特征）；**GRPO** 轨迹高斯化 + 碰撞 reward `-1/0`（G=10，KL0.1/ref 0.12/entropy0.1，lr3e-6）；
+  - 输入/输出：NAVSIM 输入 **front/front-left/front-right 3 路前视拼接 256×1024**（ResNet-34，非 fixed-rig 6V），spatial path 50 点@2m，temporal 8 点@0.5s（4s）；nuScenes 6 路 surround 360×640（ResNet-50 + VGGT 294×518），3s 6 点@0.5s；无 LiDAR；
+  - 训练：NAVSIM IL 100 epochs + GRPO 10 epochs，**8×RTX 3090** batch64；nuScenes 12 epochs 8×RTX3090 batch8 lr5e-5；
+  - 结果：NAVSIM camera-only **PDMS 87.0（IL）/ 87.8（RFT）**（NC97.8/DAC96.8/TTC94.0/Comf100/EP81.7）；nuScenes +RFT avg L2 0.48m/collision **0.05%**（+RFT† ego status 0.33m/0.04%；相对 LAW 0.30% 降约 83%）；
+  - 无 CARLA/B2D，无 work-zone/S5 评测。
+- 结论：WorldRFT 的 VGGT 3D 先验、层级规划分解、local-aware refinement、Gaussianized GRPO 碰撞奖励可作 S7/S5 训练/架构参考；训练用 8×3090 比 32×H20 更接近现有硬件，但 repo 无代码/权重、NAVSIM 3 前视拼接非 6V；只进 watchlist。
+- 新增 `repos/ad_models/worldrft/`（FACTS/ABSTRACT/SOURCE/repo_audit + LICENSE/readme.md）、`WORLDRFT_NOTE.md`、`test_worldrft_contract.py`。
+- 未证明：代码/权重存在性（当前无）、本地模型/训练/推理、3090 适配、S7 6V 坐标、CARLA/B2D、S5 work-zone。**CPU-only；未跑 CARLA/GPU**。
+- 详见 `WORLDRFT_NOTE.md`、`experiments/ad_models/README.md` 7er。
+- 本轮未跑 CARLA/GPU；只读论文 PDF/abs + GitHub 仓库 snapshot + CPU 契约检查。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2866,6 +2883,9 @@
 249. **SGDrive（CVPR 2026）InternVL3-2B 层级世界认知 + DiT，NAVSIM PDMS 87.4 IL / 91.1 RL，v2 EPDMS 86.2**：arXiv 2601.05640v2；repo MIT commit `d25cdce`；实际输入为 **4 帧历史前视 cam_f0**（非 4 路相机）、status 8 维、输出 8×3 @0.5s 4s；navhard_two_stage IL 27.1。
 250. **SGDrive 工程/权重限制**：`cam_type='single'` 在 agent 中仅签名出现且未使用；eval 需独立 VLM_PATH + DiT CHECKPOINT 且 `cache_hidden_state=True`，docs 警告 hidden-state cache **1–2 TB 磁盘**；论文 32×H20；HF 权重链接存在但 README/docs 有 "(coming soon)" 矛盾、HF API 超时未核；仅 NAVSIM，无 CARLA/B2D。
 251. **HUGSIM / SGDrive 均为 watchlist/参考**：HUGSIM 非 CARLA/无 LiDAR/无 work-zone，需 CUDA/3DGS 资产；SGDrive 单前视 2B VLM+DiT、非 6V、无 work-zone；不替代 S7 6V 主候选/S5 教师路线。
+252. **WorldRFT（AAAI 2026）repo 仅占位 readme，无 code/weights**：arXiv 2512.19133v1；repo Apache-2.0 commit `e59a4b99` 仅 LICENSE + 150 字节 readme（"code uploaded soon"），0 个 Python 文件/config/权重；不可复现/不可部署。
+253. **WorldRFT 方法/结果**：冻结 VGGT + ResNet SWE + Grounded-SAM；target region(Laplace)/spatial path/temporal trajectory 层级查询 + K=3 local-aware refinement；GRPO 轨迹高斯化 + 碰撞 reward -1/0；NAVSIM 3 前视拼接 256×1024（非 6V）PDMS 87.0 IL/87.8 RFT；nuScenes RFT collision 0.05%（0.33m/0.04% 含 ego status）；8×RTX3090 训练，无 CARLA/B2D/work-zone。
+254. **WorldRFT 只进训练/架构 watchlist**：层级规划、VGGT 几何先验、local refinement、Gaussianized GRPO 可借鉴；无官方实现、输入非 fixed-rig 6V、无 CARLA/B2D/S5 评测，不替代 S7 6V 主候选。
 
 ## 4. 未做 / 待办
 
@@ -2929,6 +2949,7 @@
 | P3 | ExploreVLA watchlist | ECCV 2026；单前视256×448 2帧；Show-o+RGB/depth dense监督+entropy GRPO；PDMS90.4/93.7 best-of-6；EPDMS88.8；只发Stage1 SFT权重(88.5)；HUGSIM非CARLA | 架构/RL探索参考（非6V/无CARLA/B2D） |
 | P3 | HUGSIM env watchlist | arXiv 2412.01718v1；3DGS Gymnasium 模拟器非CARLA；6相机800×450前FOV65.12°近fixed-rig；无LiDAR/radar；action acc/steer_rate@4Hz；FIFO/400步/CLI uniad-vad-ltf；CUDA/3DGS资产重；无work-zone | 非CARLA视觉闭环候选（暂不投入） |
 | P3 | SGDrive watchlist | CVPR 2026；InternVL3-2B+DiT；4帧cam_f0；8×3 traj；NAVSIM PDMS 87.4/91.1、v2 86.2、navhard27.1；cam_type未使用；1–2TB缓存/32×H20；权重未核 | 层级世界认知架构参考（非6V/无CARLA/B2D） |
+| P3 | WorldRFT watchlist | AAAI 2026；VGGT+ResNet+层级 target/path/traj+K3 local refine+GRPO碰撞reward；NAVSIM 87.0 IL/87.8 RFT（3前视拼接256×1024）；nuScenes 0.05%；repo仅占位readme无code/weights；8×3090训练 | 训练/架构参考（不可复现，非6V/无CARLA） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -3123,6 +3144,7 @@
 - 第 174 轮只读/生成：arXiv 2305.10507 ReasonNet/DOS 资料、arXiv 2604.04198v2 DriveVA PDF/abs、GitHub `opendilab/DOS` commit `59ffe335` + `xiaomi-mlab/DriveVA` commit `a6e6b225` 源码/config snapshot + repo_audit；新增 `repos/ad_models/{dos,driveva}/` + `test_dos_benchmark.py` + `test_driveva_contract.py` + `DOS_BENCHMARK.md` + `DRIVEVA_NOTE.md`；无权重下载。
 - 第 175 轮只读/生成：arXiv 2604.02714v2 ExploreVLA PDF/abs、GitHub `zihaosheng/ExploreVLA` commit `8b35212` sparse snapshot + repo_audit；新增 `repos/ad_models/explorevla/` + `test_explorevla_contract.py` + `EXPLOREVLA_NOTE.md`；未下载 HF 权重。
 - 第 176 轮只读/生成：arXiv 2412.01718v1 HUGSIM PDF/abs、arXiv 2601.05640v2 SGDrive PDF/abs、GitHub `hyzhou404/HUGSIM` commit `62c690d` + `LogosRoboticsGroup/SGDrive` commit `d25cdce` sparse snapshot + repo_audit；新增 `repos/ad_models/{hugsim,sgdrive}/` + `test_hugsim_contract.py` + `test_sgdrive_contract.py` + `HUGSIM_ENV_NOTE.md` + `SGDRIVE_NOTE.md`；无权重/资产下载。
+- 第 177 轮只读/生成：arXiv 2512.19133v1 WorldRFT PDF/abs、GitHub `pengxuanyang/WorldRFT` commit `e59a4b99` repo snapshot；新增 `repos/ad_models/worldrft/` + `test_worldrft_contract.py` + `WORLDRFT_NOTE.md`；确认 repo 仅 LICENSE+占位 readme、无 code/weights。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
