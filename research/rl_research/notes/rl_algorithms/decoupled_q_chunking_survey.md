@@ -27,7 +27,7 @@ DQC 的核心：**把 critic 的 chunk 长度 h 与 policy 的 chunk 长度 `ha 
 ### 3.1 四个网络/模块（官方 `agents/dqc.py`）
 
 1. **Chunk critic** `Q_φ(s_t, a_{t:t+h})`：长 chunk critic（K=2 ensemble），sigmoid 输出（goal-conditioned 成功概率，值域 [0,1]）。目标：
-   `target_v = clip(r_h + γ^h · mask · V_target(s_{t+h}), 0, 1)`，`r_h` 为高价值转移的 (goal-conditioned) 奖励/backup；BCE loss。
+   `target_v = clip(r_h + γ^h · mask · V(s_{t+h}), 0, 1)`（V detach），`r_h` 为高价值转移的 (goal-conditioned) 奖励/backup；BCE loss。
 2. **Distilled partial critic** `Q^P_ψ(s_t, a_{t:t+ha})`：只吃短 chunk（`ac_action_dim = ha·A`）。用 **expectile 隐式最大化** 蒸馏自长 chunk critic：
    `L(ψ) = f_expectile^{κ_d}( Q̄_φ(s_t, a_{t:t+h}) - Q^P_ψ(s_t, a_{t:t+ha}) )`
    直观上让 `Q^P(s, a_short) ≈ max_{a_ext} Q_φ(s, [a_short, a_ext])`；官方实验 `κ_d=0.8`（代码默认 0.5，实验配置用 0.8）。

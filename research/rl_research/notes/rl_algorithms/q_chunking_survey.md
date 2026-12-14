@@ -118,6 +118,7 @@ L(θ) = E_w [ ( Q_θ(s_t, a_{t:t+h})
 - **Q-chunking = FQL 的动作块扩展**：`h=1` 即 FQL；`QC-FQL` 的 actor 是 chunk 版 FQL（flow + one-step distill + Q），critic 改为 chunk TD。
 - **FQL 本地结果**：随机 tensor loss smoke + 多峰 bandit smoke（alpha=10 500 步 0.73/Q Spearman .91，2000 步因 Q 漂移退化到 .61/.19）；加官方 `normalize_q_loss` 后 Q 不再爆炸，2000 步 success .657 / Spearman .761，但早期更慢、峰值在 1500 左右（详见 `fql_survey.md`、`fql_qnorm_smoke/README.md`）。这些都只是 toy，不能外推 r16/CARLA。
 - **IVFC chunk head 旧结果**：BC chunk head H=10 first-action MSE .000463→.000800；first-action loss 加权 λ=5 仅 .000763；temporal ensembling .000246 vs per-step .000204。结论仍是 per-step 动作头第一版不换 chunk；Q-chunking 的 chunk 是 RL 的“价值备份/探索单位”，若要试，先单独验证 critic/chunk TD 收益，不要和 BC 动作头混为一谈。
+- **直接后续 DQC（Decoupled Q-Chunking，arXiv:2512.10926）**：把 critic chunk h 与 policy chunk ha 解耦（如 h=25, ha=1/5），用 expectile 蒸馏 partial critic + best-of-N 抽取，避免 Q-chunking 长 chunk 开环执行的反应性/学习难题；6 个最难 OGBench GCRL 任务上 DQC 成功率 98/92/34/92/96/83（SHARSA 83/64/34/19/1/64；QC 20/35/0/48/20/28）。对 IVFC 的 per-step shield 更贴合，但同样受 r16 reward/transitions/cost 阻塞，仍 P2/P3；详见 `decoupled_q_chunking_survey.md`。
 
 ## 7. 参考
 

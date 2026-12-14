@@ -55,6 +55,7 @@
 | P1 | EDAC: Uncertainty-Based Offline RL with Diversified Q-Ensemble | https://arxiv.org/abs/2110.01548 | CORL | Q-ensemble + gradient diversity；d3rlpy 无实现 |
 | P2 | FQL: Flow Q-Learning | https://arxiv.org/abs/2502.02538 | https://github.com/seohongpark/fql （JAX, MIT） | flow BC + one-step distill + Q；ICML 2025；alpha 关键；r16 需 reward |
 | P2 | Q-chunking: Reinforcement Learning with Action Chunking | https://arxiv.org/abs/2507.07969 | https://github.com/ColinQiyangLi/qc （JAX, MIT） | 动作块空间 TD（h 步无偏备份）+ flow 行为约束（QC best-of-N / QC-FQL W2）；NeurIPS 2025；h=5 默认；IVFC 需 reward/transitions 且与 per-step shield 冲突，P2/P3 |
+| P2 | Decoupled Q-Chunking (DQC) | https://arxiv.org/abs/2512.10926 | https://github.com/ColinQiyangLi/dqc （JAX, MIT） | 解耦 critic chunk h=25 与 policy chunk ha=1/5；expectile 蒸馏 partial critic + best-of-N；OGBench 6 难任务 SOTA（2025-12 preprint）；理论 OLC/BOV；贴合 per-step 反应性但仍需 reward，P2/P3 |
 | P2 | TD7: For SALE — State-Action Representation Learning | https://arxiv.org/abs/2306.02451 | https://github.com/sfujim/TD7 | SALE + LAP + checkpoints + BC；d3rlpy/CORL 无实现 |
 | P1 | AWAC: Accelerating Online RL with Offline Datasets | https://arxiv.org/abs/2006.09359 | d3rlpy / CORL | 优势加权 BC，offline-to-online |
 | P2 | Cal-QL: Calibrated Offline RL Pre-Training | https://arxiv.org/abs/2303.05479 | d3rlpy / CORL | 校准保守性，适合先离线后在线 |
@@ -113,7 +114,7 @@
 2. IQL + TD3+BC（离线最小集）；
 3. Roach（CARLA RL 的观测/动作/奖励设计）；
 4. 项目 `ivfc_grpo.py` + `ivfc_rewards.py`（已有资产）；
-5. 需要时再看 CQL/Cal-QL、FQL（flow + one-step distill）、Q-chunking（动作块 RL，FQL 的 h-step 扩展）、DreamerV3/TD-MPC2、CPO/分层；
+5. 需要时再看 CQL/Cal-QL、FQL（flow + one-step distill）、Q-chunking（动作块 RL，FQL 的 h-step 扩展）、DQC（长 critic + 短 reactive 策略，Q-chunking 后续）、DreamerV3/TD-MPC2、CPO/分层；
 6. 有离线 cost/reward 标签后再看 offline model-based（MOReL/MOPO/COMBO/RAMBO）和 offline safe（COptiDICE/PDCA/Semi-gradient DICE）；
 7. 轨迹生成/规划（Trajectory Transformer / Diffuser / Decision Diffuser）只做 tiny 重建/延迟探针，不直接上 CARLA；
 8. HRL 先做“规则高层 + 固定低层”的 mock 对照，再考虑 HIRO/Option-Critic。

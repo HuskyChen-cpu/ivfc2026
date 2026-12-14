@@ -125,4 +125,5 @@ L_critic  = (Q_phi(s,a) - (r + gamma * Q_target(s', mu_omega(s',z'))))^2
 - 项目页：https://seohong.me/projects/fql/
 - 代码：https://github.com/seohongpark/fql
 - 官方 loss：`agents/fql.py` 的 `critic_loss` / `actor_loss` / `compute_flow_actions`
+- 后续：Q-chunking（arXiv:2507.07969，NeurIPS 2025）、Decoupled Q-Chunking（arXiv:2512.10926，2025-12；长 critic + 短 reactive 策略 + partial critic 蒸馏）
 - 相关：TD3+BC（arXiv:2106.06860）、CQL（arXiv:2006.04779）、Diffusion-QL、Consistency-AC、IFQL/IDQL（rejection sampling）

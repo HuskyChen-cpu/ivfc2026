@@ -104,6 +104,7 @@
 - 本地多峰 bandit smoke（3 seeds）：BC 0.50 good-mode；FQL alpha=10 在 500 步 0.73、Q Spearman .91；2000 步退化 0.61/.19，Q 漂移；alpha=1 基本不 shift。早停/Q 约束必要。详见 `experiments/rl_algorithms/fql_multimodal_smoke/`。
 - `normalize_q_loss` 对照（3 seeds）：alpha=10 + qnorm 把训练 Q 从 14–73 压到 ~1–2，2000 步 success .657/Spearman .761（baseline .607/.191），但早期更慢、峰值在 1500 步（.721/.869）；alpha=1+qnorm 仅 .596/.480。详见 `experiments/rl_algorithms/fql_qnorm_smoke/`。
 - 延伸 **Q-chunking（NeurIPS 2025，arXiv:2507.07969）**：把 FQL 扩展到 h 步 chunk 动作空间（chunk critic + h 步 TD，QC-FQL 38→86 vs FQL 37→58）；详见 `q_chunking_survey.md`，本线仅作 P2/P3 候选。
+- 再延伸 **Decoupled Q-Chunking（DQC，arXiv:2512.10926，2025-12）**：解耦 critic chunk h（如 25）与 policy chunk ha（1/5），expectile 蒸馏 partial critic + best-of-N 抽取；6 个最难 OGBench GCRL 任务比 SHARSA/QC 强（DQC 98/92/34/92/96/83）；理论依赖 OLC/BOV；本地 loss smoke finite（0.50 s）；IVFC 的 per-step shield/反应性更匹配，但仍 P2/P3、需 r16 reward；详见 `decoupled_q_chunking_survey.md`、`experiments/rl_algorithms/dqc_loss_smoke/`。
 - IVFC 优先级：**P2/P3**，等 r16 transitions/reward 可用后，先做 PyTorch FQL 小数据对照 ReBRAC/CQL；第一版仍 IQL/CQL/Cal-QL/ReBRAC。
 
 ## 6. 算法对比
