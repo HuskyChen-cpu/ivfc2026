@@ -2574,6 +2574,25 @@
 - 详见 `DOS_BENCHMARK.md`、`DRIVEVA_NOTE.md`、`experiments/ad_models/README.md` 7eo。
 - 本轮未跑 CARLA/GPU；只读论文/abs + GitHub 源码/config snapshot + CPU parser/契约/许可校验。
 
+### Round 175（本轮新增：ExploreVLA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **ExploreVLA**（ECCV 2026，arXiv 2604.02714v2，MIT 代码）论文/代码/checkpoint/契约检查。
+- 事实：
+  - 论文/会议：**ExploreVLA: Dense World Modeling and Exploration for End-to-End Autonomous Driving**，ECCV 2026；arXiv **2604.02714v2**（2026-06-29）；作者 Zihao Sheng, Xin Ye, Jingru Luo, Sikai Chen, Liu Ren（Bosch Research/BCAI；UW-Madison）；paper arXiv nonexclusive-distrib 1.0；repo MIT commit `8b35212`；
+  - 方法：基于 **Show-o**（Phi-1.5 + MAGVIT-v2，vocab 58498/codebook 8192）；**未来 RGB + 深度图离散 token 生成**做 dense 世界模型监督（深度来自 Metric3D-ViT-Giant2）；轻量 MLP action head；Stage 1 10 epochs 图像预训练 + 15 epochs 联合 SFT；Stage 2 **GRPO LoRA r=32**（G=8/KL β=0.01/clip 0.1），奖励 `PDMS + λ·entropy_bonus` 且仅 `PDMS>δ` 时给 bonus（δ=0.9, λ=0.5）；4×H200；
+  - 输入：单前视 **2 帧**（当前 + 0.5s 前历史），resize **256×448**，`CAM_F0`/`CAM_FRONT`；8 维 `ego_status`（vel2+acc2+command one-hot4）；无 LiDAR/多视图；
+  - 输出：`future_trajectories` 占位 `(1,8,3)`，轨迹 `(8,2)` 经 x/y 交换后通过 `plan_pipe` 发回；`vla_e2e.py` 与 HUGSIM 通过 `obs_pipe`/`plan_pipe` FIFO+pickle 交互；`vla_e2e.sh` 用 `accelerate launch` + `conda activate showo`；
+  - **代码级关键 1**：README 只发布 **Stage 1 — SFT** checkpoint（`unwrapped_model`）；Stage 1 PDMS 88.5；主结果 **90.4（single）/ 93.7（best-of-N N=6）**、NAVSIM v2 **EPDMS 88.8** 需要 Stage 2 GRPO；Stage 2 权重未发布 → 不能直接用已发布权重复现 93.7；
+  - **代码级关键 2**：`navsim_gen` 推理仍先出 8 个 action query 轨迹，再循环 `Tp=2` 生成未来帧 token；`vla_e2e.py` 随后 `vq_model.decode_code(gen_image_token_ids)` 解码预测 RGB/depth 图，**不是 action-only**，有图像 token 生成/解码成本；
+  - **代码级关键 3**：HUGSIM `obs['rgb']` 提供 3 路相机，但只有 `CAM_FRONT` 进模型，另两路仅用于可视化拼接；
+  - 结果：NAVSIM v1 90.4/93.7、v2 EPDMS 88.8；nuScenes 仅 Stage1 开环 ST-P3 avg L2 0.44m/碰撞 0.10%，UniAD 协议 avg L2 0.77m；HUGSIM zero-shot HD-Score KITTI-360 0.105 / Waymo 0.360 / nuScenes 0.517 / PandaSet 0.821（3DGS 闭环，非 CARLA/B2D）；
+  - license/权重：repo MIT；paper arXiv nonexclusive；HF 权重未下载/未核。
+- 结论：单前视 Show-o 世界模型 + 不确定性探索 GRPO 是 S7/S5 训练/架构参考（RGB+depth dense 监督、熵 bonus、PDMS 安全门控）；非 fixed-rig 6V、无 CARLA/B2D、推理仍有图像生成、且 Stage2 checkpoint 未发布，只进 watchlist；无 work-zone/S5 评测。
+- 新增 `repos/ad_models/explorevla/`（源码/config/README/LICENSE snapshot + repo_audit）、`EXPLOREVLA_NOTE.md`、`test_explorevla_contract.py`。
+- 未证明：本地权重加载/推理/显存/延迟、Stage2 复现、HUGSIM 运行时、S7 适配、HF 权重 license/size/hash。**CPU-only；未跑 CARLA/GPU/HUGSIM**。
+- 详见 `EXPLOREVLA_NOTE.md`、`experiments/ad_models/README.md` 7ep。
+- 本轮未跑 CARLA/GPU；只读论文/abs + GitHub 源码/config snapshot + CPU 契约/checkpoint 校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2818,6 +2837,10 @@
 240. **DOS 老栈与 0.9.15 不兼容**：README 0.9.10.1 vs CARLA_VER 0.9.9 vs py3.7 0.9.10 egg；旧 RouteParser 100/100 可读（stub），新 carla_garage 0.9.15 RouteParser 对旧 XML AttributeError；旧 sensor limits cam10/lidar1/**radar2**，S7 5 radar 超限；仅 held-out 候选，需移植/转换。
 241. **DriveVA（ECCV 2026）单前视 Wan2.2 视频-动作模型 NAVSIM PDMS 90.9**：Wan2.2-TI2V-5B + 统一 DiT decoder 联合视频 latent/轨迹 token（3D x,y,yaw），832×480；nuScenes zero-shot 0.84m/0.06%；paper CC BY-NC-ND 4.0 vs repo Apache-2.0 冲突；repo 亦含 UNIVERSE；HF 权重未核。
 242. **DriveVA 的 B2D "zero-shot" 是开环 L2/碰撞，不是闭环 DS/SR**：论文 L2 1.33m/collision 1.79%，代码 b2d_planning_metrics 只算 plan_L2/plan_obj_box_col（ORION b2d_infos_val.pkl），无 CARLA 闭环；eval 配置 5 history/NAVSIM 10 或 B2D 8 future/3 steps 与论文 4/8/2 steps 有差异；watchlist。
+243. **ExploreVLA（ECCV 2026）单前视 Show-o 世界模型 + 不确定性探索 GRPO**：arXiv 2604.02714v2；Show-o（Phi-1.5+MAGVIT-v2）+ 未来 RGB/深度 token dense 监督；PDMS 90.4 single / 93.7 best-of-6、NAVSIM v2 EPDMS 88.8；nuScenes Stage1 开环 L2 0.44m/碰撞 0.10%；HUGSIM HD-Score 0.105/0.360/0.517/0.821；仅单前视 256×448 2 帧。
+244. **ExploreVLA 只发布 Stage 1 SFT 权重，93.7 需 Stage2 GRPO+best-of-6**：Stage 1 PDMS 88.50；Stage2 奖励消融 PDMS-only 90.19 / 组合 90.36；Stage2 checkpoint 未发布；HF 权重未核；不可用已发布权重直接复现 93.7。
+245. **ExploreVLA 代码推理仍生成 RGB/depth tokens + VQ decode**：`navsim_gen` 轨迹后循环生成未来帧 token，`vla_e2e.py` 解码预测图像；HUGSIM 3 相机 obs 仅 `CAM_FRONT` 进模型，另两路可视化；FIFO obs_pipe/plan_pipe；非 6V/CARLA/B2D。
+246. **ExploreVLA 只进架构/RL 探索 watchlist**：RGB+depth dense 监督、token entropy 探索奖励、PDMS 门控 GRPO LoRA 可借鉴；无 work-zone/S5 评测，不替代 S7 6V 主候选。
 
 ## 4. 未做 / 待办
 
@@ -2878,6 +2901,7 @@
 | P3 | DriveVLA-W0 watchlist | ICLR 2026；单前视256×144；Emu3 8B/Qwen2.5-VL 7B+500M MoE；NAVSIM 88.4/90.2/93.0/87.2；H200 query 74.3ms；partial code/root LICENSE missing/权重未核 | 架构参考（非6V/无CARLA） |
 | P3 | DOS occlusion benchmark | ReasonNet CVPR 2023；100 routes/200 keypoints/100 configs；Town05 4×25；Apache-2.0；旧 CARLA0.9.9/0.9.10 py3.7 + 旧 schema；sensor radar≤2 | held-out 遮挡候选（需0.9.15移植/转换，暂不进主线） |
 | P3 | DriveVA watchlist | ECCV 2026；单前视832×480；Wan2.2-5B视频-动作；NAVSIM PDMS90.9；nuScenes 0.84m/0.06%；B2D 开环 L2 1.33/碰撞1.79；paper CC BY-NC-ND vs repo Apache-2.0 | 架构参考（非6V/无CARLA闭环） |
+| P3 | ExploreVLA watchlist | ECCV 2026；单前视256×448 2帧；Show-o+RGB/depth dense监督+entropy GRPO；PDMS90.4/93.7 best-of-6；EPDMS88.8；只发Stage1 SFT权重(88.5)；HUGSIM非CARLA | 架构/RL探索参考（非6V/无CARLA/B2D） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -3070,6 +3094,7 @@
 - 第 172 轮只读/生成：arXiv 2608.07468v5 PDF、GitHub `H-EmbodVis/SimWAM` commit `1433ee7` 源码/config snapshot；新增 `repos/ad_models/simwam/` + CPU-only `test_simwam_contract.py` + `SIMWAM_NOTE.md`；未下载 HF 权重。
 - 第 173 轮只读/生成：arXiv 2603.14908v1 PDF/abs、arXiv 2510.12796v2 PDF/abs、GitHub `BraveGroup/DriveVLA-W0` commit `a55766ce` 源码/config snapshot（含 repo_audit）；新增 `repos/ad_models/{perlad,drivevlaw0}/` + `test_perlad_contract.py` + `test_drivevlaw0_contract.py` + `PERLAD_NOTE.md` + `DRIVEVLAW0_NOTE.md`；无 code/权重下载。
 - 第 174 轮只读/生成：arXiv 2305.10507 ReasonNet/DOS 资料、arXiv 2604.04198v2 DriveVA PDF/abs、GitHub `opendilab/DOS` commit `59ffe335` + `xiaomi-mlab/DriveVA` commit `a6e6b225` 源码/config snapshot + repo_audit；新增 `repos/ad_models/{dos,driveva}/` + `test_dos_benchmark.py` + `test_driveva_contract.py` + `DOS_BENCHMARK.md` + `DRIVEVA_NOTE.md`；无权重下载。
+- 第 175 轮只读/生成：arXiv 2604.02714v2 ExploreVLA PDF/abs、GitHub `zihaosheng/ExploreVLA` commit `8b35212` sparse snapshot + repo_audit；新增 `repos/ad_models/explorevla/` + `test_explorevla_contract.py` + `EXPLOREVLA_NOTE.md`；未下载 HF 权重。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
