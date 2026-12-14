@@ -2553,6 +2553,27 @@
 - 详见 `PERLAD_NOTE.md`、`DRIVEVLAW0_NOTE.md`、`experiments/ad_models/README.md` 7en。
 - 本轮未跑 CARLA/GPU；只读 arXiv PDF/abs + GitHub 源码/config snapshot + CPU 契约/许可校验。
 
+### Round 174（本轮新增：DOS 遮挡基准 + DriveVA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 1 个评测环境（**DOS**）和 1 个模型（**DriveVA**），做解析器/版本/许可/指标口径检查。
+- **DOS（Drive in Occlusion Sim）**：
+  - 来源：ReasonNet（CVPR 2023，arXiv 2305.10507，paper CC BY 4.0）；repo `opendilab/DOS` **Apache-2.0**，commit `59ffe335`；
+  - 数据：4 XML ×25 routes ×2 keypoints = **100 routes / 200 keypoints**，全 **Town05**；4 JSON 类型 `DOS_01`..`DOS_04` 各 25 event configs = **100**；映射 `DOS_01 CuttingInStationaryObject`, `DOS_02 CuttingInActiveObject`, `DOS_03 OccludedLeftCrossingJunction`, `DOS_04 OccludedCrossingJunction`；
+  - **代码级**：旧 DOS `RouteParser` 在 CARLA stub 下解析 **100/100**；新 `carla_garage` 0.9.15 `RouteParser` 对 DOS XML **AttributeError**（DOS XML 是直接 `<waypoint>`，无 `<waypoints>/<scenarios>`，scenario 在 sidecar JSON）→ 需转换/桥接；
+  - **版本**：README 0.9.10.1 vs `scenario_runner/CARLA_VER` `CARLA_0.9.9` vs `run_evaluation.sh` `carla-0.9.10-py3.7-linux-x86_64.egg`（py3.7，老 `distutils/pkg_resources` 栈）；
+  - **传感器**：旧 wrapper `SENSORS_LIMITS` camera.rgb 10 / LiDAR 1 / **radar 2** / GNSS 1 / IMU 1；S7 6 cam+1 LiDAR 通过，**5 radar > 2 超限**；`MAX_ALLOWED_RADIUS_SENSOR` 被覆盖 1000；
+  - 结论：可作为 S5/S7 **遮挡/安全 held-out 评测候选**，但需移植 CARLA 0.9.15+Python3.8+、转换 route/scenario schema、重测 custom scenario，且 radar≤2/自定义 wrapper；当前不进主线。
+- **DriveVA**：
+  - 来源：ECCV 2026，arXiv 2604.04198v2，paper **CC BY-NC-ND 4.0**；repo `xiaomi-mlab/DriveVA` **Apache-2.0**（**license 冲突**），commit `a6e6b225`；repo 同时含 **UNIVERSE**（已调研，不重复）；HF DriveVA + Wan2.2-TI2V-5B 基座权重未下载/未核；
+  - 架构：Wan2.2-TI2V-5B 视频先验 + 统一 DiT decoder 联合解码未来视频 latent + 轨迹 token（3D x,y,yaw）；单前视 **832×480**，无 LiDAR；论文 setup 4 history +8 future @2FPS、2 sampling steps；eval config 默认 5 history、NAVSIM 10/B2D 8 future、3 steps（需对齐）；
+  - 结果：NAVSIM v1 **PDMS 90.9**（NC 99.2/DAC 97.5/TTC 98.7/Comf 100/EP 83.5）；nuScenes zero-shot **avg L2 0.84m / collision 0.06%**；
+  - **指标口径纠正**：论文 Table 2 的 B2D "zero-shot" 是 **open-loop planning L2/碰撞**（avg L2 **1.33m** / collision **1.79%**），代码 `b2d_planning_metrics.py` 只算 `plan_L2_*` / `plan_obj_box_col_*`，输入 ORION 预处理 `b2d_infos_val.pkl`；**不是 CARLA 闭环 220-route DS/SR**；
+  - 结论：单前视 5B 视频-动作架构参考；非 fixed-rig 6V、无 CARLA 闭环、license 冲突、权重未核，只进 watchlist；无 work-zone/S5 评测。
+- 新增 `repos/ad_models/dos/`、`repos/ad_models/driveva/`（源码/config snapshot + repo_audit）、`DOS_BENCHMARK.md`、`DRIVEVA_NOTE.md`、`test_dos_benchmark.py`、`test_driveva_contract.py`。
+- 未证明：DOS CARLA 0.9.15 移植/运行、自定义 scenario 行为、模型本地推理/VRAM/延迟、HF 权重 license/size/hash、S7 适配。**CPU-only；未跑 CARLA/GPU**。
+- 详见 `DOS_BENCHMARK.md`、`DRIVEVA_NOTE.md`、`experiments/ad_models/README.md` 7eo。
+- 本轮未跑 CARLA/GPU；只读论文/abs + GitHub 源码/config snapshot + CPU parser/契约/许可校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2793,6 +2814,10 @@
 236. **DriveVLA-W0（ICLR 2026）单前视 256×144，NAVSIM PDMS 88.4/90.2/93.0/87.2，v2 EPDMS 86.1**：Emu3 8B+AR WM 或 Qwen2.5-VL 7B+diffusion WM；500M MoE action expert（query/AR/flow）；H200 query MoE 74.3ms（基线 117.8ms 的 63.1%，flow ~145ms）；配置 8×3 actions。
 237. **DriveVLA-W0 代码部分发布且根 LICENSE 缺失**：README 明确仅 reviewed 部分；根目录无 LICENSE（API license null），嵌入 Emu3/Qwen2.5-VL/transformers/NAVSIM 为 Apache-2.0；`reference/Emu3` 已 vendored，但无 `train/` 目录；quick-start 8 GPU torchrun + 内部 `/mnt` 路径；README 仅列 flow 87.2 checkpoint，HF 权重 license/size/hash 未核。
 238. **PerlAD / DriveVLA-W0 均为 watchlist/参考**：PerlAD 无可执行 code，DriveVLA-W0 是单前视 NAVSIM 且 license/partial code/权重未核；两者均无 CARLA/B2D 本地验证、非 fixed-rig 6V，不替代 AlignDrive/SparseDriveV2/HiP-AD。
+239. **DOS（Drive in Occlusion Sim / ReasonNet CVPR 2023）100 条 Town05 遮挡场景**：4 XML×25 routes×2 keypoints=100 routes/200 keypoints，4 JSON 类型 DOS_01..04 各 25 configs；DOS_01 Parked Cars/CuttingInStationaryObject、DOS_02 Sudden Brake/CuttingInActiveObject、DOS_03 Left Turn/OccludedLeftCrossingJunction、DOS_04 Red Light/OccludedCrossingJunction；repo Apache-2.0。
+240. **DOS 老栈与 0.9.15 不兼容**：README 0.9.10.1 vs CARLA_VER 0.9.9 vs py3.7 0.9.10 egg；旧 RouteParser 100/100 可读（stub），新 carla_garage 0.9.15 RouteParser 对旧 XML AttributeError；旧 sensor limits cam10/lidar1/**radar2**，S7 5 radar 超限；仅 held-out 候选，需移植/转换。
+241. **DriveVA（ECCV 2026）单前视 Wan2.2 视频-动作模型 NAVSIM PDMS 90.9**：Wan2.2-TI2V-5B + 统一 DiT decoder 联合视频 latent/轨迹 token（3D x,y,yaw），832×480；nuScenes zero-shot 0.84m/0.06%；paper CC BY-NC-ND 4.0 vs repo Apache-2.0 冲突；repo 亦含 UNIVERSE；HF 权重未核。
+242. **DriveVA 的 B2D "zero-shot" 是开环 L2/碰撞，不是闭环 DS/SR**：论文 L2 1.33m/collision 1.79%，代码 b2d_planning_metrics 只算 plan_L2/plan_obj_box_col（ORION b2d_infos_val.pkl），无 CARLA 闭环；eval 配置 5 history/NAVSIM 10 或 B2D 8 future/3 steps 与论文 4/8/2 steps 有差异；watchlist。
 
 ## 4. 未做 / 待办
 
@@ -2851,6 +2876,8 @@
 | P3 | SimWAM watchlist | arXiv 2608.07468v5；单前视 384×672；6B（Wan2.2-5B+1.02B）；NAVSIM PDMS 91.9（IL 90.3+RL）；A100 518ms；推理仍跑5B video prefill；license MIT vs Apache-2.0 矛盾；HF weights 未核 | 架构/RL参考（非6V/无CARLA） |
 | P3 | PerlAD training ref | IEEE RA-L 2026；arXiv 2603.14908v1；6V SparseDrive系；向量空间伪仿真 RL+PWM；B2D 220 DS78.70/SR57.27（版本未pin）；DOS86.83；无公开code/weights | 训练方法参考（不可部署） |
 | P3 | DriveVLA-W0 watchlist | ICLR 2026；单前视256×144；Emu3 8B/Qwen2.5-VL 7B+500M MoE；NAVSIM 88.4/90.2/93.0/87.2；H200 query 74.3ms；partial code/root LICENSE missing/权重未核 | 架构参考（非6V/无CARLA） |
+| P3 | DOS occlusion benchmark | ReasonNet CVPR 2023；100 routes/200 keypoints/100 configs；Town05 4×25；Apache-2.0；旧 CARLA0.9.9/0.9.10 py3.7 + 旧 schema；sensor radar≤2 | held-out 遮挡候选（需0.9.15移植/转换，暂不进主线） |
+| P3 | DriveVA watchlist | ECCV 2026；单前视832×480；Wan2.2-5B视频-动作；NAVSIM PDMS90.9；nuScenes 0.84m/0.06%；B2D 开环 L2 1.33/碰撞1.79；paper CC BY-NC-ND vs repo Apache-2.0 | 架构参考（非6V/无CARLA闭环） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -3042,6 +3069,7 @@
 - 第 171 轮只读/生成：arXiv 2609.03602v3 PDF、`jinyangwang427.github.io/SV-WAM`；新增 `repos/ad_models/svwam/` + CPU-only `test_svwam_contract.py` + `SVWAM_NOTE.md`。
 - 第 172 轮只读/生成：arXiv 2608.07468v5 PDF、GitHub `H-EmbodVis/SimWAM` commit `1433ee7` 源码/config snapshot；新增 `repos/ad_models/simwam/` + CPU-only `test_simwam_contract.py` + `SIMWAM_NOTE.md`；未下载 HF 权重。
 - 第 173 轮只读/生成：arXiv 2603.14908v1 PDF/abs、arXiv 2510.12796v2 PDF/abs、GitHub `BraveGroup/DriveVLA-W0` commit `a55766ce` 源码/config snapshot（含 repo_audit）；新增 `repos/ad_models/{perlad,drivevlaw0}/` + `test_perlad_contract.py` + `test_drivevlaw0_contract.py` + `PERLAD_NOTE.md` + `DRIVEVLAW0_NOTE.md`；无 code/权重下载。
+- 第 174 轮只读/生成：arXiv 2305.10507 ReasonNet/DOS 资料、arXiv 2604.04198v2 DriveVA PDF/abs、GitHub `opendilab/DOS` commit `59ffe335` + `xiaomi-mlab/DriveVA` commit `a6e6b225` 源码/config snapshot + repo_audit；新增 `repos/ad_models/{dos,driveva}/` + `test_dos_benchmark.py` + `test_driveva_contract.py` + `DOS_BENCHMARK.md` + `DRIVEVA_NOTE.md`；无权重下载。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项

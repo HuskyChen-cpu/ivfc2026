@@ -1,7 +1,7 @@
 # AD 模型实验计划 / 记录
 
 更新：2026-12-14  
-状态：**未执行 CARLA / GPU 推理 / 训练**；已执行 147 个 CPU-only 检查（SimLingo shape/contract smoke、S5 bridge 离线计算、S5 bridge plan 校验、fixed-rig vs ORION 相机契约、fixed-rig lidar2img 构建、ORION/MindDrive 4×4 标定字典、320×640 预处理标定、RGB/BGR 通道契约、S7 route/GPS 契约、ORION/MindDrive 输出适配、部署扰动工具、controller 延迟 smoke、LEAD ActiveScenario runtime stub、AsyncPolicy 帧/年龄契约、横向符号契约、command 映射、fixed-rig 传感器外参、前雷达安全距离偏差、雷达速度符号、SimLingo speed wps 契约、SimLingo 输入契约、SimLingo 实际前向输入、S7 6 相机接口、S7 相机传输体积、Orion-Lite 契约、Orion-Lite 标定/license、SafeDriveVLA 契约、SafeDriveVLA 输出适配、SafeDriveVLA 输入契约、B2D comfort 指标、AutoVLA 契约/license、SafeDriveVLA target point、SafeDriveVLA benchmarks、UniDriveVLA 契约、Bench2Drive-VL 接口、SafeDriveVLA action assets/padding、SafeDriveVLA checkpoint 依赖、CaRL 0.9.16 port surface、SparseDriveV2 契约、B2D 0.0.4 val overlap、SimLingo 输出适配、SparseDriveV2 fixed-rig 标定、S7 FOV mismatch、SparseDriveV2 BEV gap、SparseDriveV2 输出坐标系、SparseDriveV2 速度单位、SimLingo 输入预处理、LEAD/TFv6 sensor gap、SparseDriveV2 lidar2ego、B2D-Speed 契约、LEAD/TFv6 train feasibility、B2D Dev10 overlap、SparseDriveV2 BEV 接口、GraphPilot 契约、SparseDriveV2 标定包、S5 construction 类型代理、SparseDriveV2 bev 仅可视化、SparseDriveV2 no-BEV patch、SpaceDrive/BEVDriver 契约、SparseDriveV2 输出适配、MemoryDrivoR 契约、S7 6V 相机包、AlignDrive 契约、AlignDrive 输出适配、AlignDrive 环境、HiP-AD 契约、HiP-AD 输出适配、S7 6V 环境矩阵、Hydra-NeXt 契约、LEAD construction patch、LEAD S5 target-speed 分支、LEAD CONSTRUCTION_MESHES patch、DriveSuprim 契约、S5 teacher patch 集成、S7 6V ModelInput wrapper、ReCogDrive 契约、S7 6V pipeline smoke、S7 ModelInputCameras 子类字段、remote cameras payload、SparseDriveV2 fixed-rig 预处理/轴系、AlignDrive fixed-rig 预处理、HiP-AD fixed-rig 预处理/4×4 lidar2img、S7 6V 模型分派/相机顺序、S7 6V checkpoint 盘点、GeRo 契约、6V cameras HTTP loopback、相机 x 轴全 6 路、DeLL 契约、6V 输出→controller 集成、LVDrive 契约、SparseDriveV2 license surface、S7 6V wheel 可用性、HiP-AD FA 硬依赖、S7 6V readiness scorecard、OpenDriveVLA 契约、B2D 资产预算、B2D 0.0.4 资产大小/manifest/license surface、B2D 0.0.4 训练/val route key、Bench2Drive-Plan 契约、GWMDriveVLA 契约、B2D HD maps 预算、SparseDriveV2 推理资产子集、GeoAuto 契约、CurbDrive 契约、HiP-AD FA2.3.2 API、B2D map NPZ 格式、B2D map `arr` schema、B2D route 长度、B2D-Plan MapStore 兼容、Qwen-Drive 契约、InteractVLA 契约、B2D map Town02/Town10HD、StopSign 扫描、Town04/Town06 StopSign、Town05/Town15 StopSign、B2D-Plan StopSign patch、AgentMoT 契约、AutoMoT 契约、BridgeDrive 契约、Fail2Drive 代码级契约、WZPlanner 契约、MCL-VLA 契约、ActionTTT 契约、UNIVERSE 契约、FIVE-VLA 契约、Safe2Drive 契约、PACR 契约、DRIFT 契约、TD-SRFT 契约、PACR CPU smoke、Longest6 契约、Patronus 契约、AnchorVLA 契约、SteerVLA 契约、SWIFT 契约、PACR sensor profile、Longest6 parser、PACR evaluator validation、B2D/F2D parser、S7 sensor limits、SV-WAM 契约、SimWAM 契约、PerlAD 契约、DriveVLA-W0 契约）。本文件记录待执行的隔离实验设计与已执行结果，避免污染主训练。
+状态：**未执行 CARLA / GPU 推理 / 训练**；已执行 149 个 CPU-only 检查（SimLingo shape/contract smoke、S5 bridge 离线计算、S5 bridge plan 校验、fixed-rig vs ORION 相机契约、fixed-rig lidar2img 构建、ORION/MindDrive 4×4 标定字典、320×640 预处理标定、RGB/BGR 通道契约、S7 route/GPS 契约、ORION/MindDrive 输出适配、部署扰动工具、controller 延迟 smoke、LEAD ActiveScenario runtime stub、AsyncPolicy 帧/年龄契约、横向符号契约、command 映射、fixed-rig 传感器外参、前雷达安全距离偏差、雷达速度符号、SimLingo speed wps 契约、SimLingo 输入契约、SimLingo 实际前向输入、S7 6 相机接口、S7 相机传输体积、Orion-Lite 契约、Orion-Lite 标定/license、SafeDriveVLA 契约、SafeDriveVLA 输出适配、SafeDriveVLA 输入契约、B2D comfort 指标、AutoVLA 契约/license、SafeDriveVLA target point、SafeDriveVLA benchmarks、UniDriveVLA 契约、Bench2Drive-VL 接口、SafeDriveVLA action assets/padding、SafeDriveVLA checkpoint 依赖、CaRL 0.9.16 port surface、SparseDriveV2 契约、B2D 0.0.4 val overlap、SimLingo 输出适配、SparseDriveV2 fixed-rig 标定、S7 FOV mismatch、SparseDriveV2 BEV gap、SparseDriveV2 输出坐标系、SparseDriveV2 速度单位、SimLingo 输入预处理、LEAD/TFv6 sensor gap、SparseDriveV2 lidar2ego、B2D-Speed 契约、LEAD/TFv6 train feasibility、B2D Dev10 overlap、SparseDriveV2 BEV 接口、GraphPilot 契约、SparseDriveV2 标定包、S5 construction 类型代理、SparseDriveV2 bev 仅可视化、SparseDriveV2 no-BEV patch、SpaceDrive/BEVDriver 契约、SparseDriveV2 输出适配、MemoryDrivoR 契约、S7 6V 相机包、AlignDrive 契约、AlignDrive 输出适配、AlignDrive 环境、HiP-AD 契约、HiP-AD 输出适配、S7 6V 环境矩阵、Hydra-NeXt 契约、LEAD construction patch、LEAD S5 target-speed 分支、LEAD CONSTRUCTION_MESHES patch、DriveSuprim 契约、S5 teacher patch 集成、S7 6V ModelInput wrapper、ReCogDrive 契约、S7 6V pipeline smoke、S7 ModelInputCameras 子类字段、remote cameras payload、SparseDriveV2 fixed-rig 预处理/轴系、AlignDrive fixed-rig 预处理、HiP-AD fixed-rig 预处理/4×4 lidar2img、S7 6V 模型分派/相机顺序、S7 6V checkpoint 盘点、GeRo 契约、6V cameras HTTP loopback、相机 x 轴全 6 路、DeLL 契约、6V 输出→controller 集成、LVDrive 契约、SparseDriveV2 license surface、S7 6V wheel 可用性、HiP-AD FA 硬依赖、S7 6V readiness scorecard、OpenDriveVLA 契约、B2D 资产预算、B2D 0.0.4 资产大小/manifest/license surface、B2D 0.0.4 训练/val route key、Bench2Drive-Plan 契约、GWMDriveVLA 契约、B2D HD maps 预算、SparseDriveV2 推理资产子集、GeoAuto 契约、CurbDrive 契约、HiP-AD FA2.3.2 API、B2D map NPZ 格式、B2D map `arr` schema、B2D route 长度、B2D-Plan MapStore 兼容、Qwen-Drive 契约、InteractVLA 契约、B2D map Town02/Town10HD、StopSign 扫描、Town04/Town06 StopSign、Town05/Town15 StopSign、B2D-Plan StopSign patch、AgentMoT 契约、AutoMoT 契约、BridgeDrive 契约、Fail2Drive 代码级契约、WZPlanner 契约、MCL-VLA 契约、ActionTTT 契约、UNIVERSE 契约、FIVE-VLA 契约、Safe2Drive 契约、PACR 契约、DRIFT 契约、TD-SRFT 契约、PACR CPU smoke、Longest6 契约、Patronus 契约、AnchorVLA 契约、SteerVLA 契约、SWIFT 契约、PACR sensor profile、Longest6 parser、PACR evaluator validation、B2D/F2D parser、S7 sensor limits、SV-WAM 契约、SimWAM 契约、PerlAD 契约、DriveVLA-W0 契约、DOS 基准 parser、DriveVA 契约）。本文件记录待执行的隔离实验设计与已执行结果，避免污染主训练。
 
 ---
 
@@ -1959,6 +1959,24 @@ note: intrinsics differ; adapter must override get_camera_intrinsics/extrinsics
 
 详见 `notes/ad_models/PERLAD_NOTE.md`、`notes/ad_models/DRIVEVLAW0_NOTE.md`。
 
+## 7eo. 本轮新增：DOS 遮挡基准 + DriveVA
+
+`test_dos_benchmark.py` 与 `test_driveva_contract.py` 已运行通过（CPU only）：
+
+- **DOS（Drive in Occlusion Sim / ReasonNet CVPR 2023，arXiv 2305.10507，repo Apache-2.0 commit `59ffe335`）**：
+  - 4 XML ×25 routes ×2 keypoints = **100 routes / 200 keypoints**，全 Town05；4 JSON 类型 `DOS_01`..`DOS_04` 各 25 event configs = **100**；
+  - 场景映射：DOS_01 Parked Cars→CuttingInStationaryObject；DOS_02 Sudden Brake→CuttingInActiveObject；DOS_03 Left Turn→OccludedLeftCrossingJunction；DOS_04 Red Light→OccludedCrossingJunction；
+  - 旧 DOS RouteParser 在 CARLA stub 下 **100/100** 可读；**新 carla_garage 0.9.15 RouteParser 对旧 XML 报 AttributeError**（旧 XML 无 `<waypoints>/<scenarios>`，scenario 在 sidecar JSON）；需转换/桥接；
+  - CARLA 版本引用矛盾：README 0.9.10.1 / CARLA_VER 0.9.9 / run_evaluation.sh py3.7 0.9.10 egg；
+  - 旧 sensor limits：camera.rgb 10 / LiDAR 1 / **radar 2**；S7 6 cam+1 LiDAR 通过，**5 radar 超限**；仅 held-out 遮挡候选，需 0.9.15/py3.8+ 移植与 radar≤2 或 custom wrapper。
+- **DriveVA（ECCV 2026，arXiv 2604.04198v2，repo Apache-2.0 commit `a6e6b225`）**：
+  - Wan2.2-TI2V-5B + 统一 DiT decoder 联合预测未来视频 latent + 轨迹 token（3D x,y,yaw）；单前视 832×480；论文 setup 4 history + 8 future @2FPS、2 sampling steps；eval configs 默认 5 history、NAVSIM 10/B2D 8 future、3 steps；
+  - 结果：NAVSIM v1 **PDMS 90.9**（无 LiDAR）；nuScenes zero-shot **0.84m / 0.06%**；
+  - **B2D 口径纠正**：论文/README 的 B2D zero-shot 是**开环 planning L2/碰撞**（avg L2 1.33m / collision 1.79%），代码 `b2d_planning_metrics.py` 只输出 `plan_L2_*`/`plan_obj_box_col_*`，读取 ORION `b2d_infos_val.pkl`；**不是 CARLA 闭环 220-route DS/SR**；
+  - **license 冲突**：paper CC BY-NC-ND 4.0 vs repo LICENSE Apache-2.0；repo 亦含 UNIVERSE（已单独调研）；HF 权重未下载/未核；单前视 5B、非 6V、无 CARLA 闭环；watchlist。
+
+详见 `notes/ad_models/DOS_BENCHMARK.md`、`notes/ad_models/DRIVEVA_NOTE.md`。
+
 ## 8. 本轮结论
 
 - 未执行 CARLA/模型实验；没有新的闭环指标。
@@ -2098,5 +2116,7 @@ note: intrinsics differ; adapter must override get_camera_intrinsics/extrinsics
 - 新增 SimWAM：单前视 384×672、6B、NAVSIM PDMS 91.9（IL 90.3+RL）；FVD 36.3；A100 518ms；推理仍跑 5B video prefill；输出 8×3@2Hz 前6点对齐 S7；LICENSE MIT vs README Apache-2.0 矛盾；非6V/无CARLA。
 - 新增 PerlAD：IEEE RA-L 2026；向量空间伪仿真 RL + PWM；6V SparseDrive 系；B2D 220 DS 78.70/SR 57.27、DOS 86.83；无公开 code/weights；B2D 版本未 pin。
 - 新增 DriveVLA-W0：ICLR 2026；单前视 256×144；NAVSIM 88.4/90.2/93.0/87.2、v2 86.1；H200 query 74.3ms；部分代码、根 LICENSE 缺失、HF 权重未核；非6V/无CARLA。
+- 新增 DOS：ReasonNet CVPR 2023；100 条 Town05 遮挡场景（4×25）；旧 parser 100/100、新 0.9.15 parser 失败；CARLA 版本引用矛盾；旧 radar≤2；需移植。
+- 新增 DriveVA：ECCV 2026；单前视 832×480 Wan2.2 视频-动作模型；NAVSIM PDMS 90.9；B2D 1.33/1.79% 是开环规划指标非闭环 DS/SR；paper CC BY-NC-ND vs repo Apache-2.0 冲突。
 - 下一轮第一件事是 P0（LEAD expert；obstacle=left 用 `InvadingTurn`，obstacle=right 用 `ConstructionObstacle`），不是训练。
 - 如果 P0 不通过，先修场景语义，再考虑 CaRL/学生模型。
