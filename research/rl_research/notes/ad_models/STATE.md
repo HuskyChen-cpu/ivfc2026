@@ -2533,6 +2533,26 @@
 - 详见 `SIMWAM_NOTE.md`、`experiments/ad_models/README.md` 7em。
 - 本轮未跑 CARLA/GPU；只读 arXiv PDF/项目页 + GitHub 源码/config snapshot + CPU 契约校验。
 
+### Round 173（本轮新增：PerlAD + DriveVLA-W0）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 2 个模型/论文，做论文事实与代码/许可/契约检查。
+- **PerlAD**（IEEE RA-L 2026，arXiv 2603.14908v1，CC BY 4.0 论文）：
+  - 离线数据**向量空间伪仿真 RL**（无渲染）：ego 自行车+双 PID、ego-plan 条件 GRU PWM 反应 agent（Kpred=6，2Hz/3s→10Hz/2s）、静态 map、碰撞/车道/进度/距离 reward；
+  - 6 相机 SparseDrive 系感知（ResNet-50、Na=900/Nm=100、D=256）；解耦规划：横向 IL **8 模态×6 点@2m**，纵向 RL **13 个离散速度档≤12m/s**，REINFORCE group-standardized，G=32，gamma=0.9；训练 8×H20 batch256，stage1 12ep/4e-4 + stage2 18ep/2e-4；
+  - **B2D 220 DS 78.70 / SR 57.27**（SparseDrive IL 44.54/16.71，Raw2Drive 71.36/50.24，TakeAD 71.39/40.83）；DOS 4 场景平均 DS **86.83**；PWM 反事实碰撞 70/200 vs 147/200；Dev10 消融 74.00/40；
+  - **未找到公开 code/weights**（GitHub 搜索 0；论文/arXiv 无 code 链接）；B2D 版本未 pin（0.0.3 vs 0.0.4 未明）；未跑 CARLA/GPU；
+  - 结论：S7/S5 **训练方法参考**（向量伪仿真、反应 PWM、横向 IL + 纵向 RL、reward 设计），不是可部署候选。
+- **DriveVLA-W0**（ICLR 2026，arXiv 2510.12796v2，CC BY 4.0 论文；GitHub `BraveGroup/DriveVLA-W0` commit `a55766ce`）：
+  - 世界模型 dense 监督：VQ = Emu3 8B + AR world model；ViT = Qwen2.5-VL 7B + latent diffusion world model；**500M MoE action expert**（joint attention，query/AR/flow 三头）；推理不生成未来图像；
+  - 单前视 256×144；config `frames=1, action_frames=8, action_dim=3, pre_action_frames=3, cur_frame_idx=3`，norm stats q01/q99 3 维（key `libero`）；需外部 preprocessed pkl/tokenizer/norm stats；
+  - NAVSIM v1 PDMS：query **88.4** / query+anchors **90.2** / AR best-of-6 **93.0** / flow **87.2**；NAVSIM v2 EPDMS **86.1**；H200 query MoE **74.3ms**（无 MoE 117.8ms 的 **63.1%**），flow ~145ms，AR ~95ms@5.6 tokens；70M in-house VQ ADE 1.4829→1.0563；
+  - **代码/许可发现**：README 明确只发布 reviewed 部分；**根 LICENSE 缺失**（GitHub API license null）；嵌入的 Emu3/Qwen2.5-VL/transformers/NAVSIM 为 Apache-2.0；`reference/Emu3` 已 vendored（非缺失），但无 `train/` 目录（config.py 的标记查找会回退）；quick-start 用 `torchrun --nproc_per_node=8` 且默认内部 `/mnt/...` 路径；README 仅列 flow-matching **87.2** checkpoint + 测试 pkl，HF 权重 license/size/hash 未核；
+  - 结论：单前视 NAVSIM VLA/world-model 架构与 action-expert 参考；非 fixed-rig 6V、无 CARLA/B2D、无本地权重/推理；根 license 缺失 + 部分代码 + 8B/7B backbone，只进 watchlist。
+- 新增 `repos/ad_models/perlad/`、`repos/ad_models/drivevlaw0/`（源码/config 节选 + repo_audit）、`PERLAD_NOTE.md`、`DRIVEVLAW0_NOTE.md`、`test_perlad_contract.py`、`test_drivevlaw0_contract.py`。
+- 未证明：PerlAD code/权重、二者本地推理/CARLA/B2D、3090 显存/延迟、固定 rig 适配、轨迹符号、HF 权重 license/size/hash。**CPU-only；未跑 CARLA/GPU**。
+- 详见 `PERLAD_NOTE.md`、`DRIVEVLAW0_NOTE.md`、`experiments/ad_models/README.md` 7en。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF/abs + GitHub 源码/config snapshot + CPU 契约/许可校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2768,6 +2788,11 @@
 231. **SimWAM action-only 推理仍跑完整 5B video expert prefill**：`infer_action()` 做 VAE 编码 + `video_expert.pre_dit` + prefill video K/V；总 ~6B，仍需加载全部权重；A100 518ms/10 steps（5.2× S7 预算），3090/8GB 未测。
 232. **SimWAM license 文件 MIT vs README badge Apache-2.0 矛盾**：GitHub API 元数据 `Other/NOASSERTION`；HF 权重列表存在但本机 HF 超时，权重 license/size/hash 未核；采用前需澄清。
 233. **SimWAM 只进架构/RL 参考 watchlist**：训练期视频监督 + isolated mask + hard-subset FlowGRPO LoRA 可借鉴；非 fixed-rig 6V、无 CARLA/B2D、延迟超预算，不替代 AlignDrive/SparseDriveV2/HiP-AD。
+234. **PerlAD（IEEE RA-L 2026）B2D 220 DS 78.70 / SR 57.27，DOS avg 86.83**：向量空间伪仿真 RL（无渲染）+ ego-plan 条件 PWM 反应 agent + 6 相机 SparseDrive 感知 + 横向 IL（8×6@2m）/纵向 RL（13 速≤12m/s，G=32 组标准化 REINFORCE）；8×H20 训练。
+235. **PerlAD 无公开 code/weights，B2D 版本未 pin**：GitHub 搜索 0、论文/arXiv 无 code 链接；B2D 220 协议未明 0.0.3/0.0.4；仅作 S7/S5 训练方法参考，无 work-zone/S5 评测。
+236. **DriveVLA-W0（ICLR 2026）单前视 256×144，NAVSIM PDMS 88.4/90.2/93.0/87.2，v2 EPDMS 86.1**：Emu3 8B+AR WM 或 Qwen2.5-VL 7B+diffusion WM；500M MoE action expert（query/AR/flow）；H200 query MoE 74.3ms（基线 117.8ms 的 63.1%，flow ~145ms）；配置 8×3 actions。
+237. **DriveVLA-W0 代码部分发布且根 LICENSE 缺失**：README 明确仅 reviewed 部分；根目录无 LICENSE（API license null），嵌入 Emu3/Qwen2.5-VL/transformers/NAVSIM 为 Apache-2.0；`reference/Emu3` 已 vendored，但无 `train/` 目录；quick-start 8 GPU torchrun + 内部 `/mnt` 路径；README 仅列 flow 87.2 checkpoint，HF 权重 license/size/hash 未核。
+238. **PerlAD / DriveVLA-W0 均为 watchlist/参考**：PerlAD 无可执行 code，DriveVLA-W0 是单前视 NAVSIM 且 license/partial code/权重未核；两者均无 CARLA/B2D 本地验证、非 fixed-rig 6V，不替代 AlignDrive/SparseDriveV2/HiP-AD。
 
 ## 4. 未做 / 待办
 
@@ -2824,6 +2849,8 @@
 | P1 | S7 sensor blocker | 本地 Leaderboard/B2D/PACR/InterFuser：SENSORS radar max 4、QUALIFIER 2；S7 5 radar 全超；camera 6≤8、LiDAR 1≤2 通过 | **官方评测前必须减到 ≤4** |
 | P2 | SV-WAM 6V ref | arXiv 2609.03602；6V NAVSIMv2 EPDMS 91.0；342ms H20；action-only video-supervised；drivable-area reg；无 code/weights/CARLA | Architecture watchlist（非B2D） |
 | P3 | SimWAM watchlist | arXiv 2608.07468v5；单前视 384×672；6B（Wan2.2-5B+1.02B）；NAVSIM PDMS 91.9（IL 90.3+RL）；A100 518ms；推理仍跑5B video prefill；license MIT vs Apache-2.0 矛盾；HF weights 未核 | 架构/RL参考（非6V/无CARLA） |
+| P3 | PerlAD training ref | IEEE RA-L 2026；arXiv 2603.14908v1；6V SparseDrive系；向量空间伪仿真 RL+PWM；B2D 220 DS78.70/SR57.27（版本未pin）；DOS86.83；无公开code/weights | 训练方法参考（不可部署） |
+| P3 | DriveVLA-W0 watchlist | ICLR 2026；单前视256×144；Emu3 8B/Qwen2.5-VL 7B+500M MoE；NAVSIM 88.4/90.2/93.0/87.2；H200 query 74.3ms；partial code/root LICENSE missing/权重未核 | 架构参考（非6V/无CARLA） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -3014,6 +3041,7 @@
 - 第 170 轮只读/执行：本地 `leaderboard_0916`、`carla_garage`、`safedrive_vla` B2D、`PACR`、`interfuser` 的 `agent_wrapper*.py` + S7 rig JSON；新增 `test_s7_sensor_limits_cross_eval.py` + `S7_SENSOR_LIMITS_CROSS_EVAL.md`。
 - 第 171 轮只读/生成：arXiv 2609.03602v3 PDF、`jinyangwang427.github.io/SV-WAM`；新增 `repos/ad_models/svwam/` + CPU-only `test_svwam_contract.py` + `SVWAM_NOTE.md`。
 - 第 172 轮只读/生成：arXiv 2608.07468v5 PDF、GitHub `H-EmbodVis/SimWAM` commit `1433ee7` 源码/config snapshot；新增 `repos/ad_models/simwam/` + CPU-only `test_simwam_contract.py` + `SIMWAM_NOTE.md`；未下载 HF 权重。
+- 第 173 轮只读/生成：arXiv 2603.14908v1 PDF/abs、arXiv 2510.12796v2 PDF/abs、GitHub `BraveGroup/DriveVLA-W0` commit `a55766ce` 源码/config snapshot（含 repo_audit）；新增 `repos/ad_models/{perlad,drivevlaw0}/` + `test_perlad_contract.py` + `test_drivevlaw0_contract.py` + `PERLAD_NOTE.md` + `DRIVEVLAW0_NOTE.md`；无 code/权重下载。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
