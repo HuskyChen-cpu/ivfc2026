@@ -1,6 +1,6 @@
 # AD 模型 / 框架调研线 — STATE
 
-更新：2026-12-14  
+更新：2026-12-15  
 负责人：AD 模型/CARLA 环境调研子线  
 工作目录：`/home/husky/IdeaProjects/ivfc2026/research/rl_research`
 
@@ -2515,6 +2515,24 @@
 - 详见 `SVWAM_NOTE.md`、`experiments/ad_models/README.md` 7el。
 - 本轮未跑 CARLA/GPU；只读 arXiv PDF/项目页 + CPU 契约校验。
 
+### Round 172（本轮新增：SimWAM）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **SimWAM**（arXiv 2608.07468v5，HUST/东风）代码/配置级兼容性检查。
+- 事实：
+  - 代码/权重已发布：GitHub `H-EmbodVis/SimWAM` commit `1433ee7`（约 4.6 MB）；README 列 `SimWAM.pt`、`SimWAM-RL.pt` 等 6 个 HF 权重；**未下载权重**，HF API/README 本机超时，size/hash/license 未核；
+  - 输入：**单前视 `cam_f0` 384×672**（无 LiDAR/其他相机）+ **8 维 proprio**（velocity 2 + acceleration 2 + driving_command one-hot 4）+ 预计算 T5 固定 prompt cache（`load_text_encoder: false`，缺 cache 报错）；
+  - 输出：**8×3 `[x,y,heading]` @2Hz，4s**（当前 ego frame、absolute、需反归一化）；**前 6 点 = 3s @0.5s**，时间轴对齐 S7 `6×2 @0.5s`；需去 heading、核横向符号；
+  - 架构：Wan2.2-TI2V-5B video expert（hidden 3072/30L）+ action DiT（hidden 1024/30L，1.02B），总参数 **6B**；isolated mask（future video 仅训练监督）；
+  - **代码级关键**：`infer_action()` 不生成未来视频，但 **仍做 VAE 编码 + 完整 `video_expert.pre_dit()` prefill + video K/V cache**，随后 action DiT denoise；因此推理仍需加载 ~6B 并每帧跑 5B video prefill；
+  - 指标：NAVSIM navtest **PDMS 91.9**（IL 90.3 + hard-subset FlowGRPO RL 91.9）、FVD 36.3；NAVSIM-v2 90.2（navtest）/37.6（navhard，no RL）；WOD-E2E val/test RFS 7.99/8.29、7.77/7.84；PhysicalAI-AV 6B ADE@3s 0.40/FDE@3s 1.08；nuScenes zero-shot 0.96m/0.05%；
+  - 延迟：单 A100 384×672 **518 ms/10 steps**（5 步 297ms/PDMS 90.1；1 步 115ms/PDMS 68.9；20 步 968ms）；**518ms ≈ S7 100ms 预算的 5.2×**；3090/8GB 未测；
+  - **license 矛盾**：`LICENSE` 文件文本是 **MIT**，README badge 写 **Apache-2.0**，GitHub API 元数据为 **Other/NOASSERTION**；HF 权重 license 未核；采用前需澄清。
+- 结论：SimWAM 是单前视 6B world-action，不是 fixed-rig 6V、无 CARLA/B2D 闭环、延迟/显存不满足 S7 当前预算，且 license 矛盾；只进 **架构/RL 参考 watchlist**（训练期视频监督、isolated mask、hard-subset FlowGRPO LoRA），不替代 AlignDrive/SparseDriveV2/HiP-AD；S5 仅方法参考，无 work-zone 评测。
+- 新增 `repos/ad_models/simwam/`（FACTS/ABSTRACT/SOURCE + LICENSE/README/configs/源码节选，约 250KB）、`SIMWAM_NOTE.md`、`test_simwam_contract.py`。
+- 未证明：权重加载/推理、CARLA/B2D、3090 延迟/VRAM、fixed-rig 6V 适配、横向符号、HF 权重 license/size/hash。**CPU-only；未跑 CARLA/GPU**。
+- 详见 `SIMWAM_NOTE.md`、`experiments/ad_models/README.md` 7em。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF/项目页 + GitHub 源码/config snapshot + CPU 契约校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2746,6 +2764,10 @@
 227. **S7 官方评测需先把 radar 降到 ≤4**：5 radar 不能通过 validate_sensor_configuration；非 PACR 特例；6V/1LiDAR 不用减；需协调方确认提交 sensor 清单。
 228. **SV-WAM 是 6V NAVSIMv2 world-action，EPDMS 91.0（C×6）、342ms H20**：future video 仅训练监督，推理丢 video branch；action-centered causal mask；nuScenes zero-shot 0.89m/0.16%。
 229. **SV-WAM 无 code/weights、无 CARLA/B2D**：6V 但非 fixed-rig；342ms 仍高于 10Hz；drivable-area regularizer 对 S5 边界有参考，不是 drop-in。
+230. **SimWAM 单前视 6B world-action，NAVSIM PDMS 91.9（IL 90.3+RL 91.9）、FVD 36.3**：输入单前视 384×672 + 8-dim proprio（vel/acc/4 维 command）+ T5 固定 prompt cache；输出 8×3 `[x,y,heading]` @2Hz，前 6 点对齐 S7 3s 时间轴；非 6V、无 CARLA/B2D。
+231. **SimWAM action-only 推理仍跑完整 5B video expert prefill**：`infer_action()` 做 VAE 编码 + `video_expert.pre_dit` + prefill video K/V；总 ~6B，仍需加载全部权重；A100 518ms/10 steps（5.2× S7 预算），3090/8GB 未测。
+232. **SimWAM license 文件 MIT vs README badge Apache-2.0 矛盾**：GitHub API 元数据 `Other/NOASSERTION`；HF 权重列表存在但本机 HF 超时，权重 license/size/hash 未核；采用前需澄清。
+233. **SimWAM 只进架构/RL 参考 watchlist**：训练期视频监督 + isolated mask + hard-subset FlowGRPO LoRA 可借鉴；非 fixed-rig 6V、无 CARLA/B2D、延迟超预算，不替代 AlignDrive/SparseDriveV2/HiP-AD。
 
 ## 4. 未做 / 待办
 
@@ -2801,6 +2823,7 @@
 | P1 | PACR regularizer | arXiv 2612.03194；Apache-2.0 loss+weights；P≥4；880 episodes；CARLA0.9.15/3090；**CPU smoke pass on S7 6×2**；**sensor profile: passenger native, 5 radar > challenge max 4; local evaluate.py also validates**；DiffAD Van +5.2 DS/+8.2 SR | 高优先级（需去/并 radar 后评测） |
 | P1 | S7 sensor blocker | 本地 Leaderboard/B2D/PACR/InterFuser：SENSORS radar max 4、QUALIFIER 2；S7 5 radar 全超；camera 6≤8、LiDAR 1≤2 通过 | **官方评测前必须减到 ≤4** |
 | P2 | SV-WAM 6V ref | arXiv 2609.03602；6V NAVSIMv2 EPDMS 91.0；342ms H20；action-only video-supervised；drivable-area reg；无 code/weights/CARLA | Architecture watchlist（非B2D） |
+| P3 | SimWAM watchlist | arXiv 2608.07468v5；单前视 384×672；6B（Wan2.2-5B+1.02B）；NAVSIM PDMS 91.9（IL 90.3+RL）；A100 518ms；推理仍跑5B video prefill；license MIT vs Apache-2.0 矛盾；HF weights 未核 | 架构/RL参考（非6V/无CARLA） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -2990,6 +3013,7 @@
 - 第 169 轮只读/执行：真实 `carla_garage` RouteParser + B2D 0.0.4 val XML + F2D 200 split XML；新增 `test_b2d_f2d_parser.py` + `B2D_F2D_PARSER.md`，更新 F2D FACTS/note 的 31 条 Base 空 scenario。
 - 第 170 轮只读/执行：本地 `leaderboard_0916`、`carla_garage`、`safedrive_vla` B2D、`PACR`、`interfuser` 的 `agent_wrapper*.py` + S7 rig JSON；新增 `test_s7_sensor_limits_cross_eval.py` + `S7_SENSOR_LIMITS_CROSS_EVAL.md`。
 - 第 171 轮只读/生成：arXiv 2609.03602v3 PDF、`jinyangwang427.github.io/SV-WAM`；新增 `repos/ad_models/svwam/` + CPU-only `test_svwam_contract.py` + `SVWAM_NOTE.md`。
+- 第 172 轮只读/生成：arXiv 2608.07468v5 PDF、GitHub `H-EmbodVis/SimWAM` commit `1433ee7` 源码/config snapshot；新增 `repos/ad_models/simwam/` + CPU-only `test_simwam_contract.py` + `SIMWAM_NOTE.md`；未下载 HF 权重。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
