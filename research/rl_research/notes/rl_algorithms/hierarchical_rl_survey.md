@@ -127,3 +127,10 @@ HRL 的核心是 **temporal abstraction**：
 - HIRO: https://arxiv.org/abs/1805.08296
 - HAC: https://arxiv.org/abs/1712.00948
 - 本地 CARLA/HRL 提及：`carla_rl_survey.md` 第 64 行；动作头/决策 token：`diffusion_policy_act_survey.md`、`ivfc_adaptation.md`
+
+
+## 补充：HIQL（offline goal-conditioned RL，NeurIPS 2023）
+
+- **HIQL**（Park/Ghosh/Eysenbach/Levine，arXiv:2307.11949，NeurIPS 2023，MIT 代码 `seohongpark/HIQL`，新实现并入 MIT 的 `seohongpark/ogbench`）是离线 **goal-conditioned** 层次 RL：一个 action-free goal-conditioned value `V(s,g)`（action-free IQL expectile）同时驱动 high-level（state as action，预测 k 步后子目标状态/潜在表示）和 low-level（条件在子目标上预测动作）AWR 策略；V 与 high-level 可用 state-only 轨迹，low-level 需动作标签；稀疏 goal reward 不需人工 reward。
+- 证据：AntMaze-large 88.2±5.3、Ultra 52.9±17.4、Kitchen-mixed 67.7±6.8、CALVIN 43.8±39.5（8 seeds）；pixel Procgen/Visual AntMaze/Roboverse 最优；25% 动作标签仍大多接近 full HIQL；理论/didactic 说明子目标分解对噪声 value 更稳。限制：action-free IQL 只在确定性 dynamics 无偏，随机/部分可观测会过估；low-level 仍需动作；无 cost/shield/driving。
+- 对 IVFC：reward-free 与 action-free(value/high-level) 与 r16 数据形态相关，可作 route/goal-conditioned 离线低层预训练候选；但 r16 动作缺失/需逆动力学、驾驶随机 dynamics 违背假设、goal/subgoal 定义与 safety 未解决；本地只有 random-tensor loss smoke（finite，0.54 s，非性能），排 P2/P3。详见 `hiql_survey.md`、`hiql_loss_smoke/README.md`。

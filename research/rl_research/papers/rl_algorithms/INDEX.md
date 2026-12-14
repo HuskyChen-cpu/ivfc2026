@@ -85,6 +85,7 @@
 | 分层 RL | Learning Multi-Level Hierarchies with Hindsight (HAC) | https://arxiv.org/abs/1712.00948 | 多层、hindsight/nested goals |
 | 分层 RL | The Option-Critic Architecture | https://arxiv.org/abs/1609.05140 | 端到端 option/termination；termination 易塌缩 |
 | 分层 RL | FeUdal Networks (FuN) | https://arxiv.org/abs/1703.01161 | manager latent goal + worker；goal 不可解释 |
+| 分层/离线 GCRL | HIQL: Offline Goal-Conditioned RL with Latent States as Actions | https://arxiv.org/abs/2307.11949 | https://github.com/seohongpark/HIQL （MIT）；新实现并入 `seohongpark/ogbench` | NeurIPS 2023；action-free goal-conditioned IQL value + high-level state-as-action 子目标 AWR + low-level AWR；25% 动作标签可接近 full；AntMaze-large 88.2/CALVIN 43.8；reward-free/action-free 与 r16 相关但确定性 dynamics 假设、low-level 需动作；本地 loss smoke 0.54 s；P2/P3 |
 | 模仿+RL | DAgger: A Reduction of Imitation Learning ... | https://arxiv.org/abs/1011.0686 | 学生执行、专家纠正 |
 | 模仿+RL | AWAC / IQL / Cal-QL | 见离线部分 | BC+RL / offline-to-online |
 | 大模型 RL | GRPO | https://arxiv.org/abs/2402.03300 | 项目已有骨架 |
@@ -128,7 +129,7 @@
 5. 需要时再看 CQL/Cal-QL、FQL（flow + one-step distill）、Q-chunking（动作块 RL，FQL 的 h-step 扩展）、DQC（长 critic + 短 reactive 策略，Q-chunking 后续）、DSRL（冻结 diffusion/flow 的 latent-noise RL steering）、DreamerV3/TD-MPC2、CPO/分层；缺 reward 时可评估 IRL（IQ-Learn/LS-IQ），但只作辅助、不替代 cost/shield；
 6. 有离线 cost/reward 标签后再看 offline model-based（MOReL/MOPO/COMBO/RAMBO）和 offline safe（COptiDICE/PDCA/Semi-gradient DICE）；
 7. 轨迹生成/规划（Trajectory Transformer / Diffuser / Decision Diffuser）只做 tiny 重建/延迟探针，不直接上 CARLA；
-8. HRL 先做“规则高层 + 固定低层”的 mock 对照，再考虑 HIRO/Option-Critic。
+8. HRL 先做“规则高层 + 固定低层”的 mock 对照，再考虑 HIRO/Option-Critic；离线 goal-conditioned 层次 RL 可看 HIQL（arXiv:2307.11949，reward-free/action-free value + 子目标 AWR），但需动作标签/确定性 dynamics。
 
 ## 8. 备注
 

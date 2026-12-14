@@ -121,6 +121,13 @@
 - 本地 bandit smoke（`experiments/rl_algorithms/dsrl_noise_steer_smoke/`，3 seeds，CPU 14.15 s）：冻结 flow BC 50/50 good/bad，base success .490 → DSRL-NA noise steering **1.000**，MSE good .980→.026，Q_A Spearman .981；非官方实现/非性能。
 - 局限/IVFC：探索受 base policy 噪声空间限制（steerability 无法预知）；仍需 reward/online rollout；无 cost/shield 约束；需 AutoMoT 暴露确定性噪声接口并测 10Hz 推理延迟；r16 无 reward/transitions、无 CARLA；官方 license 不明。排 P2/P3，与 residual PPO/SAC 同预算对照后再定。详见 `dsrl_survey.md`。
 
+## 5f. HIQL（offline goal-conditioned RL，NeurIPS 2023，补充 2026-12-15）
+
+- 论文：Park/Ghosh/Eysenbach/Levine，*HIQL: Offline Goal-Conditioned RL with Latent States as Actions*，**NeurIPS 2023**，arXiv:2307.11949v4；官方 `seohongpark/HIQL`（MIT，JAX），更新实现并入 `seohongpark/ogbench`（MIT）。
+- 核心：**action-free goal-conditioned IQL value** `L_V = E[L_τ²(r(s,g)+γV_target(s',g)-V(s,g))]`（不需动作/任务 reward；goal 采样 future .5/random .3/current .2）；同一 V 驱动 **high-level AWR**（state-as-action，预测 k 步后子目标 `s_{t+k}` 或表示 φ(s_{t+k})，A_h=V(s_{t+k},g)-V(s_t,g)）与 **low-level AWR**（条件在子目标上，A_l=V(s_{t+1},s_{t+k})-V(s_t,s_{t+k})）；超参 γ=.99, β=1, τ=.7；k=25 AntMaze/Kitchen、k=50 Ultra、k=3 Procgen/Roboverse；eval 每步 query high+low。
+- 证据（8 seeds）：AntMaze-large-diverse **88.2±5.3**（GCBC 20.2/GC-IQL 50.7/GC-POR 49.0）、Ultra-diverse 52.9±17.4、Kitchen-mixed 67.7±6.8、CALVIN 43.8±39.5；pixel Procgen-500 test 64.5、Visual AntMaze navigate 45.7、Roboverse 61.5；**仅 25% 轨迹带动作标签**仍接近 full（AntMaze-large 88.9 vs 88.2、CALVIN 35.8 vs 43.8）并超过 full 的 GC-IQL/GC-POR；没有 goal representation 时 Kitchen/CALVIN 明显降（46.3/36.8/23.4）。
+- 限制/IVFC：action-free IQL 仅确定性 dynamics 无偏，随机/部分可观测会过估；low-level 仍需动作标签（r16 无原始动作，需逆动力学/代理）；goal/subgoal 在驾驶中要定义（route终点/waypoint/停止线）、10Hz 下 k=25=2.5s；无 reward/cost/shield/driving；r16 数据远端不可用。本地 random-tensor loss smoke（`experiments/rl_algorithms/hiql_loss_smoke/`）：value .098→.041、high AWR 1.478→.116、low AWR 1.128→.944，finite，0.54 s；仅链路、非官方 JAX。**P2/P3 离线 GCRL 候选**，不能直接上 CARLA。详见 `hiql_survey.md`。
+
 ## 6. 算法对比
 
 | 算法 | 是否查 OOD 动作 | 关键超参 | 数据要求 | 稳定性 | 离线-to-online | IVFC 优先级 |
