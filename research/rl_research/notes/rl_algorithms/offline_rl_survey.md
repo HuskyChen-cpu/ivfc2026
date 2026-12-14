@@ -102,6 +102,8 @@
 - 限制：`alpha` 需按数据调；需要可靠 reward/transitions；官方是 JAX+OGBench，d3rlpy 无实现；r16 还没有 reward/cost。
 - 本地 CPU loss smoke：随机 10/3、200 updates，finite；distill .534→.006，Q -.010→.803，0.73 s；只证明 loss 链路，不是性能。详见 `fql_survey.md`、`experiments/rl_algorithms/fql_loss_smoke/`。
 - 本地多峰 bandit smoke（3 seeds）：BC 0.50 good-mode；FQL alpha=10 在 500 步 0.73、Q Spearman .91；2000 步退化 0.61/.19，Q 漂移；alpha=1 基本不 shift。早停/Q 约束必要。详见 `experiments/rl_algorithms/fql_multimodal_smoke/`。
+- `normalize_q_loss` 对照（3 seeds）：alpha=10 + qnorm 把训练 Q 从 14–73 压到 ~1–2，2000 步 success .657/Spearman .761（baseline .607/.191），但早期更慢、峰值在 1500 步（.721/.869）；alpha=1+qnorm 仅 .596/.480。详见 `experiments/rl_algorithms/fql_qnorm_smoke/`。
+- 延伸 **Q-chunking（NeurIPS 2025，arXiv:2507.07969）**：把 FQL 扩展到 h 步 chunk 动作空间（chunk critic + h 步 TD，QC-FQL 38→86 vs FQL 37→58）；详见 `q_chunking_survey.md`，本线仅作 P2/P3 候选。
 - IVFC 优先级：**P2/P3**，等 r16 transitions/reward 可用后，先做 PyTorch FQL 小数据对照 ReBRAC/CQL；第一版仍 IQL/CQL/Cal-QL/ReBRAC。
 
 ## 6. 算法对比

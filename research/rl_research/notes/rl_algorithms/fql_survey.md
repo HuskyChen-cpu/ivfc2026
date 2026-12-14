@@ -100,6 +100,25 @@ L_critic  = (Q_phi(s,a) - (r + gamma * Q_target(s', mu_omega(s',z'))))^2
 - alpha=1 几乎不 shift，Q 爆炸更严重（训练 q 141→5597）。
 - 结论：FQL 的 one-step Q 抽取在 toy 多峰数据上有效，但 **alpha 关键、早停/Q 约束必要**；不是 r16/CARLA 结果。
 
+### normalize_q_loss 对照（3 seeds，CPU）
+
+`experiments/rl_algorithms/fql_qnorm_smoke/`：同一多峰 bandit，加入官方 `normalize_q_loss`（`lam = stop_gradient(1 / |q.mean|)`，`q_loss = lam * (-q.mean())`）。
+
+| 配置 | 500 success/Spearman | 1000 | 1500 | 2000 | 2000 MSE(good) | 训练 Q 终点（seeds） |
+|---|---:|---:|---:|---:|---:|---:|
+| alpha=10, qnorm=0 | **0.732 / 0.911** | 0.708 / 0.538 | 0.683 / 0.363 | 0.607 / 0.191 | 1.524 | 13.8 / 23.6 / 72.8 |
+| alpha=10, qnorm=1 | 0.520 / 0.270 | 0.703 / 0.716 | **0.721 / 0.869** | **0.657 / 0.761** | **0.616** | 0.97 / 1.62 / 2.08 |
+| alpha=1, qnorm=1 | 0.545 / 0.079 | 0.645 / 0.404 | 0.643 / 0.482 | 0.596 / 0.480 | 2.534 | 11.4 / 27.5 / 34.8 |
+
+- `normalize_q_loss` 确实防住 Q 爆炸：alpha=10 下 2000 步训练 Q 从 14–73 降到 ~1–2，critic loss 0.26–0.31；2000 步 success .657 vs .607、Spearman .761 vs .191、MSE .616 vs 1.524。
+- 但不是免费午餐：qnorm 让早期 shift 变慢（500 步 .520 vs .732），峰值仍在 1500 步附近（.721/.869），2000 步略降；仍要早停/选 checkpoint。
+- alpha=1 + qnorm 仅 .596/.480，Q 仍涨到 11–35；alpha 仍关键，不能只开 qnorm 就降 alpha。
+- 仍只是 toy bandit；r16 前需在带 reward 的 r16-like 合成 transitions 上对照 ReBRAC/CQL。
+
+### 延伸：Q-chunking（动作块版 FQL）
+
+`notes/rl_algorithms/q_chunking_survey.md`：Li/Zhou/Levine，NeurIPS 2025，arXiv:2507.07969。把 FQL 扩展到 chunk 动作空间：flow/one-step actor 输出 h 步动作块，critic `Q(s, a_{t:t+h})` + h 步 TD；`h=1` 即 FQL；QC-FQL 在 OGBench 总体 offline→online 38→86 vs FQL 37→58。h=5 默认（10Hz 下 0.5 s 开环）；IVFC 仅作 P2/P3 研究候选，需 reward/transitions 且与 per-step shield/反应性有冲突。
+
 ## 7. 参考
 
 - 论文：https://arxiv.org/abs/2502.02538
