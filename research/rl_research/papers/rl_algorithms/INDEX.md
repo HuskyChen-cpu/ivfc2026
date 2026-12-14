@@ -110,6 +110,20 @@
 | P2 | LS-IQ: Implicit Reward Regularization for Inverse RL | https://arxiv.org/abs/2303.00599 | https://github.com/robfiras/ls-iq （MIT） | 平方 reward 正则=平方 Bellman error+有界 χ²；修正 absorbing states；observation-only 逆动力学；r16 无动作方向相关 |
 | P3 | Deep RL from Human Preferences / DPO（相邻） | https://arxiv.org/abs/1706.03741 / https://arxiv.org/abs/2305.18290 | 无统一控制库 | 从成对偏好学 reward；需人工/规则比较数据，不是 r16 现有数据形态 |
 
+## 5d. 风险敏感 / 分布 RL（补充 2026-12-15）
+
+| 优先级 | 论文 | 链接 | 代码/实现 | 备注 |
+|---|---|---|---|---|
+| P2 | Optimizing the CVaR via Sampling | https://arxiv.org/abs/1404.3862 | 无统一官方库 | AAAI 2015；CVaR 的 conditional expectation 采样梯度；高方差、episodic |
+| P2 | Risk-Sensitive and Robust Decision-Making: a CVaR Optimization Approach | https://arxiv.org/abs/1506.02188 | 无统一官方库 | NeurIPS 2015；CVaR MDP/鲁棒 MDP；非简单 reward 替换 |
+| P2 | Risk-Constrained RL with Percentile Risk Criteria | https://arxiv.org/abs/1512.01629 | 无统一官方库 | JMLR 2017；chance/CVaR 约束，primal-dual；理论完整但实现复杂 |
+| P2 | DSAC: Distributional Soft Actor-Critic for Risk-Sensitive RL | https://arxiv.org/abs/2004.14547 | https://github.com/xtma/dsac | 分布 critic + SAC；连续控制风险敏感（另有 arXiv:2001.02811 性能版） |
+| P2 | QR-DQN: Distributional RL with Quantile Regression | https://arxiv.org/abs/1710.10044 | SB3-Contrib/RSL 等有 QR-DQN | AAAI 2018；K quantile + quantile Huber loss；可估 mean/CVaR；本地 bandit smoke 3/3 选 safe vs mean 选 risky |
+| P3 | IQN: Implicit Quantile Networks | https://arxiv.org/abs/1806.06923 | 多个开源实现 | ICML 2018；连续 τ 隐式分位；风险偏好可调 |
+| P3 | TQC: Truncated Quantile Critics | https://arxiv.org/abs/2005.04269 | sb3-contrib | 截断 top quantiles 抑过估计；分布 critic 但非严格 CVaR 策略优化 |
+| P2 | C51: A Distributional Perspective on RL | https://arxiv.org/abs/1707.06887 | d3rlpy/CleanRL 等 | ICML 2017；categorical 回报分布；基础分布 RL |
+| P3 | Efficient Risk-Averse RL / Optimistic CVaR | https://arxiv.org/abs/2205.05138 / https://arxiv.org/abs/1911.01546 | 无统一官方库 | 2022/AAAI 2020；风险厌恶/CVaR 探索参考 |
+
 ## 6. CARLA / 自动驾驶
 
 | 优先级 | 论文/项目 | 链接 | 代码 | 备注 |
@@ -130,6 +144,7 @@
 6. 有离线 cost/reward 标签后再看 offline model-based（MOReL/MOPO/COMBO/RAMBO）和 offline safe（COptiDICE/PDCA/Semi-gradient DICE）；
 7. 轨迹生成/规划（Trajectory Transformer / Diffuser / Decision Diffuser）只做 tiny 重建/延迟探针，不直接上 CARLA；
 8. HRL 先做“规则高层 + 固定低层”的 mock 对照，再考虑 HIRO/Option-Critic；离线 goal-conditioned 层次 RL 可看 HIQL（arXiv:2307.11949，reward-free/action-free value + 子目标 AWR），但需动作标签/确定性 dynamics。
+9. 风险敏感/舒适尾部评估可看 `risk_sensitive_rl_survey.md`（CVaR policy / 分布 critic QR-DQN/IQN/DSAC/TQC）；先用于 cost CVaR/p95 评估与 P2/P3 小实验，不替代 hard cap/early/shield。
 
 ## 8. 备注
 

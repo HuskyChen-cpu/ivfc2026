@@ -194,6 +194,7 @@ envs/rl_smoke/bin/pip install stable-baselines3==2.9.2 gymnasium==0.29.1 tyro te
 | 2026-12-15 | `iqlearn_gridworld_smoke` | Tabular IQ-Learn offline Eq.12 on 5×5 GridWorld | 25 状态/4 动作；clean vs noisy eps=.1 | 400 eps ×12 步；2000 步；α=.5/1/5；3 seeds | IQ/BC success 均 1.0（24/24）；clean reward Pearson .84/AUC .99；noisy Pearson .30/AUC .83；goal_gap +.11–.49；11.09 s；非官方实现/非性能 | 11.09 s | `run.log` |
 | 2026-12-15 | `dsrl_noise_steer_smoke` | DSRL-NA latent-noise steering of frozen flow BC on multimodal bandit | 合成 10/3；noise 3D | 10k transitions；flow 1000 步 freeze；Q_A 1000 步；DSRL 1000 步；3 seeds | base flow success .490/MSE .980 → steered **1.000/MSE .026**；Q_A Spearman .981；actor \|w\| .882；14.15 s；非官方实现/非性能 | 14.15 s | `run.log` |
 | 2026-12-15 | `hiql_loss_smoke` | HIQL action-free IQL value + high/low AWR losses on random tensors | 随机 10/3；goal/subgoal 10 | 200 updates；batch256；γ=.99/τ=.7/β=1 | finite；value .0979→.0408、high AWR 1.478→.116、low AWR 1.128→.944；subgoal (256,10)/act (256,3)；0.54 s；非官方 JAX/非性能 | 0.54 s | `run.log` |
+| 2026-12-15 | `risk_cvar_bandit_smoke` | Mean critic vs quantile (CVaR) critic on two-arm bandit | 合成 10D 状态/2 动作 | 20k 离线；K=51 quantiles；1000 steps；3 seeds | safe mean .45/CVaR .38 vs risky mean .60/CVaR -1.00；mean critic **3/3 选 risky**（Q .471/.615）；quantile critic **3/3 选 safe**（pred CVaR .399/-1.165）；4.34 s；非官方实现/非性能 | 4.34 s | `run.log` |
 | 2026-12-14 | `mb_mpc_mock` | MLP dynamics + random-shooting MPC | mock IVFC（10/3） | 32k transitions；H=3/N=128；10 episodes | base 80.3/6.23/.034；MPC 82.7/6.14/.053；10/10 arrival、0 off-road；val MSE .013；远低于 PPO 92.9 | ~10 s | `run.log` |
 | 2026-12-14 | `mb_mpc_cem_mock` | CEM vs random-shooting MPC | mock IVFC（10/3） | 32k transitions；H=3；10 episodes | base 80.3/random 82.7/CEM 83.2；lat .034/.053/.046；10/10 arrival、0 off-road；CEM 只 +0.5，仍远低于 PPO 92.9 | ~12.6 s | `run.log` |
 | 2026-12-14 | `mb_mpc_ensemble_mock` | 3-model bootstrap ensemble + CEM | mock IVFC（10/3） | 32k transitions；10 episodes | base 80.3/single 83.2/ens_mean 85.5/ens_pess 85.1；10/10 arrival、0 off-road；ensemble +2.3，pess 无收益，仍远低于 PPO 92.9 | ~46 s | `run.log` |
@@ -795,6 +796,10 @@ CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_
 
 # HIQL loss smoke（CPU；随机 tensor；非官方 JAX 实现）
 cd experiments/rl_algorithms/hiql_loss_smoke
+CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_envs/rl_smoke/bin/python run.py
+
+# Risk/CVaR critic smoke（CPU；两臂 bandit；非官方 QR-DQN）
+cd experiments/rl_algorithms/risk_cvar_bandit_smoke
 CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_envs/rl_smoke/bin/python run.py
 
 # model-based MPC smoke（MLP dynamics + random shooting）

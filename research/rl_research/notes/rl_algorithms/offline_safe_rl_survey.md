@@ -142,6 +142,13 @@
 4. 评估必须同时报告 reward、cost、violation、Pareto；不能只看 reward。
 5. 全程 CPU/文献；未接 CARLA、未占 GPU。
 
+## 10. 风险敏感 / CVaR 补充（2026-12-15）
+
+- 安全线已有“评估要看 cost CVaR/Pareto”的结论，但此前缺专门的风险敏感 RL 调研：新增 `risk_sensitive_rl_survey.md`（Tamar 2015 CVaR via Sampling、Chow 2015/2017 CVaR/percentile risk、Greenberg 2022、Keramati 2020；C51/QR-DQN/IQN/DSAC/TQC 分布 critic）。
+- 关键点：CVaR 非动态一致，不能简单 step-wise backup；seq CVaR 策略梯度/增广状态/风险约束复杂且高方差；分布 critic 可评估 p95/CVaR，但本身不等于风险厌恶策略；IVFC 的 max decel/jerk 是轨迹极值，不是可加 return，需定义 per-episode cost 或直接建模 max/p95。
+- 本地 toy smoke（`experiments/rl_algorithms/risk_cvar_bandit_smoke/`，3 seeds，CPU 4.34 s）：safe r~N(.45,.05²) vs risky 92% +1/8% -4；mean critic 3/3 选 risky（mean Q .471/.615），quantile critic 3/3 选 safe（pred CVaR_0.8 .399/-1.165；经验真值 .380/-.999）；只验证 critic 尾部估计→动作选择，非官方代码、非 IVFC。
+- IVFC 边界：风险敏感是 P2/P3 评估/尾部约束补充；第一版仍 hard cap/early + cost critic + shield + 报告 success/arrival/max decel/p95/jerk；r16 无可靠 cost 标签，不能训风险敏感 critic；不能只报 CVaR 改善，要看 Pareto。详见 `risk_sensitive_rl_survey.md`。
+
 ## 9. 参考
 
 - COptiDICE: https://arxiv.org/abs/2204.08957
