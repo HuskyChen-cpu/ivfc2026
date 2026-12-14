@@ -166,6 +166,17 @@
 | P3 | MGDA: Multi-Task Learning as Multi-Objective Optimization | https://arxiv.org/abs/1810.04650 | 多实现 | NeurIPS 2018；多任务梯度冲突平衡，与 MORL 相关 |
 | P3 | 本地 smoke: morl_pareto_front_smoke | `experiments/rl_algorithms/morl_pareto_front_smoke/` | — | A(1,.2),B(.55,.55),C(.2,1),D(.3,.3)；linear 只选 A/C（B 0/3，coverage .67，HV .3600）vs ε-constraint 选 A/B/C（HV .4825=true）；1.08 s；仅 toy |
 
+## 5h. 从观测模仿 / 逆动力学 / 潜在动作（补充 2026-12-15）
+
+| 优先级 | 论文/方法 | 链接 | 代码/实现 | 备注 |
+|---|---|---|---|---|
+| P3 | BCO: Behavioral Cloning from Observation | https://arxiv.org/abs/1805.01954 | 无统一官方库 | IJCAI 2018；探索数据训 IDM (s,s')->a，再给 observation-only 专家推断动作 + BC；需动作标注探索/动力学可辨识 |
+| P3 | VPT: Video PreTraining | https://arxiv.org/abs/2206.11795 | https://github.com/openai/Video-Pre-Training | 2022；小标注 IDM 伪标注大规模无动作视频 → BC；需海量视频/算力 |
+| P3 | LAPO: Learning to Act without Actions | https://arxiv.org/abs/2312.10812 | https://github.com/schmidtdominik/LAPO | ICLR 2024 spotlight；纯观测学 latent actions/latent policies/world models/IDMs；少量动作数据或 online reward 微调；latent→物理动作需解码/验证 |
+| P3 | LS-IQ（observation-only inverse dynamics IRL） | https://arxiv.org/abs/2303.00599 | https://github.com/robfiras/ls-iq | 见 IRL survey；逆动力学从 observation-only 学 reward |
+| P3 | GAIfO / Imitation from Observation | 经典 IfO 线 | imitation 库/文献 | observation-only 对抗模仿；训练不稳、需交互 |
+| P3 | 本地 smoke: bco_inverse_dynamics_smoke | `experiments/rl_algorithms/bco_inverse_dynamics_smoke/` | — | 2D point-mass PD 专家；det: IDM MSE .0033/BC(inferred) .0041/oracle .0013；noise .05: IDM .0182；10.90 s；仅 toy |
+
 ## 6. CARLA / 自动驾驶
 
 | 优先级 | 论文/项目 | 链接 | 代码 | 备注 |
@@ -190,6 +201,7 @@
 10. 偏好学习/reward model 可看 `preference_based_rl_survey.md`（Christiano/PEBBLE/IPL/DPO）；只作未来舒适性偏好/P3，不替代 cost/failure 数据与 shield。
 11. 稀疏奖励/探索/课程可看 `exploration_curriculum_survey.md`；IVFC 先靠任务先验/硬参数/包络，探索 bonus/自动课程排 P3，安全关键任务需 shield。
 12. 多目标/Pareto 评估与偏好条件策略可看 `multi_objective_rl_survey.md`（Envelope Q-learning/PGMORL/ε-constraint）；安全仍是约束+shield，不是可 trade-off 目标；排 P3。
+13. r16 无原始动作的候选路线可看 `observation_only_imitation_survey.md`（BCO/VPT/LAPO/IDM）；需少量动作标注/CARLA/mock 对齐与可辨识动力学，仍解决不了 reward/cost，排 P3。
 
 ## 8. 备注
 

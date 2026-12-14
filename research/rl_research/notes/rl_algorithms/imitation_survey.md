@@ -74,3 +74,10 @@ action, _ = bc.policy.predict(obs, deterministic=True)
 - 在 mock 上试 imitation DAgger（独立 venv，避免降级 SB3）；
 - 对比 BC、Cal-QL、PPO 同 seed/同 eval episodes；
 - 真实闭环仍不接，等数据/窗口。
+
+
+## 补充（2026-12-15）：从观测模仿 / 逆动力学 / 潜在动作
+
+- 新增 `observation_only_imitation_survey.md`：**BCO**（Torabi 2018 arXiv:1805.01954，exploration 带动作数据训 IDM → observation-only 专家推断动作 → BC）、**VPT**（Baker 2022 arXiv:2206.11795，小标注 IDM 伪标注大规模视频 → BC）、**LAPO**（Schmidt & Jiang, ICLR 2024 spotlight, arXiv:2312.10812，从纯观测学 latent actions/policy/world model/IDM，少量动作数据或 online reward 微调）；GAIfO/LS-IQ observation-only 相邻。
+- 本地 BCO point-mass smoke（`bco_inverse_dynamics_smoke/`，3 seeds，10.90 s）：确定性动力学 IDM expert MSE .0033、BC(inferred) .0041 vs oracle .0013；随机噪声 .05 下 IDM MSE .0182（约 5.5×）但 toy 闭环 dist .042 vs expert .035 不敏感；仅 toy。
+- IVFC P3：针对 r16 动作缺失的候选路线（IDM 需少量动作标注/CARLA/mock 对齐；LAPO 可从 state-only 预训练 latent action 但需解码/验证）；驾驶随机/部分可观测导致 one-to-many，动作伪标注有安全风险；不解决 reward/cost 缺失，不能替代 shield/cost/failure 数据。
