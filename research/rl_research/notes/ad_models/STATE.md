@@ -2469,6 +2469,20 @@
 - 详见 `PACR_EVALUATOR_VALIDATION.md`、`experiments/ad_models/README.md` 7ei。
 - 本轮未跑 CARLA/GPU；只读 Python 源码 + CPU 契约校验。
 
+### Round 169（本轮补检：B2D 0.0.4 + Fail2Drive parser 兼容性）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，用真实 `carla_garage` `RouteParser` + CARLA stub 全量解析 B2D 0.0.4 val 与 F2D 200 split；不是新论文。
+- 事实：
+  - **B2D 0.0.4 val：220/220 解析**；keypoints 17–68、total 10,258；scenario configs total 220；towns 12 个；
+  - **F2D：200/200 解析**；每条 2 keypoints；scenario count 分布 **0:31, 1:159, 2:10**；total scenario entries **179**；types 31；weathers 200/200；
+  - **31 条 Base 路由 `<scenarios/>` 为空**：FullyBlocked 5、OppositeConstruction 5、PassableObstacles 5、PedestriansOnRoad 5、RightConstruction 5、Wall 5、PedestrianCrowd 1；其 Gen（id+1000）至少 1 个 scenario（如 FullyBlocked→RoadBlocked）；
+  - 10 条双 scenario：Base_Animals 6、Gen_PedestrianCrowd 4；
+  - 含义：31/100 的 Base→Gen 是“无 scenario → 添加 hazard”，不是同类型属性 shift；F2D Base 分数不能都当有 hazard 的 in-distribution。
+- 更新 F2D `FACTS.json` / `FAIL2DRIVE_NOTE.md` 记录该分布；新增 `test_b2d_f2d_parser.py`、`B2D_F2D_PARSER.md`。
+- 未证明：CARLA 运行时、F2D custom scenario classes/assets、RouteScenario/GlobalRoutePlanner、S7 6V 结果。**CPU-only；未跑 CARLA/GPU**。
+- 详见 `B2D_F2D_PARSER.md`、`experiments/ad_models/README.md` 7ej。
+- 本轮未跑 CARLA/GPU；只读 Python/XML + CPU 契约校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2694,6 +2708,8 @@
 221. **combined longest6.xml 被同一 parser 直接拒绝**：因无 `<waypoints>/<scenarios>`，抛 AttributeError `NoneType has no attribute iter`；不是静默 0 scenario。
 222. **PACR 本地 evaluate.py 不绕过 sensor validation**：tools/evaluate.py → queue → runner → leaderboard_evaluator.py；runner 不传 --track，默认 SENSORS；DiffAD track=SENSORS；validate_sensor_configuration 被调用。
 223. **S7 5 radar 会被 PACR evaluator 拒绝**：SENSORS 上限 radar 4（camera 8/LiDAR 2）；MAP 也用 SENSORS_LIMITS；5 radar 必抛 SensorConfigurationInvalid；需先去/并一个 radar。
+224. **B2D 0.0.4 val 220/220、F2D 200/200 可被真实 carla_garage RouteParser 解析**：B2D 10,258 keypoints/220 scenario configs/12 towns；F2D 每条 2 keypoints、31 types、weathers 200/200。
+225. **F2D 31/100 Base 路由 scenarios 为空，Gen 才添加 hazard**：scenario 数 0:31/1:159/2:10，entries 179；FullyBlocked/OppositeConstruction/PassableObstacles/PedestriansOnRoad/RightConstruction/Wall 各 5 + PedestrianCrowd 1。
 
 ## 4. 未做 / 待办
 
@@ -2739,7 +2755,7 @@
 | P3 | AgentMoT watchlist | arXiv 2611.30389；agentic MoT；B2D v0.0.3 94.48/85.45、v0.0.4 92.33/82.73；无 code/weights；5090 103.57ms | 否（无权重/非6V） |
 | P3 | AutoMoT reference | ICML 2026；B2D 87.34/70.00；1V 1024×512 FOV110 + LiDAR；13.44GB 权重；code+HF Apache-2.0；GitHub LICENSE 缺失 | 否（1V+LiDAR/非6V/3090未测） |
 | P3 | BridgeDrive reference | ICLR 2026；B2D PDM-Lite 87.99/74.99、LEAD 96.34/89.25；3V+LiDAR+4R；2×628MB；license 缺失 | 否（3V/非6V/license） |
-| P3 | Fail2Drive code check | 第 42/43 轮已引入；本轮补 200 条 route/B2D schema/plugin/license；全 Town13；simulator 12.78GB；HiP-AD/SimLingo F2D Gen SR 56.7/55.0 | 评测环境（非模型；未跑） |
+| P3 | Fail2Drive code check | 第 42/43 轮已引入；本轮补 200 条 route/B2D schema/plugin/license；全 Town13；simulator 12.78GB；**31 Base 空 scenarios，entries 179**；parser 200/200 可读 | 评测环境（非模型；未跑） |
 | P3 | WZPlanner / WorkZonePlan | arXiv 2609.19393；149,478 synthetic + 5,178 real；228 B2D-format work-zone routes；BF++ 63.0/64.4 DS；code/dataset 404 | 否（1V窄视/无代码） |
 | P3 | MCL-VLA reference | arXiv 2612.17896；B2D 92.59/80.76；F2D Gen 78.5/67.0；1V FOV110；1.58–1.64s/tick；无 code/weights | 否（非6V/未发布/慢） |
 | P3 | ActionTTT watchlist | arXiv 2612.11112；B2D 97.07/89.6（BridgeDrive backbone）；256.2ms B300；5 backbones；无 code/weights | 否（无代码/非6V） |
@@ -2933,6 +2949,7 @@
 - 第 166 轮只读/执行：`lensfa-lzd/Bench2Drive-PACR` 的 `configs/vehicles.yaml`、`weather_friction.yaml`、`b2d_pacr/vehicles.py`、`agent_wrapper.py` + 本地 S7 rig JSON；新增 `repos/ad_models/pacr/bench2drive_pacr/` + CPU-only `test_pacr_sensor_profile.py` + `PACR_SENSOR_PROFILE.md`。
 - 第 167 轮只读/执行：真实 `carla_garage` `RouteParser` + Longest6 split/combined XML + CARLA stub；新增 `test_longest6_parser.py` + `LONGEST6_PARSER.md`。
 - 第 168 轮只读/执行：`Bench2Drive-PACR` `tools/evaluate.py`、`runner.py`、`queue.py`、`leaderboard_evaluator.py`、`agent_wrapper.py`、`agents/diffad/agent.py`；新增 `test_pacr_evaluator_validation.py` + `PACR_EVALUATOR_VALIDATION.md`。
+- 第 169 轮只读/执行：真实 `carla_garage` RouteParser + B2D 0.0.4 val XML + F2D 200 split XML；新增 `test_b2d_f2d_parser.py` + `B2D_F2D_PARSER.md`，更新 F2D FACTS/note 的 31 条 Base 空 scenario。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项

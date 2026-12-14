@@ -72,6 +72,23 @@
 
 **S5 相关**：按族名统计，ConstructionPedestrian 5 + ConstructionPermutations 5 + OppositeConstruction 5 + RightConstruction 5 = **20 对/split（40 条）**；再加上 FullyBlocked 5 + Wall 5 + PassableObstacles 5 + CustomObstacles 10，合计 **45 对/split（90 条）** 属于施工/障碍/封路类。比 B2D 220 的随机覆盖更集中，适合做 S5 回归。
 
+### 3.1 31 条 Base 路由 `<scenarios/>` 为空（Round 169 实际 parser 补检）
+
+实际 `carla_garage` `RouteParser` 全量解析 200 条 F2D XML 后，scenario 数分布：
+
+| scenario 数 | 路由数 | 说明 |
+|---:|---:|---|
+| 0 | **31** | 全部是 Base；`<scenarios/>` 空 |
+| 1 | 159 | Base 63 + Gen 96 |
+| 2 | 10 | Base 6 + Gen 4 |
+| **合计** | **200** | scenario entries 179 |
+
+- 31 条 Base 空 scenarios 的族：FullyBlocked 5、OppositeConstruction 5、PassableObstacles 5、PedestriansOnRoad 5、RightConstruction 5、Wall 5、PedestrianCrowd 1；
+- 每条空 Base 都有 Gen 对照（id+1000），Gen 至少 1 个 scenario（如 `FullyBlocked` Base 空 → Gen `RoadBlocked`）；
+- 10 条双 scenario：Base_Animals 6 条（`VehicleTurningRoutePedestrian`/`PedestrianCrossing` + `PriorityAtJunction`）和 Gen_PedestrianCrowd 4 条；
+- 含义：**31/100 的 Base→Gen 不是“同类型 scenario 属性 shift”，而是“无 scenario → 添加 hazard”**；解释 F2D Base/Gen gap 时要区分两类配对；
+- 这 31 条 Base 的 `<scenarios/>` 是空元素，parser 返回 0 个 scenario_configs；不是解析失败。
+
 ---
 
 ## 4. 与 B2D 0.0.4 val 的 schema 对比
