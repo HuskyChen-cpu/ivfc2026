@@ -2630,6 +2630,24 @@
 - 详见 `WORLDRFT_NOTE.md`、`experiments/ad_models/README.md` 7er。
 - 本轮未跑 CARLA/GPU；只读论文 PDF/abs + GitHub 仓库 snapshot + CPU 契约检查。
 
+### Round 178（本轮新增：ReasonPlan）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **ReasonPlan**（CoRL 2025，arXiv 2505.20024v2）论文/代码/许可/契约检查。
+- 事实：
+  - **ReasonPlan: Unified Scene Prediction and Decision Reasoning for Closed-loop Autonomous Driving**，CoRL 2025；arXiv **2505.20024v2**（2025-09-22）；中科院自动化所/国科大/EACON/北科大；paper arXiv nonexclusive；
+  - **repo `Liuxueyi/ReasonPlan` master commit `62cd39a8`（2025-09-20）没有 LICENSE 文件**（GitHub API license null），仅 pyproject classifier 写 Apache Software License，且项目继承 LLaVA（homepage/bug tracker 指向 LLaVA）→ 授权不清；**无 ReasonPlan checkpoint**（eval 用 `/path/to/your/ckpt/checkpoint-12710`，闭环 `TEAM_CONFIG=/path/to/your/checkpoint`），只有 base `lmms-lab/llava-next-interleave-qwen-0.5b` + `google/siglip-so400m-patch14-384` 和 PDR 数据（HF `LiuxyIA/ReasonPlan_PDR`，203,353 train + 11,047 test）；
+  - 方法：SigLIP-SO400M + Qwen-0.5B；**NSP** 自监督未来视觉 embedding MSE（front）+ **DeCoT** 文本推理链监督（Scene Understanding/Traffic Sign/Critical Object/Meta Action/Trajectory）；loss 两项权重 1.0；两阶段：stage1 1 epoch 对齐 projector/context，stage2 3 epochs 联合微调；论文 8×L20 48GB batch16（stage1~6h+stage2~23h）；脚本默认 4 本地 GPU/batch2/ZeRO-3、`model_max_length 32768`；
+  - **代码级发现**：paper 输入 **6 路 surround-view 1600×900 AnyRes 10×384×384**，训练 `dataset.py` 加载 `images_path` 全部 6 图，但 **online 闭环 `team_code/dataset_utils.py` 只用 `CAM_FRONT` 单图**（prompt 单图、无 map/perception/navi token）；agent 虽定义 6 相机 1600×900（前/侧 FOV70、后 FOV110）+IMU/GNSS/speedometer+B2D topdown 1024×1024 FOV50，**无 LiDAR sensor**，但硬编码 B2D `lidar2img/lidar2cam/lidar2ego` 矩阵；
+  - 输出：文本生成 `max_new_tokens=1024, do_sample=False, top_k=1`；解析 `"planning trajectory should be:"` 后 `ast.literal_eval`，agent 截断 `planning_traj[:6]`，失败回退 `np.zeros((6,2))`（停车）；PID 输出 steer[-1,1]/throttle[0,0.75]/brake[0,1]；prompt/constants 写 8s/16 点但代码只取 6 点，口径矛盾；
+  - 环境 patch：README 要求改安装的 `transformers/models/qwen2/modeling_qwen2.py` 第 1210 行 `hidden_states = outputs.hidden_states` → `hidden_states = hidden_states`；依赖 py3.8/torch2.3.0+cu118/flash-attn2.5.8 cu118 cp38/accelerate0.28.0；
+  - 结果：B2D 220 闭环 **DS 64.01 / SR 34.55%**，Effi 180.64/Comfort 25.63/ability mean 36.66%；open-loop avg L2 0.61；momAD 47.91/18.11；DOS zero-shot **avg DS 78.02**（DOS_01..04 67.77/91.65/80.57/77.85，与 PerlAD 表一致）；
+  - 无本地 CARLA/GPU/DOS 运行。
+- 结论：ReasonPlan 是闭环 MLLM（NSP+DeCoT+PDR）参考，但无 LICENSE、无 checkpoint、需 transformers 魔改、online 只喂前视且与论文 6 图不一致、文本解析脆弱；B2D 分数低于 S7 头部模型；非 fixed-rig 6V 直接候选，只进 watchlist；S5 方法/数据参考，无 work-zone 评测。
+- 新增 `repos/ad_models/reasonplan/`（README/pyproject/llava/scripts/team_code snapshot + repo_audit）、`REASONPLAN_NOTE.md`、`test_reasonplan_contract.py`。
+- 未证明：本地训练/推理/延迟/显存、online 单前视与 6 图训练 checkpoint 的一致性、LICENSE/PDR 许可、S7 适配、CARLA/B2D/DOS 本地运行。**CPU-only；未跑 CARLA/GPU**。
+- 详见 `REASONPLAN_NOTE.md`、`experiments/ad_models/README.md` 7es。
+- 本轮未跑 CARLA/GPU；只读论文 PDF/abs + GitHub 源码 snapshot + CPU 契约/许可校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2886,6 +2904,10 @@
 252. **WorldRFT（AAAI 2026）repo 仅占位 readme，无 code/weights**：arXiv 2512.19133v1；repo Apache-2.0 commit `e59a4b99` 仅 LICENSE + 150 字节 readme（"code uploaded soon"），0 个 Python 文件/config/权重；不可复现/不可部署。
 253. **WorldRFT 方法/结果**：冻结 VGGT + ResNet SWE + Grounded-SAM；target region(Laplace)/spatial path/temporal trajectory 层级查询 + K=3 local-aware refinement；GRPO 轨迹高斯化 + 碰撞 reward -1/0；NAVSIM 3 前视拼接 256×1024（非 6V）PDMS 87.0 IL/87.8 RFT；nuScenes RFT collision 0.05%（0.33m/0.04% 含 ego status）；8×RTX3090 训练，无 CARLA/B2D/work-zone。
 254. **WorldRFT 只进训练/架构 watchlist**：层级规划、VGGT 几何先验、local refinement、Gaussianized GRPO 可借鉴；无官方实现、输入非 fixed-rig 6V、无 CARLA/B2D/S5 评测，不替代 S7 6V 主候选。
+255. **ReasonPlan（CoRL 2025）B2D DS 64.01/SR 34.55、DOS zero-shot avg 78.02**：SigLIP-SO400M + Qwen-0.5B；NSP 自监督未来视觉特征 + DeCoT 文本推理链；PDR 203,353 train+11,047 test；8×L20 两阶段训练（stage1 1ep/6h + stage2 3ep/23h）；无 work-zone/S5。
+256. **ReasonPlan 无 LICENSE 文件、无 checkpoint、需魔改 transformers**：GitHub API license null、仅 pyproject Apache classifier（继承 LLaVA）；eval 脚本要求本地 `checkpoint-12710`/`TEAM_CONFIG`；README 要求改 `transformers/models/qwen2/modeling_qwen2.py` 第 1210 行；无权重/数据未下载。
+257. **ReasonPlan paper/training 6 图 vs online 单 CAM_FRONT 不一致**：论文/训练 6×1600×900 AnyRes 10×384×384，但 online `team_code/dataset_utils.py` 仅用 `sample_dict['CAM_FRONT']`；agent 6 相机 FOV70/110 + IMU/GNSS/speedometer+B2D bev 1024×1024、无 LiDAR sensor，但硬编码 B2D lidar2img/lidar2cam/lidar2ego；prompt 写 8s/16 点但代码 `planning_traj[:6]`、解析失败回退零轨迹。
+258. **ReasonPlan 只进闭环 MLLM/推理数据 watchlist**：NSP+DeCoT+PDR 可借鉴；无 LICENSE/checkpoint、B2D 分数低于 S7 头部模型、非 fixed-rig 6V，不可直接部署；S5 无 work-zone 评测。
 
 ## 4. 未做 / 待办
 
@@ -2950,6 +2972,7 @@
 | P3 | HUGSIM env watchlist | arXiv 2412.01718v1；3DGS Gymnasium 模拟器非CARLA；6相机800×450前FOV65.12°近fixed-rig；无LiDAR/radar；action acc/steer_rate@4Hz；FIFO/400步/CLI uniad-vad-ltf；CUDA/3DGS资产重；无work-zone | 非CARLA视觉闭环候选（暂不投入） |
 | P3 | SGDrive watchlist | CVPR 2026；InternVL3-2B+DiT；4帧cam_f0；8×3 traj；NAVSIM PDMS 87.4/91.1、v2 86.2、navhard27.1；cam_type未使用；1–2TB缓存/32×H20；权重未核 | 层级世界认知架构参考（非6V/无CARLA/B2D） |
 | P3 | WorldRFT watchlist | AAAI 2026；VGGT+ResNet+层级 target/path/traj+K3 local refine+GRPO碰撞reward；NAVSIM 87.0 IL/87.8 RFT（3前视拼接256×1024）；nuScenes 0.05%；repo仅占位readme无code/weights；8×3090训练 | 训练/架构参考（不可复现，非6V/无CARLA） |
+| P3 | ReasonPlan watchlist | CoRL 2025；SigLIP+Qwen-0.5B；NSP+DeCoT；B2D DS64.01/SR34.55、DOS avg78.02；PDR 210k；无LICENSE/无checkpoint/需qwen2 patch；online仅CAM_FRONT与论文6图不一致；B2D 70/110硬编码标定 | 闭环MLLM/推理数据参考（不可直接部署） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -3145,6 +3168,7 @@
 - 第 175 轮只读/生成：arXiv 2604.02714v2 ExploreVLA PDF/abs、GitHub `zihaosheng/ExploreVLA` commit `8b35212` sparse snapshot + repo_audit；新增 `repos/ad_models/explorevla/` + `test_explorevla_contract.py` + `EXPLOREVLA_NOTE.md`；未下载 HF 权重。
 - 第 176 轮只读/生成：arXiv 2412.01718v1 HUGSIM PDF/abs、arXiv 2601.05640v2 SGDrive PDF/abs、GitHub `hyzhou404/HUGSIM` commit `62c690d` + `LogosRoboticsGroup/SGDrive` commit `d25cdce` sparse snapshot + repo_audit；新增 `repos/ad_models/{hugsim,sgdrive}/` + `test_hugsim_contract.py` + `test_sgdrive_contract.py` + `HUGSIM_ENV_NOTE.md` + `SGDRIVE_NOTE.md`；无权重/资产下载。
 - 第 177 轮只读/生成：arXiv 2512.19133v1 WorldRFT PDF/abs、GitHub `pengxuanyang/WorldRFT` commit `e59a4b99` repo snapshot；新增 `repos/ad_models/worldrft/` + `test_worldrft_contract.py` + `WORLDRFT_NOTE.md`；确认 repo 仅 LICENSE+占位 readme、无 code/weights。
+- 第 178 轮只读/生成：arXiv 2505.20024v2 ReasonPlan PDF/abs、GitHub `Liuxueyi/ReasonPlan` commit `62cd39a8` 源码 snapshot + repo_audit；新增 `repos/ad_models/reasonplan/` + `test_reasonplan_contract.py` + `REASONPLAN_NOTE.md`；无权重/数据下载。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
