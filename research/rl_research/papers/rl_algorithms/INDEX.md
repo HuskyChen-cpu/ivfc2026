@@ -90,6 +90,7 @@
 | 模仿+RL | AWAC / IQL / Cal-QL | 见离线部分 | BC+RL / offline-to-online |
 | 大模型 RL | GRPO | https://arxiv.org/abs/2402.03300 | 项目已有骨架 |
 | P2 | DSRL: Steering Your Diffusion Policy with Latent Space Reinforcement Learning | https://arxiv.org/abs/2506.15799 | https://github.com/ajwagen/dsrl （未检测到 LICENSE） | CoRL 2025；冻结 diffusion/flow BC，在初始噪声空间做 RL；DSRL-NA 双 critic 蒸馏支持 offline/online；Robomimic/Gym 5–10× 样本效率、OGBench 约半数 SOTA、真机/π0 验证；需 reward/噪声接口、无 cost；本地 bandit smoke .49→1.00；P2/P3 |
+| P2 | DPPO: Diffusion Policy Policy Optimization | https://arxiv.org/abs/2409.00588 | https://github.com/irom-princeton/dppo （MIT） | 两层 Diffusion MDP 上 PPO 微调 diffusion policy 权重；denoising discount γ_denoise^k、只微调最后 K' 步、DDIM、state-only value；Robomimic/Kitchen/Gym/Furniture-Bench 强，One-leg 真机 80% vs Gaussian 0%；无 cost/shield、需 GPU/可微接口；本地 loss smoke 0.46 s；P2/P3 |
 
 ## 5b. 在线适应 / 观测校准
 
@@ -140,7 +141,7 @@
 2. IQL + TD3+BC（离线最小集）；
 3. Roach（CARLA RL 的观测/动作/奖励设计）；
 4. 项目 `ivfc_grpo.py` + `ivfc_rewards.py`（已有资产）；
-5. 需要时再看 CQL/Cal-QL、FQL（flow + one-step distill）、Q-chunking（动作块 RL，FQL 的 h-step 扩展）、DQC（长 critic + 短 reactive 策略，Q-chunking 后续）、DSRL（冻结 diffusion/flow 的 latent-noise RL steering）、DreamerV3/TD-MPC2、CPO/分层；缺 reward 时可评估 IRL（IQ-Learn/LS-IQ），但只作辅助、不替代 cost/shield；
+5. 需要时再看 CQL/Cal-QL、FQL（flow + one-step distill）、Q-chunking（动作块 RL，FQL 的 h-step 扩展）、DQC（长 critic + 短 reactive 策略，Q-chunking 后续）、DSRL（冻结 diffusion/flow 的 latent-noise RL steering）、DPPO（PPO 微调 diffusion policy 权重）、DreamerV3/TD-MPC2、CPO/分层；缺 reward 时可评估 IRL（IQ-Learn/LS-IQ），但只作辅助、不替代 cost/shield；
 6. 有离线 cost/reward 标签后再看 offline model-based（MOReL/MOPO/COMBO/RAMBO）和 offline safe（COptiDICE/PDCA/Semi-gradient DICE）；
 7. 轨迹生成/规划（Trajectory Transformer / Diffuser / Decision Diffuser）只做 tiny 重建/延迟探针，不直接上 CARLA；
 8. HRL 先做“规则高层 + 固定低层”的 mock 对照，再考虑 HIRO/Option-Critic；离线 goal-conditioned 层次 RL 可看 HIQL（arXiv:2307.11949，reward-free/action-free value + 子目标 AWR），但需动作标签/确定性 dynamics。

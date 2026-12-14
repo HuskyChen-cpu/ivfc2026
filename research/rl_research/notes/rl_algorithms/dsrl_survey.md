@@ -125,4 +125,5 @@ r^W(s, w) = r(s, a)
 - 论文：https://arxiv.org/abs/2506.15799
 - 项目页：https://diffusion-steering.github.io/
 - 代码：https://github.com/ajwagen/dsrl ；π0 steering：https://github.com/lasgroup/swissai-dsrl （均未检测到 LICENSE）
+- 对比路线 **DPPO**（Ren et al., arXiv:2409.00588v3，MIT `irom-princeton/dppo`）：用 PPO 微调 diffusion policy 权重（两层 Diffusion Policy MDP + denoising discount + last-K' steps/DDIM/state-only value），vs DSRL 冻结权重只学噪声；详见 `dppo_survey.md`
 - 相关：Diffusion Policy（arXiv:2303.04137）、DPPO（Ren et al. 2024）、IDQL（Hansen-Estruch et al. 2023）、FQL（arXiv:2502.02538，Park et al. 2025）、π0（arXiv:2410.24164）、ResiP（Ankile et al. 2024，arXiv:2407.16677）、V-GPS（Nakamoto et al. 2024，arXiv:2410.13816）
