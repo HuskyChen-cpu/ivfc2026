@@ -1,0 +1,7 @@
+Successfully copied 131kB to vad-base-v1:/opt/ivfc/
+Python: /root/miniconda3/envs/b2d_zoo/bin/python
+grpc: 1.70.0
+numpy: 1.20.0
+SDK 服务名: competition.v2.Agent
+传感器及状态数量: 15
+SDK 基础导入成功

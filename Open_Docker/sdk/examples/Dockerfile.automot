@@ -1,0 +1,31 @@
+# AutoMoT 重型算法镜像。构建上下文必须是 Open_Docker/：
+#   docker build -f sdk/examples/Dockerfile.automot -t myteam/model:automot-v1 .
+# automot_weights/ 目录需预先下载好（见 deploy-3090.sh weights）。
+FROM pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime
+
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /app
+COPY sdk/requirements-automot.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && useradd -m -u 1000 participant
+
+COPY sdk/ /app/sdk/
+COPY sdk/examples/ivfc_agent /app/ivfc_agent
+COPY sdk/examples/agent.py /app/agent.py
+COPY third_party/AutoMoT-release/Automot /app/automot_src/Automot
+# 权重约 13 GB；构建前请确认 automot_weights/ 存在且磁盘 > 40 GB。
+COPY automot_weights/ /app/weights/automot
+
+ENV AUTOMOT_SRC=/app/automot_src \
+    AUTOMOT_MODEL_PATH=/app/weights/automot \
+    QWEN3VL_PATH=/app/weights/automot \
+    IVFC_BACKEND=automot \
+    IVFC_DEVICE=cuda:0 \
+    HOME=/tmp
+
+USER 1000:1000
+ENTRYPOINT ["python", "-m", "sdk.server", "--agent", "/app/agent.py"]

@@ -1,0 +1,46 @@
+{
+  "checked": "2026-12-14",
+  "scope": "Town01 base and 0.0.4 maps; downloaded only for CPU schema inspection, not committed",
+  "files": {
+    "rethinklab/Bench2Drive-Map/Town01_HD_map.npz": {
+      "size_bytes": 7613637,
+      "sha256": "a9c5b76cccbd3a08bcd178f06943d256530e7331a93c0354f6f0f7b5396257b5"
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town01_HD_map.npz": {
+      "size_bytes": 5124306,
+      "sha256": "cff69355e3ea9588c9d2e179627c320d422b822e8c91020336138263baf302a3"
+    }
+  },
+  "schema": {
+    "npz_key": "arr",
+    "arr_shape": [98, 2],
+    "arr_dtype": "object",
+    "dict_construction": "dict(arr) works; keys are lane IDs",
+    "lane_ids": {"count": 98, "min": 0, "max": 355},
+    "value_keys": {"-1": 62, "1": 62, "Trigger_Volumes": 20},
+    "segment_keys": ["Points", "Type", "Color", "Topology"],
+    "point_format": "((x, y, z), (roll, pitch, yaw))",
+    "coord_range": {
+      "x": [-4.0599365234375, 398.3810724020004],
+      "y": [-4.04998779296875, 332.6099853515625],
+      "z": [0.0, 0.0]
+    }
+  },
+  "base_vs_004": {
+    "base": {"segments": 563, "points": 587574, "types": {"NONE": 220, "Center": 160, "Broken": 147, "TrafficLight": 36}},
+    "v004": {"segments": 455, "points": 384477, "types": {"NONE": 184, "Center": 124, "Broken": 111, "TrafficLight": 36}},
+    "segment_delta_pct": -19.2,
+    "point_delta_pct": -34.6,
+    "lane_ids_same": true,
+    "coord_range_same": true,
+    "interpretation": "0.0.4 removes duplicate/overlapping lane polylines and points; README says duplicate lane points were fixed. TrafficLight count is unchanged."
+  },
+  "loader_notes": [
+    "DriveTransformer/Orion-Lite use dict(np.load(path, allow_pickle=True)['arr'])",
+    "Bench2Drive-Plan map_processing loops data['arr']",
+    "base maps likely need legacy_repairs=True; 0.0.4 likely does not, but code/path should decide per version",
+    "actual arr schema verified only for Town01; other towns may differ in counts but should share the format"
+  ],
+  "license": "maps license still undeclared; do not redistribute",
+  "no_gpu": "no CARLA/GPU/model inference"
+}

@@ -1,0 +1,91 @@
+{
+  "task": "r10 weights closed-loop verify",
+  "generated_at": "2026-11-30T21:18:42.486452+00:00",
+  "health": "up",
+  "runs": [
+    {
+      "case_id": "S2-0143",
+      "rc": 3,
+      "driving": null,
+      "summary": {
+        "case_id": "S2-0143",
+        "controller_rc": 3,
+        "driving_status": null,
+        "steps": 3791,
+        "fps": 20.0,
+        "bev_source": "ivfc_bev_live",
+        "weights_source": "base",
+        "safety_layer_interventions": 1418,
+        "control_5field_invalid": 0,
+        "report": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r10_S2-0143/20261201T034809-S2-0143/0001-S2-0143/report.json",
+        "output": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r10_S2-0143"
+      },
+      "tests": [
+        "│ ivfc.mkz_final (id=138)   │ RouteCompletionTest (Req.)        │ FAILURE │ 57.19        │ 100           │",
+        "│ ivfc.mkz_final (id=138)   │ CollisionTest (Req.)              │ SUCCESS │ 0            │ 0             │",
+        "│ ivfc.mkz_final (id=138)   │ AgentBlockedTest (Req.)           │ SUCCESS │ 0            │ 0             │",
+        "│ ivfc.mkz_final (id=138)   │ S2BatchMergeInteraction (Req.)    │ FAILURE │ 5.665        │ 0             │",
+        "│ audi.tt (id=139)          │ S2BatchIntruderCollision (Req.)   │ FAILURE │ 1            │ 0             │",
+        "│ lincoln.mkz_2020 (id=140) │ S2BatchSlowLeaderCollision (Req.) │ SUCCESS │ 0            │ 0             │",
+        "│                           │ GLOBAL RESULT                     │ FAILURE │              │               │"
+      ],
+      "log": null
+    },
+    {
+      "case_id": "S2-0024",
+      "rc": 3,
+      "driving": null,
+      "summary": {
+        "case_id": "S2-0024",
+        "controller_rc": 3,
+        "driving_status": null,
+        "steps": 3744,
+        "fps": 20.0,
+        "bev_source": "ivfc_bev_live",
+        "weights_source": "base",
+        "safety_layer_interventions": 1786,
+        "control_5field_invalid": 0,
+        "report": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r10_S2-0024/20261201T041820-S2-0024/0001-S2-0024/report.json",
+        "output": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r10_S2-0024"
+      },
+      "tests": [
+        "│ ivfc.mkz_final (id=109)   │ RouteCompletionTest (Req.)        │ FAILURE │ 12.64        │ 100           │",
+        "│ ivfc.mkz_final (id=109)   │ CollisionTest (Req.)              │ SUCCESS │ 0            │ 0             │",
+        "│ ivfc.mkz_final (id=109)   │ AgentBlockedTest (Req.)           │ SUCCESS │ 0            │ 0             │",
+        "│ ivfc.mkz_final (id=109)   │ S2BatchMergeInteraction (Req.)    │ FAILURE │ 22.276       │ 0             │",
+        "│ audi.tt (id=110)          │ S2BatchIntruderCollision (Req.)   │ SUCCESS │ 0            │ 0             │",
+        "│ lincoln.mkz_2020 (id=111) │ S2BatchSlowLeaderCollision (Req.) │ SUCCESS │ 0            │ 0             │",
+        "│                           │ GLOBAL RESULT                     │ FAILURE │              │               │"
+      ],
+      "log": null
+    },
+    {
+      "case_id": "S2-0035",
+      "rc": 3,
+      "driving": null,
+      "summary": {
+        "case_id": "S2-0035",
+        "controller_rc": 3,
+        "driving_status": null,
+        "steps": 3969,
+        "fps": 20.0,
+        "bev_source": "ivfc_bev_live",
+        "weights_source": "base",
+        "safety_layer_interventions": 1489,
+        "control_5field_invalid": 0,
+        "report": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r10_S2-0035/20261201T044831-S2-0035/0001-S2-0035/report.json",
+        "output": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r10_S2-0035"
+      },
+      "tests": [
+        "│ ivfc.mkz_final (id=147)   │ RouteCompletionTest (Req.)        │ FAILURE │ 70.97        │ 100           │",
+        "│ ivfc.mkz_final (id=147)   │ CollisionTest (Req.)              │ SUCCESS │ 0            │ 0             │",
+        "│ ivfc.mkz_final (id=147)   │ AgentBlockedTest (Req.)           │ SUCCESS │ 0            │ 0             │",
+        "│ ivfc.mkz_final (id=147)   │ S2BatchMergeInteraction (Req.)    │ SUCCESS │ 9.503        │ 0             │",
+        "│ audi.tt (id=148)          │ S2BatchIntruderCollision (Req.)   │ SUCCESS │ 0            │ 0             │",
+        "│ lincoln.mkz_2020 (id=149) │ S2BatchSlowLeaderCollision (Req.) │ SUCCESS │ 0            │ 0             │",
+        "│                           │ GLOBAL RESULT                     │ FAILURE │              │               │"
+      ],
+      "log": null
+    }
+  ]
+}

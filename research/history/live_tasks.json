@@ -1,0 +1,133 @@
+{
+  "project": "IVFC2026 AutoMoT Agent 官方模板适配",
+  "timezone": "Asia/Shanghai",
+  "adaptation_doc": "docs/AGENT_OFFICIAL_TEMPLATE_ADAPTATION.md",
+  "tasks": [
+    {
+      "id": "P0-1",
+      "title": "官方真实权重下载 / 推理 / 显存与延迟压测",
+      "module": "agent+weights",
+      "status": "todo",
+      "next_action": "下载脚本已就绪但未执行：Open_Docker/tools/download_official_weights.sh（断点续传 + 字节数/头部 bev_encoder 校验，不构建不评测）。确认启动后执行 → python3 Open_Docker/tools/check_official_weights.py（当前 NOT READY）→ READY 再构建 Dockerfile.automot → check-only → S1-0001 冒烟",
+      "cadence": "每日巡检（激活后 5 分钟）",
+      "evidence": {
+        "type": "file",
+        "path": "Open_Docker/sdk/examples/ivfc_agent/OFFICIAL_CONTRACT.md",
+        "stale_minutes": 1440,
+        "text": "第 117-118 行：权重未验证"
+      }
+    },
+    {
+      "id": "P0-2",
+      "title": "回补官方 MOTAgent 高阶能力（UKF / 双帧 LiDAR / 停车脱困）",
+      "module": "agent",
+      "status": "done",
+      "next_action": "三个组件均已 opt-in 回补：UKF（IVFC_USE_UKF）、双帧 LiDAR（IVFC_USE_LIDAR_FUSION）、停车脱困/force_move（IVFC_USE_PARKING_ESCAPE），相关 15 个单测通过、默认关闭行为不变；可选后续：离线回放 step_request_0.json 做数值对照",
+      "cadence": "每日巡检",
+      "evidence": {
+        "type": "file",
+        "path": "docs/AUTOMOT_OFFICIAL_AGENT_README.md",
+        "stale_minutes": 1440,
+        "text": "第 290/296 行：移植版为 null"
+      }
+    },
+    {
+      "id": "P0-3",
+      "title": "S6 任务变更重规划（目的地不可用 / 寻找车位）",
+      "module": "agent",
+      "status": "done",
+      "next_action": "已完成：_maybe_replan_on_task_change() 用 task 快照检测变化并从 navigation.dense 重建 RouteTracker/ego.route，写 task_change 遥测；test_task_change_replans_dense_route 通过",
+      "cadence": "每日巡检",
+      "evidence": {
+        "type": "file",
+        "path": "Open_Docker/sdk/examples/ivfc_agent/runtime.py",
+        "stale_minutes": 1440,
+        "text": "第 380/527 行：task 仅透传"
+      }
+    },
+    {
+      "id": "P1-4",
+      "title": "统一坐标 / 历史帧口径（forward-left、stride、warmup）",
+      "module": "agent+docs",
+      "status": "done",
+      "next_action": "已完成：坐标统一 [x向前,y向左]；IVFC_HISTORY_STRIDE / IVFC_WARMUP_STEPS env 开关已存在（config.py:206-207,222），默认 stride=10 与训练侧一致",
+      "cadence": "每日巡检",
+      "evidence": {
+        "type": "file",
+        "path": "Open_Docker/sdk/examples/ivfc_agent/config.py",
+        "stale_minutes": 1440,
+        "text": "第 66/83 行 stride=10 warmup=5"
+      }
+    },
+    {
+      "id": "P1-5",
+      "title": "close() 回合状态清理与契约文档订正",
+      "module": "agent+docs",
+      "status": "done",
+      "next_action": "已完成：close() 复用 _reset_runtime_state() 清空回合状态、backend 保留；OFFICIAL_CONTRACT.md 第 2 节订正；生命周期+history 测试 12 passed",
+      "cadence": "每日巡检",
+      "evidence": {
+        "type": "file",
+        "path": "Open_Docker/sdk/examples/ivfc_agent/runtime.py",
+        "stale_minutes": 1440,
+        "text": "第 701-706 行"
+      }
+    },
+    {
+      "id": "P2-6",
+      "title": "6V/雷达输入通道开关与文档行数订正",
+      "module": "agent+docs",
+      "status": "done",
+      "next_action": "已完成：行数订正 136→225；IVFC_CAMERA_IDS / IVFC_RADAR_ALPHA env 开关已存在（config.py:194,203），需 6ch 时设置即可，无需改代码",
+      "cadence": "每日巡检",
+      "evidence": {
+        "type": "file",
+        "path": "Open_Docker/sdk/examples/ivfc_agent/config.py",
+        "stale_minutes": 10080,
+        "text": "第 55/89 行"
+      }
+    },
+    {
+      "id": "P2-7",
+      "title": "红灯状态不可得时保持 null + warning（禁止伪造）",
+      "module": "safety",
+      "status": "done",
+      "next_action": "无需改动；保留 TTC/走廊兜底并在遥测记 traffic_light=null",
+      "cadence": "每日巡检",
+      "evidence": {
+        "type": "file",
+        "path": "docs/AGENT_OFFICIAL_TEMPLATE_ADAPTATION.md",
+        "stale_minutes": 10080,
+        "text": "§3.7"
+      }
+    },
+    {
+      "id": "rl-l1l3l5",
+      "title": "RL 参数搜索 L1→L3→L5 逐级验证",
+      "module": "policy",
+      "status": "paused",
+      "next_action": "激活时每 15 分钟读 state.json / l3_verify_results.jsonl / l5_verify_results.jsonl；发现 timeout_vehicle_braked 集中立即记录",
+      "cadence": "15 分钟（激活时）",
+      "evidence": {
+        "type": "file",
+        "path": "Open_Docker/tools/batch_l5_verify.py",
+        "stale_minutes": 4320,
+        "text": "L3→L5 批量验证脚本"
+      }
+    },
+    {
+      "id": "daily-audit",
+      "title": "每日巡检：服务状态、日志时间戳、任务板新鲜度",
+      "module": "ops",
+      "status": "doing",
+      "next_action": "每天 21:00 汇总 systemd 服务、failed 任务、过期证据并追加日志；无活跃长任务时保持低频",
+      "cadence": "每日 21:00",
+      "evidence": {
+        "type": "file",
+        "path": "docs/live_status.log",
+        "stale_minutes": 1440,
+        "text": "实时状态日志"
+      }
+    }
+  ]
+}

@@ -1,0 +1,133 @@
+# IVFC r14 —— 官方 AutoMoT 输入对齐（1ch LiDAR BEV + 20x2 spatial route）
+#
+# 数据：sft_data/r14_official.jsonl
+#   - 37 个 status=ok 且带 1ch features 的去重 case，1791 帧；
+#   - 场景分布 S1/S2/S3/S7/S8/news8；S4/S6/S9 无成功组；
+#   - 每行 bev_feature 为绝对路径，统一复制到 sft_data/r14_official_features/；
+#   - spatial_route_points 由 expert.jsonl + runtime_route.xml 按
+#     tools/r13_build_dataset.py 的投影/采样逻辑补齐（20x2 ego 系）；
+#   - 验证集固定 3 个成功 case，按 case 划分，禁止按帧随机切。
+#
+# 起点：官方 checkpoint + 新 rank16 LoRA；init_lora 为空。官方单文件
+# model.safetensors 同时含 1146 个 bev_encoder.*（1ch regnety_032）与
+# route/waypoints/velocity heads；ivfc_sft.py 的 load_official_bev_state()
+# 会把官方 BEV 权重装进新挂载的 1ch adapter（否则会被 strict=False 当
+# unexpected 丢掉）。若后续需要，才回退到 sft_out_r11_rank32/final 只恢复
+# LoRA（bev_channels 仍保持 1）。
+#
+# 用法：
+#   cd third_party/AutoMoT-release
+#   python train/ivfc_sft.py --config train/configs/ivfc_sft_r14_official.yaml --dry-run
+#   python -u train/ivfc_sft.py --config train/configs/ivfc_sft_r14_official.yaml
+# 后台（必须带 carla stub 与离线 HF cache，否则 BEV adapter 构造会 import carla /
+# 尝试联网下载 timm regnety_032）：
+#   cd /home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release
+#   HF_HOME=/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/datasets/ws_collect/ws_offload/hf_cache \
+#   HF_HUB_OFFLINE=1 PYTHONPATH=/home/root1/桌面/autocar/Open_Docker/carla_stub \
+#   setsid nohup python -u train/ivfc_sft.py \
+#     --config train/configs/ivfc_sft_r14_official.yaml \
+#     > /tmp/opencode/r14_train.log 2>&1 &
+
+# --- 数据 / 输出 ---
+data_jsonl: /home/root1/桌面/autocar/Open_Docker/sft_data/r14_official.jsonl
+checkpoint: /home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/Automot/checkpoints
+qwen3vl_path: ""
+output_dir: /home/root1/桌面/autocar/Open_Docker/sft_out_r14_official
+config: ""
+init_lora: ""                               # 空 = 官方权重 + 新 route/traj/decision heads
+save_steps: 10                              # 优化器 step（16 micro-batch / step）
+val_steps: 10                               # 首个 val/ckpt 约 160 micro-batch
+
+# --- 优化：micro-batch 1 + 梯度累积 16 => effective batch 16 ---
+lr: 1.5e-5
+epochs: 1
+batch_size: 1
+grad_accum: 16
+traj_weight: 1.0
+route_weight: 1.0
+max_length: 2048
+seed: 42
+replay_ratio: 0.15                           # 仅记录；本脚本不做 replay 抽样
+
+# --- 验证集：固定 3 个成功 case（按 case 分组，不按帧随机切）---
+val_num_cases: 3
+val_cases: S1-0081,S2-0033,S7-0081
+val_field: case_id
+
+# --- 冻结范围：UE / AE / base 全冻结，只训练 LoRA ---
+# 注意：freeze_ae=true + freeze_base=true 时，官方 route/waypoints/velocity
+# heads 与 1ch BEV adapter 均冻结；本轮只更新 7.74M LoRA 参数，route L1
+# 分量保持常数（约 3.39）。若要让 route/traj heads 学习，需后续显式解冻。
+freeze_ue: true
+freeze_ae: true
+freeze_base: true
+train_bev_only: false
+bev_channels: 1                              # 1ch lidar_occupancy (256x256)
+
+# --- LoRA：AE 注意力投影 rank16 ---
+no_lora: false
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+ae_attention_lora_only: true
+lora_target_modules: q_proj_mot_gen,k_proj_mot_gen,v_proj_mot_gen,o_proj_mot_gen
+lora_target_regex: ""
+
+# --- 显存 / 稳定性 ---
+gradient_checkpointing: true
+mmap_features: true
+bev_cache_size: 8
+empty_cache_steps: 50
+num_workers: 2
+
+# --- 字段映射 ---
+prompt_field: prompt
+decision_field: decision_token
+traj_field: traj
+spatial_field: spatial_route_points
+bev_field: bev_feature
+traj_steps: 6
+decision_vocab: ""
+decision_gen_segment: true
+
+# --- 类别权重（沿用 r13 映射）---
+class_weights: "straight=0.5,turn=1.5,stop=1.5,slow=1.0"
+class_weights_by_substring: true
+class_weight_substrings: '{"straight": ["straight"], "turn": ["left", "right"], "stop": ["stop"], "slow": ["slow"]}'
+decision_class_ids: "stop=stop,straight=straight,left=left,right=right,slow=slow"
+class_weights_vocab_size: 151936
+
+# --- 采样权重（沿用 r13）---
+sample_weight_turn: 2.0
+sample_weight_left_aux: 1.5
+sample_weight_stop: 2
+
+# --- BEV 真实前向：1ch adapter 必须进 encoder；本轮不导出 adapter ---
+bev_real_forward: true
+export_bev_adapter: false
+bev_adapter_module: mot.modeling.bev_encoder.ivfc_bev_adapter
+bev_adapter_factory: IVFCBEVEncoderAdapter
+bev_config: ""
+
+# --- 官方 loader 参数（必须使用 MoT decoder layer）---
+layer_module: Qwen3VLMoTDecoderLayer
+llm_path: /home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/Automot/checkpoints
+vit_path: ""
+llm_qk_norm: true
+tie_word_embeddings: true
+mot_num_attention_heads: 16
+mot_num_key_value_heads: 4
+mot_intermediate_size: 4864
+visual_und: true
+vit_max_num_patch_per_side: 70
+connector_act: gelu_pytorch_tanh
+interpolate_pos: false
+reasoning_query_dim: 588
+reasoning_query_tokens: 8
+action_query_dim: 588
+action_query_tokens: 26
+finetune_from_hf: false
+copy_init_mot: false
+
+# --- 骨架开关 ---
+dry_run: false

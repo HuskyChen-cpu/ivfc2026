@@ -1,0 +1,4 @@
+case_id	scene	level	town	category	tags	path	backend
+S7-0033	S7	L3	Town03	S7	drift_lateral	cases/S7/Town03/a032_Town03/L3/clear/seed_0000	basic_agent
+S7-0035	S7	L5	Town03	S7	drift_roadblock	cases/S7/Town03/a032_Town03/L5/clear/seed_0000	basic_agent
+S7-0196	S7	L1	Town05	S7	drift_lateral	cases/S7/Town05/a038_Town05/L1/clear/seed_0000	basic_agent

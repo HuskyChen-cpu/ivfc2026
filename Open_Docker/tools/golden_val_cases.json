@@ -1,0 +1,22 @@
+{
+  "_note": "固定黄金验证集：这些 case 永不参与训练，只用于所有后续轮次的 Val CE/L1。null = 官方 catalog 无此场景或未采集，严禁伪造。",
+  "slots": {
+    "straight": "S2-0035",
+    "left_turn": "S1-0114",
+    "lane_change": "S2-0024",
+    "weather_long_tail": "S3-0011",
+    "pedestrian": null,
+    "traffic_light": "S6-0001"
+  },
+  "available_now_in_r7_r8": ["S2-0035", "S1-0114", "S2-0024", "S3-0011"],
+  "pending_collection": ["S6-0001"],
+  "unavailable_in_official_catalog": ["pedestrian"],
+  "cli_cases": "S2-0035,S1-0114,S2-0024,S3-0011,S6-0001",
+  "selection_basis": {
+    "S2-0035": "cut_in_merge，100% straight 决策、无左右转，74 帧（纯直行基线）",
+    "S1-0114": "unprotected_left_turn，95.5% left 决策，376 帧（左转主场景）",
+    "S2-0024": "cut_in_merge，27.7% right 决策，65 帧（右侧汇入/换道）",
+    "S3-0011": "weather_lighting_challenge，含 stop/slow 组合，23 帧（长尾天气）",
+    "S6-0001": "traffic_light，case 清单存在但尚未采集；采到后自动加入，missing 时训练脚本只警告"
+  }
+}

@@ -1,0 +1,21 @@
+# AutoMoT 推理依赖（与 third_party/AutoMoT-release/requirements.txt 对齐）
+# 仅用于 myteam/model:automot-v1；轻量 rule 镜像使用 requirements-agent.txt。
+# flash-attn 不是硬依赖：Automot/mot 中没有 import flash_attn，官方使用
+# torch.nn.attention.flex_attention（PyTorch 2.7+ 自带），因此这里不安装。
+transformers==4.57.3
+safetensors==0.4.5
+accelerate==1.10.1
+huggingface-hub==0.36.0
+tokenizers==0.22.1
+timm==1.0.22
+einops==0.8.1
+qwen-vl-utils==0.0.14
+jsonpickle==4.1.1
+# BEV 预处理的 bev_encoder_utils.py 顶层直接 import shapely.geometry.Polygon
+shapely==2.0.7
+numpy==1.26.4
+pillow==11.3.0
+opencv-python-headless==4.7.0.72
+scipy==1.15.3
+psutil==7.2.1
+grpcio>=1.60,<2

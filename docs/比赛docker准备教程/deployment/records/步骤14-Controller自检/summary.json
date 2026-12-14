@@ -1,0 +1,17 @@
+{
+  "session_status": "completed",
+  "case_status": "completed",
+  "kind": "synthetic_interface_only",
+  "driving_status": "not_run",
+  "cleanup_ok": true,
+  "sdk_status": "passed",
+  "episodes": 2,
+  "steps": 12,
+  "max_step_latency_s": 5.942297340996447,
+  "real_vad_steps": 12,
+  "vad_stop_count": 0,
+  "images": {
+    "environment": "sha256:6cbc44bd248ed3839c5debb47b376c833de38e9bbe21c59ecb0f26e62ef68b6f",
+    "agent": "sha256:7c6e29e1499bbc2e3f31d7761d758130d9e533f963933a27f5b0f9bdbde3e9e8"
+  }
+}

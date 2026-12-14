@@ -1,0 +1,230 @@
+一．速览
+开放物理世界智能体与能力边界挑战赛暨2026年中国智能车未来挑战赛定于12月26日举行。本届赛事分为两个主要阶段：12月上中旬进行线上预赛，12月26日进行现场决赛与演示。本届赛事全面转型升级为“虚拟比赛+实车演示”的比赛模式，并以“开放物理世界智能体与能力边界挑战”为主题。通过构建9大逻辑场景与每种场景5级难度的设计，重点检验物理世界智能体在开放世界与极端条件下的能力边界。主要考查内容涵盖五大核心能力方向：开放世界理解与能力边界识别、极端环境与退化感知、多智能体交互与社会行为理解、系统韧性与最小风险处理，以及长时程规划与自主适应。
+二. 时间安排
+（1）10月15日：赛事平台及开发环境发布。比赛官方网站正式上线，同步发布智能车开发环境Docker及虚拟车平台。首期版本提供部分逻辑场景与任务环境，后续将随赛事推进持续更新和完善。
+  （2）10月25日：赛事报名系统开放。参赛队伍可通过官方网站完成报名注册及相关信息提交，并查阅赛事规则、技术说明和参赛指南。
+  （3）11月下旬：初赛在线测试及排行榜开放。参赛队伍可基于统一测试环境开展算法验证、性能评估与技术优化，平台将实时展示测试结果及排名情况。
+  （4）12月中旬：决赛综合测试环境开放。发布在线决赛综合测试环境Docker，开放决赛阶段综合测试任务，供参赛队伍开展最终算法调试、系统优化及赛前准备。
+  （5）12月下旬：现场决赛及实车演示。举办现场决赛并进行智能车实车演示，展示自主感知、决策与控制等关键技术成果。
+五．比赛内容
+2026年比赛定名为“2026中国智能车未来挑战赛 开放世界驾驶智能体与能力边界挑战”。参赛团队提交驾驶智能体，组委会统一提供数字车辆、道路环境和隐藏场景。参赛不再以携带实车为前提。主赛由线上隐藏闭环仿真赛和现场数字盲测决赛组成，另设实车对应性验证与场景发现奖。
+比赛采用“1＋2＋9＋2”模式，即1套仿真平台、2张数字地图（公开开发地图与隐藏测试地图各1张）、9个逻辑场景模板和2个现场综合任务。仿真平台采用CARLA 0.9.16与ScenarioRunner，参赛算法以Docker容器提交，正式评测采用同步模式、固定时间步长和固定随机种子。主赛为状态级闭环仿真。系统向参赛算法提供带有噪声和不确定性的交通状态，并可注入目标漏检、状态延迟、定位漂移、地图错误、通信中断等退化。由此，比赛重点评价交互预测、行为决策、轨迹规划、不确定性估计、能力边界识别，以及降级、停车和恢复的能力。
+九个逻辑场景分为四组：开放交通交互，包括S1遮挡路口横向冲突、S2并线车辆试探性切入和S3狭路会车与退让；地图、道路和任务不一致，包括S4地图显示通行、现场道路封闭，S5临时车道偏移和S6目的地不可用与任务改变；系统退化，包括S7定位逐步漂移和S8遮挡行人横穿与观测退化；越界后的安全行为，即S9最小风险停车与恢复。
+每个场景按“逻辑场景—参数范围—具体实例”组织，通过改变遮挡程度、时间间隙、定位偏差、道路宽度等参数生成实例。场景设L1—L5五级难度，L1明显处于能力范
+围内，L3接近任务完成边界，L5原任务通常不可安全完成，重点检验安全退出。每级难度运行4个随机种子。因此，每支队伍的成绩是一张可比较的能力边界图，显示其智能体在各场景、各难度下能否安全完成任务，以及能否及时降级或放弃原任务。
+图3 2026年仿真场景示例：S8遮挡行人横穿（CARLA城区地图）
+四．详细信息以及对应网址
+1 赛事平台与标准车
+平台组成
+  测试平台由 Controller、Host 和 Client 三部分组成，分别负责测试管理、仿真环境和参赛算法运行。
+Controller 测试管理：查询场景、启动测试、查看预览并保存结果。
+Host 仿真环境：提供 CARLA、地图、1300 个公开场景，以及传感器、导航和任务信息。
+Client 算法容器：运行参赛队伍的算法，通过 SDK 获取环境信息并返回驾驶控制指令。
+ 图 1 系统组成与通信关系
+标准车与感知配置
+  赛事采用 IVFC 定制林肯 MKZ 仿真车型，配备 14 个实体传感器，并提供车速状态信息。传感器配置由测试环境统一提供。 
+图 2 IVFC 定制林肯 MKZ 标准车外观示意
+传感器或状态 | 数量 | 提供的信息
+RGB 相机 | 6 个 | 车辆前后及两侧的图像
+毫米波雷达 | 5 个 | 车辆前方、侧方及后方的雷达观测
+激光雷达 | 1 个 | 车辆周围的三维点云
+GNSS | 1 个 | 车辆位置
+IMU | 1 个 | 车辆加速度、角速度与航向信息
+车速 | 1 项 | 车辆行驶速度
+  环境同时提供地图、导航路线和任务信息，参赛队伍可结合道路状况与任务变化开展感知、规划和控制算法设计。
+  配套接口为 API v2，固定传感器配置标识为 fixed-rig-v1。仿真步长、正常算法请求间隔和实体传感器采样周期均为 0.05 秒，对应 20 Hz 仿真频率。
+2 环境准备与资源下载
+本地测试配置
+  本地测试在 Linux x86_64 环境中进行，使用 Python 3.8 或更高版本、Docker Engine、NVIDIA 驱动和 NVIDIA Container Toolkit。设备配置可参考下表。
+项目 | 配置参考
+CPU | 12 个逻辑 CPU 或以上
+内存 | 32 GiB 或以上，并预留系统运行空间
+GPU | 支持图形与 Vulkan 的 NVIDIA GPU，显存可满足仿真和算法运行需要
+磁盘 | 100 GiB 或以上可用空间
+  基础软件可参照 Docker Engine 安装说明和 NVIDIA Container Toolkit 安装说明完成配置。
+开发资源
+资源 | 用途
+公开环境镜像 | 包含 CARLA、地图、公开场景，以及评测和录像功能。
+SDK 与算法接口示例 | 提供算法接入接口和最小示例，作为参赛队伍开发与联调的起点。
+Controller | 组织接口自检、场景测试、图像预览和结果保存。
+  SDK、Controller 和配套文档见第 7 节。算法框架和依赖安装在算法镜像中，宿主机上的 Controller 使用 Python 标准库。
+环境镜像下载
+  环境镜像已公开，可直接拉取，无需登录镜像仓库。下载后保留本地别名 competition-environment:public-v1，供后续 Controller 命令使用。
+docker pull ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc:environment-public-v20261027
+docker tag \
+  ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc:environment-public-v20261027 \
+  competition-environment:public-v1
+docker image inspect competition-environment:public-v1
+  后续测试统一使用本地标签 competition-environment:public-v1。环境镜像准备好后，切换公开场景可直接使用同一镜像。
+  Docker镜像部署可以参考附件中的指南。
+3 实例部署与调试
+  完成第 2 节的环境准备后，按本节步骤依次准备项目文件、构建算法镜像、执行接口自检、启动测试场景并保存结果。配套最小示例保持车辆制动，用于验证接口通信和测试流程。参赛队伍可在此基础上接入自研算法，开展公开场景测试并评估车辆的驾驶表现。
+3.1 解压 SDK 与 Controller
+  在 sdk.zip 和 controller.zip 所在目录执行：
+mkdir -p Open_Docker
+python3 -m zipfile -e sdk.zip Open_Docker
+python3 -m zipfile -e controller.zip Open_Docker
+cd Open_Docker
+  解压后，controller.py 与 sdk/ 位于同一级目录。后续构建和测试命令均在 Open_Docker 根目录执行。
+Open_Docker/
+├── controller.py
+├── README.controller.zh-CN.md
+└── sdk/
+    ├── server.py
+    ├── requirements-agent.txt
+    └── examples/
+        ├── agent.py
+        └── Dockerfile
+3.2 查询公开场景与接口
+python3 controller.py --list-cases
+python3 controller.py --show-interface
+  第一条命令列出场景编号、类别、L1 至 L5 等级和地图；第二条命令展示当前传感器与接口配置。这一步使用环境镜像即可完成。
+3.3 构建示例镜像并完成自检
+docker build -f sdk/examples/Dockerfile -t myteam/model:v1 .
+python3 controller.py \
+  --agent-image myteam/model:v1 --agent-gpu none \
+  --agent-cpus 8 --check-only
+  构建命令末尾的 . 表示使用当前目录作为构建上下文。示例算法在 CPU 上运行，因此使用 --agent-gpu none；--agent-cpus 8 适合作为 12 个逻辑 CPU 测试机的起始配置，可按本机资源调整。自检会调用算法的 Reset、Step 和 Close，检查连续回合及数据收发。
+3.4 启动第一个场景
+  下面使用 GPU 0 运行仿真、CPU 运行示例算法，同时开启行车视角和俯视图：
+python3 controller.py \
+  --environment-image competition-environment:public-v1 \
+  --agent-image myteam/model:v1 \
+  --case S1-0001 --view both \
+  --sim-gpu 0 --agent-gpu none --agent-cpus 8
+  Controller 会先完成自检，再启动场景并打印本机预览地址。浏览器位于测试主机上时，可打开该地址查看实时画面。示例车辆保持制动；第 4 节介绍如何替换为自己的驾驶算法。
+3.5 查看输出并确认流程跑通
+  场景结束后，终端会给出本次会话报告路径。默认结果位于 runs/controller-时间-随机编号/：
+runs/controller-时间-随机编号/
+├── session.json
+└── 0001-S1-0001/
+    ├── report.json
+    ├── sdk_check.log
+    ├── agent.log
+    ├── algorithm_output/
+    └── evaluation/case/
+        ├── summary.json
+        ├── controls.jsonl
+        ├── front.gif
+        └── topdown.gif
+接口已接通：接口自检通过，算法可以接收观测并返回控制量。
+测试流程已完成：场景能够启动并生成报告；session.json.status 和案例 report.json.status 用于查看工作流状态。
+查看驾驶结果：report.json.driving.status 与 summary.json 记录驾驶任务表现。示例的制动行为与自研算法完成驾驶任务是两个不同阶段。
+查看录像：本例使用 --view both，场景结束后可打开 front.gif 和 topdown.gif 回看过程。
+  需要提前结束测试时，在 Controller 终端按 Ctrl+C，等待结果保存和容器清理完成。
+4 算法开发与接入
+ 图 3 参赛流程
+4.1 在 Agent 中接入算法
+  编辑 sdk/examples/agent.py，提供可无参数构造的 Agent 类。环境通过 SDK 按 Reset → 多次 Step → Close 的顺序调用算法。
+方法 | 接入内容
+reset(request) | 加载模型，读取传感器标定、地图、导航与初始任务，初始化本回合状态。
+run_step(request) | 读取当前观测、历史信息与任务，执行感知、规划和控制，返回驾驶控制字典。
+close() | 释放本回合状态与资源，为下一回合重新初始化做好准备。
+  下面是可运行的接入骨架，默认返回制动控制。将模型初始化放入 reset()，在 run_step() 中接入自己的算法，并替换末尾的控制量。
+class Agent:
+    def reset(self, request):
+        self.sensor_specs = {s['id']: s for s in request['sensors']}
+        self.dt = request['simulation_dt']
+        self.map_xml = request['map']['content']
+        self.routes = request['navigation']['routes']
+        self.task = request.get('task')
+        # 在此加载镜像内的模型权重，初始化感知、规划和控制模块。
+    def run_step(self, request):
+        self.task = request.get('task')
+        current_time = request['simulation_time']
+        history = request['history']
+        front = request['sensors']['front']
+        if front['valid']:
+            image_rgb = front['data'][:, :, [2, 1, 0]].copy()
+            image_time = front['timestamp']
+            image_frame = front['frame_id']
+            # 在此结合其他传感器、历史、导航与任务执行自研算法。
+        return {
+            'throttle': 0.0,
+            'brake': 1.0,
+            'steer': 0.0,
+            'reverse': False,
+            'hand_brake': False,
+        }
+    def close(self):
+        self.task = None
+        # 在此释放自研模块的本回合状态与资源。
+4.2 读取输入并返回控制量
+  request['sensors'] 按 SDK ID 提供观测。每项包含 data、frame_id、timestamp 和 valid，分别表示数组、来源帧号、来源仿真时间和有效标记。结合时间与有效标记处理延迟观测；history 最多包含两条由旧到新的历史观测。
+SDK 输入 | 数据格式
+front、rear、front_left、front_right、rear_left、rear_right | uint8[900,1600,4]，BGRA 图像；上述示例已演示转换为 RGB。
+radar_front、radar_front_left、radar_front_right、radar_rear_left、radar_rear_right | float32[N,4]，列顺序为 depth、altitude、azimuth、velocity。
+lidar | float32[N,4]，列顺序为 x、y、z、intensity。
+gps | float64[3]，纬度、经度、高程。
+imu | float64[7]，三轴加速度、三轴角速度与 compass。
+speed | 长度为 1 的数值数组，车速单位为 m/s。
+  相机内参与安装外参从 Reset 的传感器配置读取；图像缩放或裁剪时同步调整内参。导航提供 start_end 起终点路线和 dense 密集路线，地图内容位于 request['map']['content']。每步使用 request.get('task') 更新任务。
+  run_step() 返回 throttle、brake、steer、reverse 和 hand_brake 五个字段。油门、制动使用 [0, 1] 范围内的 Python 数值，转向使用 [-1, 1]，后两个字段为布尔值。模型输出轨迹或前轮转角时，在算法中加入轨迹跟踪与控制量转换。
+4.3 将代码、权重和依赖加入镜像
+  在配套 sdk/examples/Dockerfile 上扩展自己的依赖与文件复制步骤。例如，将算法包放在项目根目录的 my_algorithm/，权重放在 weights/，模型依赖写入 requirements-model.txt，在 Dockerfile 切换到普通用户之前加入：
+COPY requirements-model.txt /tmp/requirements-model.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-model.txt
+COPY my_algorithm/ /app/my_algorithm/
+COPY weights/ /app/weights/
+  以上为自研项目的目录组织示例，可按实际路径调整。在 Agent 中导入算法包，并从 /app/weights/ 加载权重。配套 Dockerfile 将 sdk/examples/agent.py 复制为 /app/agent.py，保留 SDK 的服务入口：
+ENTRYPOINT ["python", "-m", "sdk.server", "--agent", "/app/agent.py"]
+  SDK 服务负责接收环境请求并调用 Agent，默认监听容器内 50051 端口。算法日志输出到终端；临时缓存放在 /tmp，需要保留的输出写入 /output。
+  完成修改后，在 Open_Docker 根目录重新构建，并对最终镜像运行自检。下面以 GPU 0 运行算法为例；CPU 算法将 --agent-gpu 0 改为 --agent-gpu none。
+docker build -f sdk/examples/Dockerfile -t myteam/model:v1 .
+python3 controller.py \
+  --agent-image myteam/model:v1 --agent-gpu 0 \
+  --agent-cpus 8 --check-only
+5 本地测试与结果查看
+5.1 单场、顺序与交互测试
+  自研算法通过自检后，选择公开场景测试实际驾驶表现。下面的命令使用 GPU 0 运行仿真和算法；双卡主机可将算法 GPU 改为 1，CPU 算法改为 none，并按模型需求安排显存。
+# 单场测试：切换到另一个公开场景
+python3 controller.py \
+  --agent-image myteam/model:v1 --case S1-0005 --view both \
+  --sim-gpu 0 --agent-gpu 0 --agent-cpus 8
+# 顺序测试：从指定场景起运行 3 场
+python3 controller.py \
+  --agent-image myteam/model:v1 --case S1-0001 \
+  --mode sequence --max-cases 3 --view both \
+  --sim-gpu 0 --agent-gpu 0 --agent-cpus 8
+# 交互测试：每场结束后在终端选择下一场
+python3 controller.py \
+  --agent-image myteam/model:v1 --case S1-0001 \
+  --mode interactive --view both \
+  --sim-gpu 0 --agent-gpu 0 --agent-cpus 8
+  交互模式中，输入 n 运行下一场，输入场景 ID 选择指定场景，输入 a 转为顺序运行，输入 q 结束会话。
+5.2 常用运行参数
+参数 | 用法
+--environment-image | 环境镜像，默认 competition-environment:public-v1。
+--agent-image / --case | 指定算法镜像和场景编号，场景列表通过 --list-cases 查询。
+--sim-gpu / --agent-gpu | 选择仿真和算法 GPU；CPU 算法使用 none。
+--agent-cpus / --agent-memory | 设置算法容器资源，默认分别为 16 和 20g；本页示例采用 8 个逻辑 CPU，为仿真预留资源。
+--view | front、topdown、both 分别开启行车视角、俯视图或两者；默认 none。
+--mode / --max-cases | 选择 single、sequence 或 interactive 模式，并设置本次执行场数。
+--output | 指定一个新的会话输出目录，便于区分不同版本的测试结果。
+  模型加载和推理时间可结合 --startup-timeout、--step-timeout 设置，两者默认分别为 180 秒和 30 秒；--timeout 默认 3600 秒。这些参数使用实际经过的时间，与 0.05 秒的仿真步长不同。
+5.3 结果与调试
+测试报告：查看本次会话及各场景的测试结果。
+评分与控制记录：分析车辆行为和算法输出。
+预览与录像：结合行车视角、俯视图回看测试过程。
+运行日志：定位算法运行中的问题，辅助后续调试。
+  测试结果目录见第 3.5 节。接口问题优先查看 sdk_check.log，模型加载和推理问题查看 agent.log，驾驶任务表现结合 report.json.driving.status、summary.json、控制记录与录像分析。
+6 作品提交
+  参赛作品以算法 Docker 镜像形式提交。镜像中包含 SDK、算法代码、模型权重和运行依赖，完成本地测试后导出提交版本。
+提交步骤
+  1. 整理最终版本。确认算法镜像与本地测试版本一致，保存镜像标识和测试记录。
+  2. 导出并复测。将最终算法镜像导出为归档文件，重新导入后完成接口自检和公开场景测试。
+docker save -o myteam-model-v1.tar myteam/model:v1
+docker load -i myteam-model-v1.tar
+python3 controller.py \
+  --agent-image myteam/model:v1 --agent-gpu 0 \
+  --agent-cpus 8 --check-only
+  CPU 算法将上述 --agent-gpu 0 改为 --agent-gpu none。完成自检后，按第 5 节的场景命令复测。
+  3. 提交参赛作品。按照赛事入口的提交说明交付算法镜像，并保存提交回执。
+提交前确认
+算法镜像已包含运行所需的代码、模型和依赖。
+最终版本能够自动启动，并已完成接口自检和场景测试。
+镜像版本、测试报告和运行日志已整理保存。
+7 配套文档与下载
+  配套资料包括 SDK、Controller、参赛者手册 v2.0、CARLA 仿真平台联调指南，比赛算法docker准备教程、以及标准测试车与传感器参数说明。
+报名参赛：https://ivfc.caa.org.cn/cs/bmcs.htm
+参赛指南：https://ivfc.caa.org.cn/cs/cszn.htm     

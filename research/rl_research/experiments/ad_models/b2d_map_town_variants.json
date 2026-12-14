@@ -1,0 +1,269 @@
+{
+  "checked": "2026-12-14",
+  "scope": "Town02 and Town10HD, base and 0.0.4; maps only in /tmp, not committed",
+  "maps": {
+    "rethinklab/Bench2Drive-Map/Town02_HD_map.npz": {
+      "size_bytes": 3402020,
+      "sha256": "ee3eed2e7f45d3ab39b92771775ef5b0a2de17c3132ff8ebbb02ecf6c4fdc6bd",
+      "items": 68,
+      "lane_entries": 88,
+      "lane_keys": {
+        "-1": 44,
+        "1": 44
+      },
+      "triggers": {
+        "TrafficLight": 24
+      },
+      "segments": 421,
+      "points": 247494,
+      "types": {
+        "Broken": 153,
+        "NONE": 156,
+        "Center": 112
+      },
+      "lanes_without_center": 0,
+      "missing_topology": 0,
+      "missing_points": 0
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town02_HD_map.npz": {
+      "size_bytes": 2483888,
+      "sha256": "f3ae4788ee8ed5576dced8df52e398613d32dff8d3efa1203b30c587b0d0dda2",
+      "items": 68,
+      "lane_entries": 88,
+      "lane_keys": {
+        "-1": 44,
+        "1": 44
+      },
+      "triggers": {
+        "TrafficLight": 24
+      },
+      "segments": 348,
+      "points": 175306,
+      "types": {
+        "Broken": 128,
+        "NONE": 132,
+        "Center": 88
+      },
+      "lanes_without_center": 0,
+      "missing_topology": 0,
+      "missing_points": 0
+    },
+    "rethinklab/Bench2Drive-Map/Town10HD_HD_map.npz": {
+      "size_bytes": 7088557,
+      "sha256": "07fc2ab1e1eabd0e29d065ec7ddd0521c0c46104706f66bd4cda5bacbae2d085",
+      "items": 88,
+      "lane_entries": 168,
+      "lane_keys": {
+        "-2": 28,
+        "-1": 54,
+        "1": 51,
+        "2": 23,
+        "4": 6,
+        "5": 6
+      },
+      "triggers": {
+        "TrafficLight": 15,
+        "StopSign": 3
+      },
+      "segments": 859,
+      "points": 414884,
+      "types": {
+        "Broken": 236,
+        "Solid": 169,
+        "NONE": 149,
+        "Center": 200,
+        "SolidSolid": 105
+      },
+      "lanes_without_center": 0,
+      "missing_topology": 0,
+      "missing_points": 0
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town10HD_HD_map.npz": {
+      "size_bytes": 6154195,
+      "sha256": "c7e371ebbd09eb7c623bc9eb2779576279749443dff38f70a828449a2f6c888e",
+      "items": 88,
+      "lane_entries": 168,
+      "lane_keys": {
+        "-2": 28,
+        "-1": 54,
+        "1": 51,
+        "2": 23,
+        "4": 6,
+        "5": 6
+      },
+      "triggers": {
+        "TrafficLight": 15,
+        "StopSign": 3
+      },
+      "segments": 758,
+      "points": 357313,
+      "types": {
+        "Broken": 205,
+        "Solid": 146,
+        "NONE": 147,
+        "Center": 168,
+        "SolidSolid": 92
+      },
+      "lanes_without_center": 0,
+      "missing_topology": 0,
+      "missing_points": 0
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town03_HD_map.npz": {
+      "size_bytes": 15752978,
+      "sha256": "9e1a8e230b1e0d12869de5b96388df555f7b987ce2b4e16c67f595e0206914b5",
+      "items": 248,
+      "lane_entries": 400,
+      "triggers": {
+        "TrafficLight": 38,
+        "StopSign": 20
+      },
+      "segments": 1895,
+      "points": 837185,
+      "types": {
+        "Broken": 323,
+        "Solid": 505,
+        "Center": 422,
+        "BrokenSolid": 37,
+        "SolidBroken": 42,
+        "NONE": 415,
+        "SolidSolid": 151
+      },
+      "lanes_without_center": 0,
+      "missing_topology": 0,
+      "missing_points": 0
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town07_HD_map.npz": {
+      "size_bytes": 8380616,
+      "sha256": "06a2ab4ad0fc640aa21c7a25dd3005f2dd52f4b9a76c126030bb0e4d862ea590",
+      "items": 228,
+      "lane_entries": 280,
+      "triggers": {
+        "TrafficLight": 17,
+        "StopSign": 19
+      },
+      "segments": 1054,
+      "points": 429974,
+      "types": {
+        "NONE": 378,
+        "Center": 282,
+        "Broken": 98,
+        "Solid": 287,
+        "SolidSolid": 9
+      },
+      "lanes_without_center": 0,
+      "missing_topology": 0,
+      "missing_points": 0
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town04_HD_map.npz": {
+      "size_bytes": 38020105,
+      "sha256": "e63139ecb7b37174a8215bb5e704afb7d207446afb1762c1c18fcf1a17069604",
+      "items": 242,
+      "lane_entries": 463,
+      "triggers": {
+        "TrafficLight": 43,
+        "StopSign": 8
+      },
+      "segments": 1886,
+      "points": 2017612,
+      "types": {
+        "NONE": 401,
+        "Center": 470,
+        "Broken": 581,
+        "Solid": 426,
+        "SolidSolid": 8
+      },
+      "lanes_without_center": 0,
+      "missing_topology": 0,
+      "missing_points": 0
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town06_HD_map.npz": {
+      "size_bytes": 24150654,
+      "sha256": "6edae8b0276294688be29ec09c43acc432b8ae738d862a8abf7725a80728ae2a",
+      "items": 160,
+      "lane_entries": 438,
+      "triggers": {
+        "TrafficLight": 19,
+        "StopSign": 1
+      },
+      "segments": 1907,
+      "points": 1571812,
+      "types": {
+        "Broken": 789,
+        "Solid": 371,
+        "Center": 526,
+        "NONE": 221
+      },
+      "lanes_without_center": 0,
+      "missing_topology": 0,
+      "missing_points": 0
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town05_HD_map.npz": {
+      "size_bytes": 25761230,
+      "sha256": "b4904015ee24e4e91b84693fcb7885da549dba597fa382f1c4dbc3da11ef9ffc",
+      "items": 259,
+      "lane_entries": 486,
+      "triggers": {
+        "TrafficLight": 54,
+        "StopSign": 33
+      },
+      "segments": 2219,
+      "points": 1436254,
+      "types": {
+        "Broken": 709,
+        "Solid": 318,
+        "Center": 486,
+        "SolidSolid": 143,
+        "NONE": 563
+      },
+      "lanes_without_center": 0,
+      "missing_topology": 0,
+      "missing_points": 0
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town15_HD_map.npz": {
+      "size_bytes": 74178033,
+      "sha256": "975437ee91cbcc12691557352bec373109ea36faeae35078e3945b6628a8ecc9",
+      "items": 549,
+      "lane_entries": 744,
+      "triggers": {
+        "TrafficLight": 25,
+        "StopSign": 7
+      },
+      "segments": 3475,
+      "points": 3260005,
+      "types": {
+        "Solid": 543,
+        "NONE": 1443,
+        "Center": 933,
+        "Broken": 534,
+        "SolidSolid": 22
+      },
+      "lanes_without_center": 0,
+      "missing_topology": 0,
+      "missing_points": 0
+    }
+  },
+  "dedup": {
+    "Town02": {
+      "segments": "421 -> 348 (-17.3%)",
+      "points": "247,494 -> 175,306 (-29.2%)"
+    },
+    "Town10HD": {
+      "segments": "859 -> 758 (-11.8%)",
+      "points": "414,884 -> 357,313 (-13.9%)"
+    }
+  },
+  "parser_issue": {
+    "file": "repos/ad_models/bench2drive_plan/map_processing.py",
+    "code": "Trigger_Volumes: if single_lane['Type'] != 'TrafficLight': build crs_info/crosswalk",
+    "finding": "Town05 (33), Town03 (20), Town07 (19), Town04 (8), Town15 (7), Town10HD (3), Town06 (1) have StopSign trigger volumes; B2D-Plan treats them as crosswalk polygons, which is semantically wrong",
+    "affected": "Town03/Town04/Town05/Town06/Town07/Town10HD/Town15 sampled; Town01/Town02 only TrafficLight; Town11/Town12/Town13 not sampled",
+    "not_verified": "actual MapStore/raster output; other towns may also contain StopSign triggers"
+  },
+  "notes": [
+    "StopSign triggers found in 7/9 sampled towns: Town03/04/05/06/07/10HD/15",
+    "Town01/Town02 sampled only TrafficLight; Town11/12/13 not sampled",
+    "all sampled maps have zero missing Center/Topology/Points",
+    "0.0.4 dedup present in all sampled towns",
+    "no CARLA/GPU/MapStore execution"
+  ]
+}

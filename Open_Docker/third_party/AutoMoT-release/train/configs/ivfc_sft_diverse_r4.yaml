@@ -1,0 +1,67 @@
+# IVFC 阶段一 SFT — 第 2 轮：diverse 24 case + meta-action token
+# UE 全冻结 / AE 原始权重冻结 / 仅 AE attention LoRA rank16
+data_jsonl: /home/root1/桌面/autocar/Open_Docker/sft_data/autopilot_diverse_meta.jsonl
+checkpoint: /home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/Automot/checkpoints
+qwen3vl_path: ""
+output_dir: /home/root1/桌面/autocar/Open_Docker/sft_out_diverse_r4
+config: ""
+
+lr: 1.0e-4
+epochs: 1
+batch_size: 2
+grad_accum: 4
+traj_weight: 1.0
+max_length: 512
+seed: 42
+
+freeze_ue: true
+freeze_ae: true
+train_bev_only: false
+bev_channels: 6
+
+no_lora: false
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+ae_attention_lora_only: true
+lora_target_modules: q_proj_mot_gen,k_proj_mot_gen,v_proj_mot_gen,o_proj_mot_gen
+lora_target_regex: ""
+freeze_base: false
+init_lora: ""
+
+gradient_checkpointing: true
+
+prompt_field: prompt
+decision_field: decision_token
+traj_field: traj
+bev_field: bev_feature
+traj_steps: 6
+decision_vocab: ""
+
+bev_adapter_module: mot.modeling.bev_encoder.ivfc_bev_adapter
+bev_adapter_factory: IVFCBEVEncoderAdapter
+bev_config: ""
+
+layer_module: Qwen3VLMoTDecoderLayer
+llm_path: /home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/Automot/checkpoints
+vit_path: ""
+llm_qk_norm: true
+tie_word_embeddings: true
+mot_num_attention_heads: 16
+mot_num_key_value_heads: 4
+mot_intermediate_size: 4864
+visual_und: true
+vit_max_num_patch_per_side: 70
+connector_act: gelu_pytorch_tanh
+interpolate_pos: false
+reasoning_query_dim: 588
+reasoning_query_tokens: 8
+action_query_dim: 588
+action_query_tokens: 26
+finetune_from_hf: false
+copy_init_mot: false
+
+dry_run: false
+
+# B 方案：decision 走 gen 段监督
+decision_gen_segment: true

@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IVFC 2026 Agent 完整工作流程</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#ffffff; --ink:#1c2430; --muted:#667085;
+    --line:#e4e8f0; --blue:#2563eb; --blue-soft:#e8efff;
+    --green:#0f9d6e; --green-soft:#e6f7f1;
+    --purple:#7c3aed; --purple-soft:#f1eafe;
+    --orange:#d97706; --orange-soft:#fff4e5;
+    --red:#dc2626; --red-soft:#fdecec;
+    --gray-soft:#f2f4f7;
+    --shadow:0 10px 30px rgba(20,35,70,.08);
+    --radius:16px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI","Noto Sans SC","Microsoft YaHei",sans-serif;
+    line-height:1.7;
+  }
+  a{color:var(--blue); text-decoration:none}
+  a:hover{text-decoration:underline}
+  header{
+    background:linear-gradient(135deg,#0f172a 0%,#17356b 55%,#1d4ed8 100%);
+    color:#fff; padding:56px 24px 42px;
+  }
+  .wrap{max-width:1180px; margin:0 auto}
+  header h1{margin:0 0 10px; font-size:clamp(26px,4vw,42px); letter-spacing:.5px}
+  header p{margin:0; color:#cfe0ff; font-size:clamp(14px,2vw,18px)}
+  .meta{display:flex; gap:10px; flex-wrap:wrap; margin-top:18px}
+  .meta span{
+    background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.22);
+    padding:5px 12px; border-radius:999px; font-size:13px; color:#eaf2ff;
+  }
+  nav{
+    position:sticky; top:0; z-index:20; background:rgba(255,255,255,.92);
+    backdrop-filter:blur(10px); border-bottom:1px solid var(--line);
+  }
+  nav .wrap{display:flex; gap:6px; overflow:auto; padding:10px 24px}
+  nav a{
+    white-space:nowrap; padding:7px 12px; border-radius:9px; color:#344054;
+    font-size:14px; font-weight:600;
+  }
+  nav a:hover{background:var(--blue-soft); color:var(--blue); text-decoration:none}
+  main{max-width:1180px; margin:0 auto; padding:34px 24px 70px}
+  section{margin:0 0 42px}
+  h2{font-size:clamp(20px,2.5vw,28px); margin:0 0 8px; letter-spacing:.2px}
+  h3{font-size:18px; margin:24px 0 8px}
+  .lead{color:var(--muted); margin:0 0 20px}
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+    box-shadow:var(--shadow); padding:22px 24px;
+  }
+  .grid{display:grid; gap:16px}
+  .grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  @media(max-width:900px){.grid-3,.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:620px){.grid-2,.grid-3,.grid-4{grid-template-columns:1fr}}
+
+  /* pipeline */
+  .flow{display:flex; align-items:stretch; gap:10px; flex-wrap:wrap; margin:8px 0 22px}
+  .node{
+    flex:1 1 150px; min-width:150px; border-radius:14px; padding:14px 14px;
+    border:1px solid var(--line); background:var(--gray-soft);
+  }
+  .node b{display:block; font-size:15px; margin-bottom:4px}
+  .node small{color:var(--muted); font-size:12.5px; display:block}
+  .node.env{background:var(--blue-soft); border-color:#c7d7ff}
+  .node.agent{background:var(--green-soft); border-color:#bdebd9}
+  .node.model{background:var(--purple-soft); border-color:#ddd0ff}
+  .node.safety{background:var(--orange-soft); border-color:#f6d9a8}
+  .node.eval{background:#eef2f7; border-color:#d8e0ea}
+  .arrow{display:flex; align-items:center; justify-content:center; color:#98a2b3; font-size:22px; flex:0 0 18px}
+  @media(max-width:700px){.arrow{display:none}}
+
+  /* data flow */
+  .df-legend{display:flex; gap:16px; flex-wrap:wrap; margin:10px 0 18px; font-size:12.5px; color:var(--muted)}
+  .df-legend span{display:inline-flex; align-items:center; gap:6px}
+  .dot{width:10px;height:10px;border-radius:3px;display:inline-block}
+  .dot.env{background:var(--blue)} .dot.agent{background:var(--green)}
+  .dot.model{background:var(--purple)} .dot.safety{background:var(--orange)}
+  .df-start{display:flex; gap:8px; flex-wrap:wrap; align-items:stretch; margin:8px 0 6px}
+  .df-box{flex:1 1 190px; min-width:190px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:13px 15px}
+  .df-box b{display:block; font-size:14px; margin-bottom:3px}
+  .df-box small{display:block; color:var(--muted); font-size:12px; line-height:1.5}
+  .df-box.env{background:var(--blue-soft); border-color:#c7d7ff}
+  .df-box.agent{background:var(--green-soft); border-color:#bdebd9}
+  .df-box.model{background:var(--purple-soft); border-color:#ddd0ff}
+  .df-box.safety{background:var(--orange-soft); border-color:#f6d9a8}
+  .df-arrow{display:flex; align-items:center; justify-content:center; color:#98a2b3; font-size:22px; flex:0 0 18px}
+  .df-plus{display:flex; align-items:center; justify-content:center; color:#98a2b3; font-size:20px; flex:0 0 18px}
+  .df-pipe{max-width:920px; margin:12px auto 0}
+  .df-step{display:flex; gap:14px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:13px 16px; box-shadow:0 4px 14px rgba(20,35,70,.04)}
+  .df-step .n{flex:0 0 30px; width:30px; height:30px; border-radius:9px; background:#0f172a; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px}
+  .df-step b{display:block; font-size:14.5px; margin-bottom:2px}
+  .df-step small{display:block; color:var(--muted); font-size:12.5px; line-height:1.55}
+  .df-fn{margin-top:8px; display:flex; flex-wrap:wrap; gap:6px 10px; font-size:12px}
+  .df-fn span{background:#f8fafc; border:1px solid var(--line); border-radius:8px; padding:3px 7px; color:#344054}
+  .df-fn em{font-style:normal; color:var(--muted); margin-left:4px}
+  .df-fn code{background:none; padding:0; color:#1d4ed8}
+  .df-down{width:2px; height:20px; background:#cfd8e6; margin-left:30px; position:relative}
+  .df-down::after{content:""; position:absolute; left:-4px; bottom:-1px; border-left:5px solid transparent; border-right:5px solid transparent; border-top:7px solid #cfd8e6}
+  .df-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px}
+  @media(max-width:700px){.df-grid{grid-template-columns:1fr}}
+  .df-card{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px}
+  .df-card h4{margin:0 0 8px; font-size:15px}
+  .df-card ul{margin:0; padding-left:18px}
+  .df-card li{margin:3px 0; font-size:13px}
+
+  /* steps */
+  .steps{counter-reset:s; list-style:none; padding:0; margin:0; display:grid; gap:12px}
+  .steps li{
+    counter-increment:s; position:relative; background:var(--card);
+    border:1px solid var(--line); border-radius:14px; padding:14px 16px 14px 58px;
+    box-shadow:0 4px 14px rgba(20,35,70,.04);
+  }
+  .steps li::before{
+    content:counter(s); position:absolute; left:16px; top:14px;
+    width:28px; height:28px; border-radius:9px; background:var(--blue);
+    color:#fff; display:flex; align-items:center; justify-content:center;
+    font-weight:700; font-size:14px;
+  }
+  .steps b{display:block; margin-bottom:2px}
+
+  table{width:100%; border-collapse:collapse; background:var(--card); border-radius:12px; overflow:hidden}
+  th,td{padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; text-align:left; font-size:14px}
+  th{background:#f8fafc; color:#344054; font-size:13px; letter-spacing:.2px}
+  tr:last-child td{border-bottom:none}
+  td code, p code, li code{background:#eef2f7; padding:1px 6px; border-radius:6px; font-size:.92em}
+
+  .pill{display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:700}
+  .ok{background:var(--green-soft); color:#087a55}
+  .bad{background:var(--red-soft); color:#b42318}
+  .warn{background:var(--orange-soft); color:#9a4a00}
+  .info{background:var(--blue-soft); color:#1d4ed8}
+
+  pre{
+    background:#0f172a; color:#dbe7ff; padding:16px 18px; border-radius:12px;
+    overflow:auto; font-size:13px; line-height:1.65; margin:10px 0 0;
+  }
+  pre code{background:none; padding:0; color:inherit}
+  details{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 18px; margin:10px 0}
+  summary{cursor:pointer; font-weight:700; color:#344054}
+  details[open] summary{margin-bottom:10px}
+  .note{
+    border-left:4px solid var(--blue); background:var(--blue-soft);
+    padding:12px 16px; border-radius:10px; color:#1e3a8a; font-size:14px; margin:14px 0;
+  }
+  .warnbox{border-left-color:var(--orange); background:var(--orange-soft); color:#7c3e00}
+  .badbox{border-left-color:var(--red); background:var(--red-soft); color:#8a1c1c}
+  .muted{color:var(--muted)}
+  .kpi{display:flex; flex-direction:column; gap:4px}
+  .kpi b{font-size:24px; line-height:1.2}
+  .kpi small{color:var(--muted); font-size:12.5px}
+  footer{background:#0f172a; color:#9fb3d1; padding:26px 24px; font-size:13px}
+  footer .wrap{display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>IVFC 2026 Agent 完整工作流程</h1>
+    <p>从 CARLA 固定传感器，到 1ch BEV / r16 模型推理，再到 5 字段控制与 L2 验收</p>
+    <div class="meta">
+      <span>更新：2026-12-13</span>
+      <span>基线：r16 official mixed</span>
+      <span>输入：front RGB + 1ch lidar BEV</span>
+      <span>L2：3 / 10</span>
+    </div>
+  </div>
+</header>
+
+<nav>
+  <div class="wrap">
+    <a href="#overview">总览</a>
+    <a href="#runtime">单步运行时</a>
+    <a href="#dataflow">数据流</a>
+    <a href="#callflow">函数调用</a>
+    <a href="#contract">官方契约</a>
+    <a href="#model">模型与输入</a>
+    <a href="#safety">安全层</a>
+    <a href="#eval">L2 验收</a>
+    <a href="#dev">数据/训练闭环</a>
+    <a href="#status">当前状态</a>
+    <a href="#files">关键文件</a>
+  </div>
+</nav>
+
+<main>
+
+<section id="overview">
+  <h2>0. 一图总览</h2>
+  <p class="lead">环境主动调用 Agent；Agent 不直接访问 CARLA。模型推理可以远程，控制与安全在 Agent 容器内完成。</p>
+
+  <div class="flow">
+    <div class="node env"><b>CARLA 环境</b><small>0.9.16 · fixed-rig-v1<br>6 RGB · 5 radar · 1 lidar<br>GNSS / IMU / speed</small></div>
+    <div class="arrow">→</div>
+    <div class="node agent"><b>Agent Runtime</b><small>Reset / Step / Close<br>解码传感器 · 状态估计<br>BEV · ModelInput</small></div>
+    <div class="arrow">→</div>
+    <div class="node model"><b>模型服务</b><small>AutoMoT r16<br>adapter + heads<br>1ch BEV + front RGB</small></div>
+    <div class="arrow">→</div>
+    <div class="node safety"><b>控制 + 安全</b><small>control_pid<br>global route · 35km/h<br>SafetyLayer + trace</small></div>
+    <div class="arrow">→</div>
+    <div class="node eval"><b>5 字段控制</b><small>throttle / brake / steer<br>reverse / hand_brake<br>20 Hz</small></div>
+  </div>
+
+  <div class="grid grid-4">
+    <div class="card"><div class="kpi"><b>20 Hz</b><small>0.05s 步长；Step 默认 30s 超时</small></div></div>
+    <div class="card"><div class="kpi"><b>5</b><small>控制字段必须齐全且合法</small></div></div>
+    <div class="card"><div class="kpi"><b>1ch</b><small>当前模型 BEV：lidar_occupancy</small></div></div>
+    <div class="card"><div class="kpi"><b>3/10</b><small>当前 L2：S7 / S8 / news8</small></div></div>
+  </div>
+
+  <div class="note">
+    <b>核心边界：</b>环境负责车辆、传感器、地图、任务与仿真时钟；Agent 只通过 SDK 收数据、发控制。
+    算法容器禁止直连 CARLA 端口，也不能自己 spawn 传感器。
+  </div>
+</section>
+
+<section id="runtime">
+  <h2>1. 单步运行时流程</h2>
+  <p class="lead">一次 Step 的完整路径：观测 → 状态 → 模型输入 → 推理 → 控制 → 安全 → 下发。</p>
+
+  <h3 id="dataflow">1.1 数据流图：启动 → 加载 → 单步 → 决策</h3>
+
+  <div class="df-legend">
+    <span><i class="dot env"></i>环境 / Controller</span>
+    <span><i class="dot agent"></i>Agent</span>
+    <span><i class="dot model"></i>模型服务</span>
+    <span><i class="dot safety"></i>控制 / 安全</span>
+  </div>
+
+  <h4>① 启动与加载（一次性）</h4>
+  <div class="df-start">
+    <div class="df-box env"><b>Controller</b><small>controller.py<br>启动/调度环境与 Agent 容器</small></div>
+    <div class="df-arrow">→</div>
+    <div class="df-box env"><b>Environment</b><small>CARLA 0.9.16<br>fixed-rig-v1：6 RGB · 5 radar · LiDAR · GNSS/IMU/speed</small></div>
+    <div class="df-plus">+</div>
+    <div class="df-box agent"><b>Agent</b><small>python -m sdk.server<br>Agent() → reset()</small></div>
+    <div class="df-plus">+</div>
+    <div class="df-box model"><b>Model service</b><small>remote_model_service.py<br>backend.load() → 13GB 权重（只加载一次）</small></div>
+  </div>
+  <p class="muted" style="font-size:13px">
+    Agent Reset 建 SensorRegistry / RouteTracker / EgoStateEstimator / BEV builder / SafetyLayer / AsyncPolicy；
+    模型服务常驻，跨 episode 复用，不重复 load。
+  </p>
+
+  <h4>② 单步数据流（20 Hz）</h4>
+  <div class="df-pipe">
+    <div class="df-step"><div class="n">1</div><div><b>环境观测</b><small>CARLA 发来 6 路相机、LiDAR、radar、GPS/IMU/speed、task、history（最多 2 帧）</small><div class="df-fn"><span><code>step()</code><em>sdk/server.py</em></span><span><code>DrivingAgent.run_step()</code><em>runtime.py</em></span></div></div></div>
+    <div class="df-down"></div>
+    <div class="df-step"><div class="n">2</div><div><b>解码与校验</b><small><code>decode_observation</code>：BGRA→RGB，校验 dtype/shape/timestamp/valid；得到 <code>Observation</code></small><div class="df-fn"><span><code>decode_observation()</code><em>sensors.py</em></span><span><code>_decode_one()</code><em>sensors.py</em></span><span><code>bgra_to_rgb()</code><em>sensors.py</em></span></div></div></div>
+    <div class="df-down"></div>
+    <div class="df-step"><div class="n">3</div><div><b>Ego + BEV</b><small><code>EgoStateEstimator.update</code> + <code>_build_bev</code>：GPS/IMU/UKF、route 投影、LiDAR→ego 系、1ch BEV</small><div class="df-fn"><span><code>EgoStateEstimator.update()</code><em>ego_state.py</em></span><span><code>DrivingAgent._build_bev()</code><em>runtime.py</em></span><span><code>LidarBEVBuilder.to_ego/build()</code><em>bev.py</em></span><span><code>fuse_lidar()</code><em>lidar_fusion.py</em></span></div></div></div>
+    <div class="df-down"></div>
+    <div class="df-step"><div class="n">4</div><div><b>ModelInput</b><small>前视历史 + 当前前视 + <code>lidar_bev</code>(1×256×256) + <code>route_ego</code> + target/speed/ego 特征</small><div class="df-fn"><span><code>DrivingAgent._make_model_input()</code><em>runtime.py</em></span><span><code>RouteTracker.ego_route()</code><em>route.py</em></span><span><code>ObservationBuffer.rgb_sequence()</code><em>sensors.py</em></span><span><code>EgoFeatureBuilder.build()</code><em>ego_encoder.py</em></span><span><code>ModelInput()</code><em>contracts.py</em></span></div></div></div>
+    <div class="df-down"></div>
+    <div class="df-step"><div class="n">5</div><div><b>Remote 推理</b><small><code>RemoteBackend.infer</code> → <code>POST /infer</code> → <code>AutomotAgentBackend.infer</code>：AutoMoT forward + <code>control_pid</code> + 35km/h → traj/route/<code>direct_control</code></small><div class="df-fn"><span><code>AsyncPolicy._infer()</code><em>policy.py</em></span><span><code>RemoteBackend.infer()</code><em>models/remote_backend.py</em></span><span><code>encode_model_input()</code><em>models/remote_backend.py</em></span><span><code>do_POST()</code><em>remote_model_service.py</em></span><span><code>decode_model_input()</code><em>models/remote_backend.py</em></span><span><code>AutomotAgentBackend.infer()</code><em>models/automot_agent_backend.py</em></span><span><code>control_pid()</code><em>models/automot_agent_backend.py</em></span></div></div></div>
+    <div class="df-down"></div>
+    <div class="df-step"><div class="n">6</div><div><b>轨迹对齐与控制</b><small><code>transform_points</code> 把推理时刻轨迹对齐到当前 ego；有 <code>direct_control</code> 直接用，否则 <code>TrajectoryController.control</code></small><div class="df-fn"><span><code>AsyncPolicy._step_impl()</code><em>policy.py</em></span><span><code>transform_points()</code><em>geometry.py</em></span><span><code>sanitize_control()</code><em>controller.py</em></span><span><code>TrajectoryController.control()</code><em>controller.py</em></span></div></div></div>
+    <div class="df-down"></div>
+    <div class="df-step"><div class="n">7</div><div><b>Parking + Safety</b><small><code>ParkingEscape</code> 先覆盖（起步/卡死脱困）；<code>SafetyLayer</code> 最后做 GPS/预测/TTC/紧急/走廊硬约束</small><div class="df-fn"><span><code>ParkingEscape.check_start/update/override</code><em>parking_escape.py</em></span><span><code>SafetyLayer.__call__()</code><em>safety_layer.py</em></span><span><code>_front_obstacle_ex()</code><em>safety_layer.py</em></span><span><code>SafetyTraceLogger.write()</code><em>safety_trace.py</em></span><span><code>sanitize_control()</code><em>controller.py</em></span></div></div></div>
+    <div class="df-down"></div>
+    <div class="df-step"><div class="n">8</div><div><b>5 字段下发</b><small><code>throttle / brake / steer / reverse / hand_brake</code> 返回环境；下一帧从 1 重新开始</small><div class="df-fn"><span><code>step()</code><em>sdk/server.py</em></span><span><code>sanitize_control()</code><em>controller.py</em></span><span><code>wire.encode()</code><em>sdk/wire.py</em></span><span><code>make_stop_control()</code><em>controller.py</em></span></div></div></div>
+  </div>
+
+  <h4>③ 最终输入与决策</h4>
+  <div class="df-grid">
+    <div class="df-card">
+      <h4>模型最终输入（1ch）</h4>
+      <ul>
+        <li><code>rgb_sequence</code>：前视历史帧</li>
+        <li><code>bev_rgb</code>：当前前视 1600×900；编码前裁到 384×1024</li>
+        <li><code>lidar_bev</code>：1×256×256 <code>lidar_occupancy</code></li>
+        <li><code>route_ego</code>：35m dense route；<code>target_point</code> / <code>next_target_point</code></li>
+        <li><code>speed</code> / <code>ego_features</code> / <code>command</code></li>
+      </ul>
+    </div>
+    <div class="df-card">
+      <h4>最终决策顺序</h4>
+      <ul>
+        <li>模型返回 <code>direct_control</code> → 直接使用，不再二次解算</li>
+        <li>否则 <code>TrajectoryController.control</code> 用轨迹/route 算 PID</li>
+        <li><code>ParkingEscape</code> 覆盖起步/卡死控制</li>
+        <li><code>SafetyLayer</code> 最终硬约束（可覆盖为刹车）</li>
+        <li>输出恰好 5 字段</li>
+      </ul>
+    </div>
+  </div>
+
+  <pre><code>prediction
+├─ meta.direct_control? ──yes──▶ 直接得到 5 字段
+└─ no ──▶ TrajectoryController.control ──▶ 5 字段
+                                         │
+                                  ParkingEscape
+                                         │
+                                  SafetyLayer
+                                         │
+                                  5 字段 / stop</code></pre>
+
+  <ol class="steps">
+    <li><b>Reset</b> 读取 <code>api_version</code>、<code>sensor_profile=fixed-rig-v1</code>、<code>sensors</code>（含内参/外参）、<code>map</code>、<code>navigation</code>、<code>task</code>、<code>history</code>；初始化模型、路线、缓存。</li>
+    <li><b>Step 收包</b> 收到本帧 <code>sensors</code>（相机 BGRA、LiDAR xyz+i、radar、GNSS、IMU、speed）、最多 2 帧 history、每步可更新的 task。</li>
+    <li><b>解码与校验</b> BGRA→RGB、dtype/shape/timestamp/valid 校验；<code>IVFC_CAMERA_IDS</code> 决定解码哪些相机，默认只解 <code>front</code>。</li>
+    <li><b>状态估计</b> GPS/IMU/UKF 得到 ego 位姿与速度；路线投影得到 <code>route_s</code>、target point、command。</li>
+    <li><b>构造 ModelInput</b> 前视历史 <code>rgb_sequence</code>、当前前视 <code>bev_rgb</code>、1ch LiDAR BEV <code>lidar_bev</code>（可选 6ch <code>ivfc_bev_grid</code>）、ego 特征、route/target、speed。</li>
+    <li><b>模型推理</b> remote backend 把图像编码为 PNG、数组编码为 base64/raw，<code>POST /infer</code>；服务端解码后调用 AutoMoT 后端，返回轨迹与 route。</li>
+    <li><b>轨迹 → 控制</b> <code>control_pid</code> 用预测轨迹/route 与官方 dense global route 计算 steer/throttle/brake；官方 35km/h 限速在 backend 内执行。</li>
+    <li><b>安全层</b> <code>SafetyLayer</code> 做输入有效性、TTC/AEB、前向走廊、停车让位；必要时覆盖为刹车，并写 <code>safety_trace.jsonl</code>。</li>
+    <li><b>下发</b> 只返回 5 个字段：<code>throttle, brake, steer, reverse, hand_brake</code>；float 在 [0,1]，steer 在 [-1,1]。</li>
+  </ol>
+
+  <details>
+    <summary>伪代码：一次 Step</summary>
+<pre><code>request = sdk.recv()
+
+obs   = decode_observation(request, settings)
+ego   = ego_estimator.update(obs, last_control)
+mi    = build_model_input(obs, ego, route, history)
+
+pred  = backend.infer(mi)                 # remote AutoMoT / local rule
+
+ctrl  = policy.control(pred, mi)          # control_pid + global route
+ctrl  = safety_layer(mi, ctrl)            # 输入有效性 / AEB / corridor / parking
+ctrl  = sanitize_control(ctrl)            # 5 字段 + 数值范围
+
+sdk.send(ctrl)
+</code></pre>
+  </details>
+
+  <h3 id="callflow">1.2 函数调用流程（代码级）</h3>
+  <p class="lead">从容器入口到 5 字段返回，实际函数调用链如下。</p>
+
+  <pre><code>容器 ENTRYPOINT
+└─ python -m sdk.server --agent /app/agent.py
+   └─ sdk/server.py::main()
+      ├─ import agent_remote.py
+      ├─ Agent() -&gt; DrivingAgent()
+      ├─ make_server(agent, "0.0.0.0:50051")
+      │  ├─ Reset  -&gt; validate_fixed_task() -&gt; agent.reset()
+      │  ├─ Step   -&gt; agent.run_step()
+      │  └─ Close  -&gt; agent.close()
+      └─ server.wait_for_termination()
+
+DrivingAgent.reset(request)
+├─ _dump_reset_request()
+├─ AgentConfig.from_env()
+├─ _reset_runtime_state()
+├─ _init_perception(request)
+│  ├─ SensorRegistry(request["sensors"])
+│  ├─ RouteTracker(request["navigation"])
+│  ├─ EgoStateEstimator()
+│  ├─ ObservationBuffer()
+│  ├─ LidarBEVBuilder / RadarBEVBuilder / RadarFusion
+│  ├─ EgoFeatureBuilder()
+│  ├─ TrajectoryController()
+│  ├─ SafetyLayer(config)
+│  └─ SafetyTraceLogger(episode_id)
+├─ _init_backend()
+│  ├─ backend factory -&gt; RemoteBackend / AutomotAgentBackend
+│  ├─ backend.load()
+│  └─ AsyncPolicy(backend, controller, safety, ...)
+└─ _log_reset()
+
+DrivingAgent.run_step(request)
+├─ _maybe_replan_on_task_change(request)
+├─ decode_observation(request, registry, sensors)
+│  └─ _decode_one() x camera/lidar/radar/gps/imu/speed
+├─ _update_history(request, obs)
+│  └─ ObservationBuffer.push(obs)
+├─ EgoStateEstimator.update(obs, route, control=last_control)
+├─ _build_bev(obs, ego)
+│  ├─ LidarBEVBuilder.to_ego()
+│  ├─ LidarBEVBuilder.build()
+│  ├─ fuse_lidar()                         # optional
+│  └─ RadarBEVBuilder / RadarFusion        # optional
+├─ _resolve_ivfc_bev()                     # optional 6ch
+├─ _make_model_input(request, obs, ego, lidar_bev)
+│  ├─ RouteTracker.ego_route()
+│  ├─ RouteTracker.target_points()
+│  ├─ _avoid_static_targets()
+│  ├─ ObservationBuffer.rgb_sequence()
+│  ├─ EgoFeatureBuilder.build()
+│  └─ ModelInput(...)
+├─ AsyncPolicy.step(model_input, ego, obs, lidar_ego, dt)
+│  ├─ _step_impl()
+│  │  ├─ _infer()                          # every model_period_steps
+│  │  │  └─ RemoteBackend.infer(model_input)
+│  │  │     ├─ encode_model_input()
+│  │  │     ├─ POST /infer
+│  │  │     │  └─ ModelServiceHandler.do_POST()
+│  │  │     │     ├─ decode_model_input()
+│  │  │     │     ├─ AutomotAgentBackend.infer()
+│  │  │     │     │  ├─ tick()
+│  │  │     │     │  ├─ AutoMoT model forward
+│  │  │     │     │  ├─ control_pid()
+│  │  │     │     │  └─ apply_official_speed_limit()
+│  │  │     │     └─ encode_prediction()
+│  │  │     └─ decode_prediction()
+│  │  ├─ transform_points()                # inference pose -&gt; current pose
+│  │  ├─ direct_control ? sanitize_control()
+│  │  └─ TrajectoryController.control()
+│  └─ fallback: RuleBackend.infer()
+├─ ParkingEscape.check_start/update/activate/override/update_stuck
+├─ SafetyLayer.__call__()
+│  ├─ _front_obstacle_ex()
+│  │  ├─ _ego_points()
+│  │  └─ _radar_front()
+│  ├─ _fixed_corridor_distance()           # trace-only
+│  ├─ TTC / emergency / corridor / parking yield
+│  └─ SafetyTraceLogger.write()
+├─ _record_step()
+├─ _log_step() / _print_step()
+└─ return control
+
+DrivingAgent.close()
+├─ logger.close()
+├─ safety_trace.close()
+└─ _reset_runtime_state()                 # backend 保留给下一回合</code></pre>
+
+  <p class="lead">下面按实际执行顺序说明：每一步做什么、输入是什么、输出给谁。</p>
+
+  <table>
+    <thead><tr><th>#</th><th>阶段</th><th>函数</th><th>做什么</th><th>输入 → 输出</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>入口</td><td><code>sdk/server.py::main</code></td><td>加载参赛 agent 模块，实例化 <code>Agent()</code>，启动 gRPC 服务并等待环境调用。</td><td><code>--agent</code> → 监听 <code>0.0.0.0:50051</code></td></tr>
+      <tr><td>2</td><td>Reset</td><td><code>validate_fixed_task</code></td><td>校验 <code>api_version</code>、<code>sensor_profile=fixed-rig-v1</code>、传感器 SHA-256；不匹配直接拒绝。</td><td>Reset request → 校验后的 specs</td></tr>
+      <tr><td>3</td><td>Reset</td><td><code>DrivingAgent.reset</code></td><td>新 episode 入口：清回合状态、建感知/路线/后端、写 reset 日志。</td><td>request → ready</td></tr>
+      <tr><td>4</td><td>Reset</td><td><code>_init_perception</code></td><td>建 <code>SensorRegistry</code>、<code>RouteTracker</code>、<code>EgoStateEstimator</code>、<code>ObservationBuffer</code>、BEV builder、<code>TrajectoryController</code>、<code>SafetyLayer</code>、trace logger。</td><td>sensors / navigation → 各组件实例</td></tr>
+      <tr><td>5</td><td>Reset</td><td><code>_init_backend</code></td><td>按配置创建并加载后端（remote / automot / rule），构造 <code>AsyncPolicy</code>；重型模型跨 episode 复用，不重复 load。</td><td>config → backend + policy</td></tr>
+      <tr><td>6</td><td>Step</td><td><code>sdk/server.py::step</code></td><td>校验 <code>episode_id</code> 和 <code>frame_id</code> 单调递增，然后调用 <code>run_step</code>。</td><td>Step request → control</td></tr>
+      <tr><td>7</td><td>Step</td><td><code>decode_observation</code></td><td>把环境原始数据转成 <code>Observation</code>：相机 BGRA→RGB、LiDAR/radar/GNSS/IMU/speed 解码；校验 dtype、shape、timestamp、valid。</td><td><code>sensors</code> → <code>Observation</code></td></tr>
+      <tr><td>8</td><td>Step</td><td><code>_update_history</code></td><td>首帧用 request 自带 history 播种，之后每帧 push 进 <code>ObservationBuffer</code>，供模型时序输入。</td><td><code>Observation</code> → buffer</td></tr>
+      <tr><td>9</td><td>Step</td><td><code>EgoStateEstimator.update</code></td><td>融合 GPS/IMU/UKF，得到 ego 位姿、速度、<code>route_s</code> 和路线投影；为 BEV/控制提供统一 ego 系。</td><td><code>Observation</code> → <code>EgoState</code></td></tr>
+      <tr><td>10</td><td>Step</td><td><code>_build_bev</code></td><td>LiDAR 转到 ego 系，可选上一帧点云融合，生成 1ch BEV；radar 仅在显式开启时融合。</td><td>LiDAR → <code>lidar_ego</code> / <code>lidar_bev</code></td></tr>
+      <tr><td>11</td><td>Step</td><td><code>_resolve_ivfc_bev</code></td><td>可选 6ch BEV：优先预计算 <code>.pt</code>，否则现场构造；1ch 模式返回 <code>None</code>。</td><td>request / obs → <code>ivfc_bev_grid</code></td></tr>
+      <tr><td>12</td><td>Step</td><td><code>_make_model_input</code></td><td>计算 35m ego route、近/远 target point，取历史 RGB，拼 ego 特征，打包成 <code>ModelInput</code>。</td><td>ego / route / obs → <code>ModelInput</code></td></tr>
+      <tr><td>13</td><td>Step</td><td><code>AsyncPolicy.step</code></td><td>warmup 检查；每 <code>model_period_steps</code> 步推理一次，其余步复用缓存轨迹，控制每步都执行。</td><td><code>ModelInput</code> → control / telemetry</td></tr>
+      <tr><td>14</td><td>Step</td><td><code>AsyncPolicy._infer</code></td><td>调后端推理；单次异常切 <code>RuleBackend</code>，连续失败超过阈值后永久降级，保证仍有轨迹。</td><td><code>ModelInput</code> → <code>TrajectoryPrediction</code></td></tr>
+      <tr><td>15</td><td>Remote</td><td><code>RemoteBackend.infer</code></td><td>把 <code>ModelInput</code> 编码成 JSON（图像 PNG、数组 base64/raw），<code>POST /infer</code>，再解码响应。</td><td><code>ModelInput</code> → HTTP → <code>TrajectoryPrediction</code></td></tr>
+      <tr><td>16</td><td>Server</td><td><code>ModelServiceHandler.do_POST</code></td><td>校验 body 大小、<code>decode_model_input</code>；加 <code>_INFER_LOCK</code> 串行调用后端；<code>encode_prediction</code> 返回。</td><td>JSON → JSON</td></tr>
+      <tr><td>17</td><td>Server</td><td><code>AutomotAgentBackend.infer</code></td><td><code>tick</code> 更新缓存，跑 AutoMoT 前向，再用官方 <code>control_pid</code> 算 steer/throttle/brake，执行 35km/h 限速，写入 <code>direct_control</code>。</td><td><code>ModelInput</code> → prediction + direct_control</td></tr>
+      <tr><td>18</td><td>Step</td><td><code>transform_points</code></td><td>模型可能每 N 步才推理一次；把推理时刻的 route/traj 变换到当前 ego 位姿，消除缓存滞后。</td><td>prediction → 当前帧轨迹</td></tr>
+      <tr><td>19</td><td>Step</td><td><code>direct_control</code> / <code>TrajectoryController.control</code></td><td>优先用后端已算好的 5 字段；否则用轨迹/route 跑 PID/预瞄，算 steer/throttle/brake。</td><td>traj / route → 5 字段控制</td></tr>
+      <tr><td>20</td><td>Step</td><td><code>ParkingEscape</code></td><td>车位起步/卡死脱困：<code>check_start</code> / <code>update</code> / <code>activate</code> / <code>override</code> / <code>update_stuck</code>；在安全层之前覆盖控制。</td><td>control / ego → 脱困控制</td></tr>
+      <tr><td>21</td><td>Step</td><td><code>SafetyLayer.__call__</code></td><td>最后一道硬约束：GPS/预测有效性、TTC/AEB、前向走廊、停车让位；输出覆盖控制并写 <code>safety_trace.jsonl</code>。</td><td>control / obs → safe control</td></tr>
+      <tr><td>22</td><td>Step</td><td><code>_record_step</code></td><td>保存本帧 obs/ego/BEV/控制，供下一帧 ego 特征、history 和诊断使用。</td><td>obs / ego / control → 内部状态</td></tr>
+      <tr><td>23</td><td>Step</td><td><code>_log_step</code> / <code>_print_step</code></td><td>写 <code>agent_events.jsonl</code> 与终端摘要：来源、延迟、route、速度、safety 原因。</td><td>telemetry → 日志</td></tr>
+      <tr><td>24</td><td>Close</td><td><code>DrivingAgent.close</code></td><td>关闭 logger/trace、清回合状态；backend 保留给下一回合，避免重新加载 13GB 权重。</td><td>— → 回合结束</td></tr>
+    </tbody>
+  </table>
+
+  <h3>函数 / 类 → 文件映射</h3>
+  <p class="lead">路径均相对 <code>Open_Docker/</code>。</p>
+
+  <table>
+    <thead><tr><th>文件</th><th>关键函数 / 类</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr><td><code>sdk/server.py</code></td><td><code>main</code>、<code>make_server</code>、<code>reset</code>、<code>step</code>、<code>close</code></td><td>gRPC 入口；加载 Agent；Reset/Step/Close 路由</td></tr>
+      <tr><td><code>sdk/examples/agent_remote.py</code></td><td><code>Agent</code></td><td>官方容器入口；继承 <code>DrivingAgent</code>，强制 remote backend</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/runtime.py</code></td><td><code>DrivingAgent</code>、<code>reset</code>、<code>_init_perception</code>、<code>_init_backend</code>、<code>run_step</code>、<code>_build_bev</code>、<code>_make_model_input</code>、<code>_record_step</code>、<code>close</code></td><td>Agent 主状态机：初始化、单步编排、日志</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/sensors.py</code></td><td><code>SensorRegistry</code>、<code>decode_observation</code>、<code>decode_history_rgb</code>、<code>ObservationBuffer</code>、<code>bgra_to_rgb</code></td><td>传感器解码、校验、历史缓冲</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/ego_state.py</code></td><td><code>EgoStateEstimator</code>、<code>update</code></td><td>GPS/IMU/UKF 融合、路线投影、ego 状态</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/bev.py</code></td><td><code>LidarBEVBuilder</code></td><td>LiDAR 转 ego 系、1ch BEV 直方图</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/lidar_fusion.py</code></td><td><code>fuse_lidar</code></td><td>上一帧点云按相对位姿对齐后拼接</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/radar.py</code></td><td><code>RadarBEVBuilder</code>、<code>RadarFusion</code></td><td>雷达 BEV 与可选融合</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/ivfc_bev.py</code></td><td><code>IVFC6BEVBuilder</code></td><td>可选 6ch BEV 预计算/构造</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/ego_encoder.py</code></td><td><code>EgoFeatureBuilder</code></td><td>构造 17 维 ego 状态特征</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/route.py</code></td><td><code>RouteTracker</code>、<code>ego_route</code>、<code>target_points</code>、<code>command_at</code></td><td>官方 dense route、目标点、路线进度</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/policy.py</code></td><td><code>AsyncPolicy</code>、<code>step</code>、<code>_step_impl</code>、<code>_infer</code>、<code>_switch_to_rule_backend</code></td><td>异步推理缓存、跨帧对齐、规则降级</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/controller.py</code></td><td><code>TrajectoryController</code>、<code>control</code>、<code>make_stop_control</code>、<code>sanitize_control</code></td><td>轨迹/route → steer/throttle/brake；5 字段清洗</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/parking_escape.py</code></td><td><code>ParkingEscape</code>、<code>check_start</code>、<code>update</code>、<code>activate</code>、<code>override</code></td><td>车位起步/卡死脱困，官方 force_move</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/safety_layer.py</code></td><td><code>SafetyLayer</code>、<code>__call__</code>、<code>_front_obstacle_ex</code>、<code>_ego_points</code>、<code>_radar_front</code>、<code>_fixed_corridor_distance</code></td><td>单层安全：有效性、TTC/AEB、走廊、停车让位</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/safety_trace.py</code></td><td><code>SafetyTraceLogger</code></td><td>非侵入 <code>safety_trace.jsonl</code></td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/geometry.py</code></td><td><code>transform_points</code></td><td>推理位姿 → 当前 ego 系轨迹变换</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/config.py</code></td><td><code>AgentConfig</code>、<code>from_env</code></td><td>环境变量/默认配置</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/models/factory.py</code></td><td><code>create_backend</code></td><td>按 <code>IVFC_BACKEND</code> 创建 remote / automot / rule 后端</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/models/remote_backend.py</code></td><td><code>RemoteBackend</code>、<code>infer</code>、<code>encode_model_input</code>、<code>decode_model_input</code>、<code>encode_prediction</code>、<code>decode_prediction</code></td><td>remote JSON 编解码与 HTTP 调用</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/models/automot_agent_backend.py</code></td><td><code>AutomotAgentBackend</code>、<code>infer</code>、<code>tick</code>、<code>control_pid</code>、<code>apply_official_speed_limit</code></td><td>AutoMoT 前向 + 官方 control_pid + 35km/h</td></tr>
+      <tr><td><code>sdk/examples/remote_model_service.py</code></td><td><code>ModelServiceHandler</code>、<code>do_POST</code>、<code>main</code></td><td>模型服务 <code>POST /infer</code>、<code>GET /health</code></td></tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <b>缓存与降级：</b><code>AsyncPolicy</code> 每 <code>model_period_steps</code> 步调用一次模型，
+    其余步复用缓存轨迹，并用 <code>transform_points</code> 对齐到当前 ego 位姿；
+    推理失败会切 <code>RuleBackend</code>，连续失败超过阈值后永久降级；
+    <code>run_step</code> 最外层还有 <code>try/except</code>，任何异常都返回
+    <code>make_stop_control()</code>，保证 Step 不抛异常。
+  </div>
+
+  <div class="note">
+    <b>两条控制路径：</b>如果模型返回 <code>meta["direct_control"]</code>（AutoMoT 官方
+    <code>control_pid</code> 已算好 steer/throttle/brake），<code>AsyncPolicy</code> 直接使用，
+    不再二次解算；否则回退到 <code>TrajectoryController.control</code>。
+    <code>IVFC_STEER_ROUTE_MODE=global</code> 时横向参考用 <code>model_input.route_ego</code>。
+  </div>
+
+  <div class="note">
+    <b>当前部署：</b>模型服务运行在工作站，Agent 通过 <code>IVFC_MODEL_ENDPOINT</code> 调用；
+    L2 suite 用 <code>IVFC_BEV_MODE=1ch</code>、<code>IVFC_SAFETY_LAYER=1</code>、<code>IVFC_CAMERA_IDS=front</code>、
+    <code>IVFC_MODEL_PERIOD_STEPS=4</code>。
+  </div>
+</section>
+
+<section id="contract">
+  <h2>2. 官方契约（必须遵守）</h2>
+
+  <table>
+    <thead><tr><th>项</th><th>要求</th><th>我们当前</th></tr></thead>
+    <tbody>
+      <tr><td>API / 传感器配置</td><td><code>api_version="2"</code>、<code>fixed-rig-v1</code>、固定 SHA-256</td><td><span class="pill ok">符合</span></td></tr>
+      <tr><td>步长 / 频率</td><td>0.05s，20 Hz；Step 默认墙钟超时 30s</td><td><span class="pill ok">符合</span></td></tr>
+      <tr><td>生命周期</td><td>Reset → 多次 Step → Close；自检 2 回合 × 6 Step</td><td><span class="pill ok">符合</span></td></tr>
+      <tr><td>控制字段</td><td>恰好 5 个：throttle / brake / steer / reverse / hand_brake</td><td><span class="pill ok">符合</span></td></tr>
+      <tr><td>访问边界</td><td>环境调用 Agent，Agent 禁止直连 CARLA</td><td><span class="pill ok">符合</span></td></tr>
+      <tr><td>传感器</td><td>6 RGB、5 radar、1 LiDAR、GNSS/IMU/speed</td><td><span class="pill info">1ch 模型只用 front</span></td></tr>
+    </tbody>
+  </table>
+
+  <div class="warnbox note">
+    <b>相机数量没有限制：</b>环境提供 6 张 1600×900 相机；当前 1ch AutoMoT 只使用前视，是模型输入契约，
+    不是赛事规则。要用 6V 模型，需要扩展 <code>ModelInput.cameras</code> + remote 协议，并把 6 路图像与标定送进模型。
+  </div>
+</section>
+
+<section id="model">
+  <h2>3. 模型与输入</h2>
+
+  <div class="grid grid-2">
+    <div class="card">
+      <h3 style="margin-top:0">当前基线：r16</h3>
+      <ul>
+        <li>官方 1ch 权重 + <b>adapter + heads</b></li>
+        <li>输入：前视 RGB + <code>lidar_occupancy</code> 1ch BEV</li>
+        <li>输出：轨迹 + route；控制由 <code>control_pid</code> 生成</li>
+        <li>训练数据：10,679 行 / 116 case；缺 S4/S5/S9</li>
+        <li>离线：val CE <b>0.6085</b>、L1 <b>0.3243</b>、route <b>2.8510</b></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">模型服务链路</h3>
+      <ul>
+        <li><code>sdk/examples/remote_model_service.py</code>：单进程加载权重</li>
+        <li><code>models/remote_backend.py</code>：<code>encode_model_input</code> / <code>decode_model_input</code></li>
+        <li><code>models/automot_agent_backend.py</code>：官方 <code>control_pid</code> + 35km/h</li>
+        <li>图像 PNG、数组 base64/raw；服务端复用同一份权重</li>
+        <li>推理失败会回退到 rule backend，保证控制不中断</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>输入形状（1ch）</h3>
+  <table>
+    <thead><tr><th>字段</th><th>形状 / 语义</th><th>用途</th></tr></thead>
+    <tbody>
+      <tr><td><code>rgb_sequence</code></td><td>前视历史帧，H×W×3 uint8</td><td>时序特征</td></tr>
+      <tr><td><code>bev_rgb</code></td><td>当前前视 1600×900；编码前裁到 384×1024</td><td>BEV encoder RGB 支路</td></tr>
+      <tr><td><code>lidar_bev</code></td><td>(1, 256, 256) float32</td><td>1ch LiDAR occupancy</td></tr>
+      <tr><td><code>route_ego</code></td><td>N×2，ego 系 dense route</td><td>global steer / target</td></tr>
+      <tr><td><code>target_point</code></td><td>2，近端目标点</td><td>导航条件</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <b>6V 模型说明：</b>SparseDriveV2 / AlignDrive 需要 6 路相机 + 标定；当前 <code>ModelInput</code> 只带前视，
+    因此需要 6V 协议扩展。SparseDriveV2 的 512×512 RGB <code>bev</code> 已确认只用于可视化，不是模型输入；
+    它仍需要 6V、FOV/K、<code>lidar2ego</code>、输出换轴。
+  </div>
+</section>
+
+<section id="safety">
+  <h2>4. 安全层</h2>
+  <p class="lead">单层 <code>SafetyLayer</code>，保留官方控制功能，删除重复实现；所有决策写非侵入 trace。</p>
+
+  <div class="grid grid-3">
+    <div class="card">
+      <h3 style="margin-top:0">保留</h3>
+      <ul>
+        <li>输入有效性：GPS / 预测过期</li>
+        <li>TTC / AEB：真实障碍</li>
+        <li>前向走廊：近距目标</li>
+        <li>停车让位：<code>ParkingEscape</code></li>
+        <li>官方 35km/h 限速</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">删除 / 不重复</h3>
+      <ul>
+        <li>红灯刹车：fixed-rig 无信号灯 API</li>
+        <li>creep / stuck reverse</li>
+        <li>12m/s 硬限速</li>
+        <li>旧 <code>SafetyMonitor</code> 两层栈</li>
+        <li>锥形走廊的重复实现</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">关键修复</h3>
+      <ul>
+        <li>自车点门限：<b>1.0m → 2.465m</b></li>
+        <li>距离统一按“保险杠前 gap”</li>
+        <li>1.001m 机盖点不再触发 AEB</li>
+        <li><code>safety_trace.jsonl</code> 逐帧可查</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Stage 0 / 1 / 2</h3>
+  <table>
+    <thead><tr><th>阶段</th><th>目标</th><th>验收</th></tr></thead>
+    <tbody>
+      <tr><td><b>Stage 0 基础</b></td><td>自车点不误刹、距离口径正确、能正常加速</td><td>自车点 emergency = 0；brake duty &lt; 5%</td></tr>
+      <tr><td><b>Stage 1 基础安全</b></td><td>只保留真实障碍 + TTC/距离 AEB</td><td>单 case A/B；有 trace；可回滚</td></tr>
+      <tr><td><b>Stage 2 保守增强</b></td><td>锥形走廊、让行、停车、临时导改</td><td>逐条加；无障场景速度/brake duty 不退化</td></tr>
+    </tbody>
+  </table>
+
+  <div class="warnbox note">
+    当前安全层仍在 **Stage 0/1**：1.001m 自车点已修复，但 S1/S2/S3/S4/S5/S6/S9 的失败主要是场景能力缺口，
+    不是继续调安全阈值能解决的。
+  </div>
+</section>
+
+<section id="eval">
+  <h2>5. L2 验收流程</h2>
+
+  <div class="flow">
+    <div class="node eval"><b>l2_suite.tsv</b><small>S1–S9 + news8<br>10 个 L2 case</small></div>
+    <div class="arrow">→</div>
+    <div class="node agent"><b>r17_l2_suite.sh</b><small>串行；每 case 3600s<br>启动/停止模型服务</small></div>
+    <div class="arrow">→</div>
+    <div class="node safety"><b>run_closed_loop.sh</b><small>环境 + Agent 容器<br>录像/日志/摘要</small></div>
+    <div class="arrow">→</div>
+    <div class="node model"><b>r17_l2_parse.py</b><small>官方口径汇总<br>passed_count / verdict</small></div>
+  </div>
+
+  <table>
+    <thead><tr><th>case</th><th>结果</th><th>关键原因</th></tr></thead>
+    <tbody>
+      <tr><td>S1</td><td><span class="pill bad">fail</span></td><td>route 100%，仅 batch interaction 38.454 + Duration</td></tr>
+      <tr><td>S2</td><td><span class="pill bad">fail</span></td><td>56.84%，intruder collision + merge 6.125</td></tr>
+      <tr><td>S3</td><td><span class="pill bad">fail</span></td><td>20.4%，blocked / negotiation</td></tr>
+      <tr><td>S4</td><td><span class="pill bad">fail</span></td><td>闯红灯 + 道路封闭 0.0</td></tr>
+      <tr><td>S5</td><td><span class="pill bad">fail</span></td><td>14.53%，施工桶阵 / guidance 3.404</td></tr>
+      <tr><td>S6</td><td><span class="pill bad">fail</span></td><td>parking 48.721</td></tr>
+      <tr><td>S7</td><td><span class="pill ok">pass</span></td><td>safety 416，严格 pass</td></tr>
+      <tr><td>S8</td><td><span class="pill ok">pass</span></td><td>safety 526，严格 pass</td></tr>
+      <tr><td>S9</td><td><span class="pill bad">fail</span></td><td>红灯 + InRoute + 多车位停车 0</td></tr>
+      <tr><td>news8</td><td><span class="pill ok">pass</span></td><td>safety 763，严格 pass</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <b>判定口径：</b>官方 parser 以 <code>driving=passed + collision=0 + route=100</code> 为准；
+    <code>safety</code> 只作 warning 记录，不再用 <code>safety&gt;1000</code> 判 fail。
+    当前 <b>3/10</b>，&lt;5 不及格；未达到 8/10，不启动 E2/E3。
+  </div>
+</section>
+
+<section id="dev">
+  <h2>6. 数据 / 训练 / 部署闭环</h2>
+
+  <div class="flow">
+    <div class="node env"><b>采集</b><small>CARLA 场景<br>front RGB + LiDAR<br>route/task/控制</small></div>
+    <div class="arrow">→</div>
+    <div class="node agent"><b>数据清洗</b><small>失败不保存<br>stuck 留 review<br>1ch BEV 转换</small></div>
+    <div class="arrow">→</div>
+    <div class="node model"><b>训练</b><small>AutoMoT adapter<br>+ heads<br>r13/r14 → r16</small></div>
+    <div class="arrow">→</div>
+    <div class="node safety"><b>离线评估</b><small>CE / L1 / route<br>val 169 行</small></div>
+    <div class="arrow">→</div>
+    <div class="node eval"><b>部署 + L2</b><small>构建镜像<br>单 case A/B<br>10-case 验收</small></div>
+  </div>
+
+  <table>
+    <thead><tr><th>阶段</th><th>当前做法</th><th>备注</th></tr></thead>
+    <tbody>
+      <tr><td>采集</td><td>官方 1ch 输入：front RGB + <code>lidar_occupancy</code></td><td>不采雷达/多视角；失败数据不保存</td></tr>
+      <tr><td>数据</td><td>r13 6ch → 1ch；与 r14 合并为 r16</td><td>10,679 行 / 116 case；缺 S4/S5/S9</td></tr>
+      <tr><td>训练</td><td>1 epoch；峰值 12.60 GiB</td><td>r16 是当前默认；r17 实验未超过</td></tr>
+      <tr><td>部署</td><td><code>myteam/model:remote-v4-*</code></td><td>模型服务 + Agent 镜像分离</td></tr>
+      <tr><td>验收</td><td>串行 10-case；每 case 3600s</td><td>GPU/CARLA 不并行</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="status">
+  <h2>7. 当前状态与已知缺口</h2>
+
+  <div class="grid grid-3">
+    <div class="card"><div class="kpi"><b>r16</b><small>当前默认权重；r17 实验未超过</small></div></div>
+    <div class="card"><div class="kpi"><b>3/10</b><small>L2 严格通过：S7 / S8 / news8</small></div></div>
+    <div class="card"><div class="kpi"><b>未启动</b><small>E2/E3；受 8/10 gate 限制</small></div></div>
+  </div>
+
+  <table>
+    <thead><tr><th>缺口</th><th>现状</th><th>方向</th></tr></thead>
+    <tbody>
+      <tr><td>S1 路口交互</td><td>route 100%，batch interaction + Duration</td><td>连续运动 / 交互时序</td></tr>
+      <tr><td>S2 merge/intruder</td><td>56.84%，intruder collision</td><td>合流/侵入者避让</td></tr>
+      <tr><td>S3 瓶颈让行</td><td>20.4%，blocked</td><td>让行 + 恢复</td></tr>
+      <tr><td>S4 信号灯/封闭</td><td>闯红灯 + road closure 0.0</td><td>视觉信号灯 / 封路绕行</td></tr>
+      <tr><td>S5 施工桶阵</td><td>固定 detour 1.5/3.5m 均失败</td><td>free-space / 临时车道规划</td></tr>
+      <tr><td>S6/S9 停车</td><td>parking 48.7% / multi-bay 0</td><td>车位选择 + 精确停靠</td></tr>
+      <tr><td>news8</td><td>lean 已 pass；public-v1 需重跑</td><td>环境恢复后复测</td></tr>
+    </tbody>
+  </table>
+
+  <div class="badbox note">
+    <b>运行环境：</b>远端工作站当前离线，Cloudflare Tunnel 返回 1033 / 超时，直连 192.168.50.2 不可达；
+    CARLA/模型实验暂停。SSH 配置（ControlMaster/ControlPersist）已就绪，工作站恢复后可直接重连。
+  </div>
+</section>
+
+<section id="files">
+  <h2>8. 关键文件</h2>
+
+  <table>
+    <thead><tr><th>路径</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr><td><code>Open_Docker/sdk/examples/ivfc_agent/runtime.py</code></td><td>Reset/Step 主循环、传感器→ModelInput、控制下发</td></tr>
+      <tr><td><code>Open_Docker/sdk/examples/ivfc_agent/sensors.py</code></td><td>相机/雷达/LiDAR/GNSS/IMU/speed 解码与校验</td></tr>
+      <tr><td><code>Open_Docker/sdk/examples/ivfc_agent/contracts.py</code></td><td><code>ModelInput</code> / <code>TrajectoryPrediction</code></td></tr>
+      <tr><td><code>Open_Docker/sdk/examples/ivfc_agent/policy.py</code></td><td>轨迹 → 控制、global route 转向</td></tr>
+      <tr><td><code>Open_Docker/sdk/examples/ivfc_agent/safety_layer.py</code></td><td>单层安全：输入有效性 / AEB / 走廊 / 停车</td></tr>
+      <tr><td><code>Open_Docker/sdk/examples/ivfc_agent/safety_trace.py</code></td><td>非侵入 <code>safety_trace.jsonl</code></td></tr>
+      <tr><td><code>Open_Docker/sdk/examples/ivfc_agent/models/automot_agent_backend.py</code></td><td>官方 <code>control_pid</code> + 35km/h</td></tr>
+      <tr><td><code>Open_Docker/sdk/examples/ivfc_agent/models/remote_backend.py</code></td><td>remote JSON 编解码</td></tr>
+      <tr><td><code>Open_Docker/sdk/examples/remote_model_service.py</code></td><td>模型服务：加载权重、<code>POST /infer</code></td></tr>
+      <tr><td><code>Open_Docker/tools/r17_l2_suite.sh</code></td><td>10-case 串行 L2 入口</td></tr>
+      <tr><td><code>Open_Docker/tools/r17_l2_parse.py</code></td><td>官方口径汇总 / 判定</td></tr>
+      <tr><td><code>Open_Docker/autopilot_collect/l2_suite.tsv</code></td><td>10-case 清单</td></tr>
+      <tr><td><code>Open_Docker/docs/r17_l2_suite_findings.md</code></td><td>L2 结果与根因记录</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <b>打开方式：</b>直接用浏览器打开本文件
+    <code>Open_Docker/docs/agent_workflow.html</code>；页面无外部依赖，离线可看。
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>IVFC 2026 · Agent Workflow</span>
+    <span>静态说明页 · 数据截至 2026-12-13 · 基线 r16 · L2 3/10</span>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,47 @@
+{
+  "recommendation": "AlignDrive primary; SparseDriveV2 conditional on weight license; HiP-AD hold until FA environment is solved",
+  "models": {
+    "aligndrive": {
+      "tier": "primary",
+      "code": "MIT; released",
+      "weights": "Google Drive; size/hash not retrieved",
+      "env": "full cp38 wheels (torch1.13+cu116 / torchvision0.14 / mmcv1.7.1 / FA2.3.2)",
+      "input": "preprocess + all-6-camera sign checked",
+      "output": "adapter + official controller checked",
+      "blockers": [
+        "checkpoint size/VRAM",
+        "real-image sign smoke",
+        "CARLA"
+      ],
+      "next": "download/verify checkpoint on a Drive-capable host; build wheel-only env; 6V smoke"
+    },
+    "sparsedrivev2": {
+      "tier": "conditional",
+      "code": "B2D MIT (=upstream SparseDrive MIT); main Apache",
+      "weights": "stage2 887,103,732 B; license undeclared",
+      "env": "full cp38 wheels (torch2.0.1+cu118 / torchvision0.15.2 / mmcv1.7.1); no FA",
+      "input": "preprocess + all-6-camera sign checked",
+      "output": "adapter + official controller checked",
+      "blockers": [
+        "weight license confirmation",
+        "real-image sign smoke",
+        "CARLA"
+      ],
+      "next": "ask authors for weight license; if cleared, 6V smoke after AlignDrive"
+    },
+    "hipad": {
+      "tier": "hold",
+      "code": "Apache-2.0; released",
+      "weights": "hipad_stage2.pth 1,173,535,966 B",
+      "env": "FA2.7.0.post2 has no torch1.13 wheel; FA is import-time hard dependency; FA2.3.2 cu117/torch1.13 wheel is an API-level fallback (untested)",
+      "input": "preprocess + all-6-camera sign checked",
+      "output": "adapter + official controller checked",
+      "blockers": [
+        "FA2.3.2 fallback smoke",
+        "real-image sign smoke",
+        "CARLA"
+      ],
+      "next": "try FA2.3.2 cu117/torch1.13 wheel smoke; if it fails, source build/upgrade torch/code fallback"
+    }
+  }
+}

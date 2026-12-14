@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "name": "autopilot-fixed-validation-set",
+  "description": "每轮增量训练后复测的固定 CARLA 验证场景集。按 scene 分层（S1 交叉口/直行、S2 交互、S3 换道/车道保持、S4 交叉口改道），每个 scene 覆盖 L1-L5 且 towns 轮换。集合一旦冻结不应随训练轮次改动，以保证跨轮可比。",
+  "catalog": "../cases.txt",
+  "catalog_note": "cases.txt 是本地保存的官方 case catalog 副本。--check 只验证 case_id / scene / level / town 是否在该 catalog 中；它不运行仿真，也不代表官方评测结果。",
+  "tag_source": "docs/SFT_DATA_PIPELINE.md 第 6 节；docs/比赛docker准备教程/deployment/VAD算法接入与参赛教程.md。expected_tags 来自文档里的场景语义（junction / site_*_inc / lanem1 / 改道），本地 catalog 不含 case.json.path，因此标签不做自动验证，也不声称是官方标注。",
+  "scene_semantics": {
+    "S1": {
+      "stratum": "S1-junction",
+      "label": "交叉口直行/转弯",
+      "expected_tags": ["junction", "intersection", "straight"]
+    },
+    "S2": {
+      "stratum": "S2-interactive",
+      "label": "交互场景（对向车/路口交互）",
+      "expected_tags": ["interactive", "opposing_traffic"]
+    },
+    "S3": {
+      "stratum": "S3-lane_change",
+      "label": "换道 / 车道保持",
+      "expected_tags": ["lane_change", "lane_keeping"]
+    },
+    "S4": {
+      "stratum": "S4-detour",
+      "label": "交叉口改道",
+      "expected_tags": ["junction", "detour"]
+    }
+  },
+  "cases": [
+    {"case_id": "S1-0001", "scene": "S1", "level": "L1", "town": "Town01", "stratum": "S1-junction", "expected_tags": ["junction", "intersection", "straight"]},
+    {"case_id": "S1-0047", "scene": "S1", "level": "L2", "town": "Town02", "stratum": "S1-junction", "expected_tags": ["junction", "intersection", "straight"]},
+    {"case_id": "S1-0068", "scene": "S1", "level": "L3", "town": "Town03", "stratum": "S1-junction", "expected_tags": ["junction", "intersection", "straight"]},
+    {"case_id": "S1-0094", "scene": "S1", "level": "L4", "town": "Town04", "stratum": "S1-junction", "expected_tags": ["junction", "intersection", "straight"]},
+    {"case_id": "S1-0130", "scene": "S1", "level": "L5", "town": "Town05", "stratum": "S1-junction", "expected_tags": ["junction", "intersection", "straight"]},
+    {"case_id": "S2-0001", "scene": "S2", "level": "L1", "town": "Town03", "stratum": "S2-interactive", "expected_tags": ["interactive", "opposing_traffic"]},
+    {"case_id": "S2-0032", "scene": "S2", "level": "L2", "town": "Town04", "stratum": "S2-interactive", "expected_tags": ["interactive", "opposing_traffic"]},
+    {"case_id": "S2-0133", "scene": "S2", "level": "L3", "town": "Town05", "stratum": "S2-interactive", "expected_tags": ["interactive", "opposing_traffic"]},
+    {"case_id": "S2-0244", "scene": "S2", "level": "L4", "town": "Town06", "stratum": "S2-interactive", "expected_tags": ["interactive", "opposing_traffic"]},
+    {"case_id": "S2-0005", "scene": "S2", "level": "L5", "town": "Town03", "stratum": "S2-interactive", "expected_tags": ["interactive", "opposing_traffic"]},
+    {"case_id": "S3-0001", "scene": "S3", "level": "L1", "town": "Town01", "stratum": "S3-lane_change", "expected_tags": ["lane_change", "lane_keeping"]},
+    {"case_id": "S3-0227", "scene": "S3", "level": "L2", "town": "Town02", "stratum": "S3-lane_change", "expected_tags": ["lane_change", "lane_keeping"]},
+    {"case_id": "S3-0243", "scene": "S3", "level": "L3", "town": "Town03", "stratum": "S3-lane_change", "expected_tags": ["lane_change", "lane_keeping"]},
+    {"case_id": "S3-0299", "scene": "S3", "level": "L4", "town": "Town07", "stratum": "S3-lane_change", "expected_tags": ["lane_change", "lane_keeping"]},
+    {"case_id": "S3-0005", "scene": "S3", "level": "L5", "town": "Town01", "stratum": "S3-lane_change", "expected_tags": ["lane_change", "lane_keeping"]},
+    {"case_id": "S4-0001", "scene": "S4", "level": "L1", "town": "Town01", "stratum": "S4-detour", "expected_tags": ["junction", "detour"]},
+    {"case_id": "S4-0042", "scene": "S4", "level": "L2", "town": "Town02", "stratum": "S4-detour", "expected_tags": ["junction", "detour"]},
+    {"case_id": "S4-0053", "scene": "S4", "level": "L3", "town": "Town03", "stratum": "S4-detour", "expected_tags": ["junction", "detour"]},
+    {"case_id": "S4-0134", "scene": "S4", "level": "L4", "town": "Town04", "stratum": "S4-detour", "expected_tags": ["junction", "detour"]},
+    {"case_id": "S4-0155", "scene": "S4", "level": "L5", "town": "Town05", "stratum": "S4-detour", "expected_tags": ["junction", "detour"]}
+  ]
+}

@@ -1,0 +1,2910 @@
+# AD 模型 / 框架调研线 — STATE
+
+更新：2026-12-14  
+负责人：AD 模型/CARLA 环境调研子线  
+工作目录：`/home/husky/IdeaProjects/ivfc2026/Open_Docker/rl_research`
+
+## 0. 边界（必须遵守）
+
+- 不修改主 agent、主训练、官方 SDK、评测/评分代码。
+- 不删除现有数据；不覆盖 `00_INDEX.md`（由协调方合并）。
+- 不动 PID 590025；本机当前没有该 PID（`ps -p 590025` 为空）。
+- GPU/CARLA 测试必须先确认空闲并与主训练串行；默认只做文献/代码/兼容性调研。
+- 本机 GPU 是 RTX 5070 Laptop **8GB**，不是工作站 3090 24GB；本机 `nvidia-smi` 仅用于环境记录，**未跑任何模型/CARLA**。
+- 不伪造结果；未跑的实验标“未实测”。
+
+## 1. 本轮开始时的状态
+
+- `notes/ad_models/`、`repos/ad_models/`、`papers/ad_models/`、`experiments/ad_models/` 已由协调方建好。
+- 但 `STATE.md` / `SUMMARY.md` **尚不存在**（上一轮只建目录，未落盘）。本轮先补齐这两份基线文档；此前调研内容来自本次会话的 README/论文/仓库核验。
+- 已存在的 PCLA S5 记录：`Open_Docker/tools/review_videos/pcla_s5_pilot/README.md`（TFv4-LAV 与 NEAT 均在施工区前停住，S5 未通过）。
+
+## 2. 已完成
+
+### Round 1（survey 骨架）
+
+- 建立 `notes/ad_models/`、`repos/ad_models/`、`papers/ad_models/`、`experiments/ad_models/`、`licenses/ad_models/`。
+- 读取 README/00_INDEX、fixed-rig-v1 传感器契约、AutoMoT agent 输入输出、PCLA S5 记录。
+- 收集并核对 20+ 仓库的 README、license、CARLA 版本、传感器、动作、权重、数据。
+- 浅克隆并记录：Roach、gym-carla、SparseDrive、Hydra-MDP、VAD、InterFuser；CaRL 部分 clone（仅 README/LICENSE，`CARLA/` blob 未拉全）。
+- 失败/未完成：carla_garage、SimLingo、LEAD、ORION 全量 clone（网络/代理问题）；改为 README/raw/jsDelivr 读取。
+
+### Round 2（本轮新增）
+
+- **新增 CaRL**（CoRL 2025，`autonomousvision/CaRL`）：
+  - CARLA 0.9.15 + Leaderboard 2.0；Civil-M license（MIT + 民用条款）。
+  - 代码级检查：`EvalAgent.sensors()` 返回空列表；模型输入是 15ch 192×192 特权 BEV + 8 维 measurements；动作 2 维 `[steer, accel]`，`accel` 转 throttle/brake；训练 10Hz、评测 20Hz；`Track.MAP`。
+  - 权重：Python 2 seeds + C++ 1 seed；longest6v2 DS 73（v1.1），PDM-Lite DS 73 / RC 100 对照；Think2Drive 复现 DS 7、Roach DS 22、PlanT DS 62。
+  - 结论：**只适合教师/特权专家**，不能直接部署到 fixed-rig；是 S5 的第二条真正不同路线（第一条是 LEAD expert）。
+- **补齐 SUMMARY/STATE**，并新增逐模型/环境/兼容性笔记。
+- **代码级兼容性检查**（只读）：
+  - InterFuser：3 相机 + LiDAR，CARLA 0.9.10.1，`carla.VehicleControl`，10 waypoints + PID。
+  - CaRL：无 sensor、`CarlaDataProvider`/`srunner`/`leaderboard` 依赖，0.9.15；0.9.16 需移植验证。
+  - Roach：CARLA 0.9.10.1，CC-BY-NC，gym wrapper。
+  - gym-carla：CARLA 0.9.6，MIT，旧 gym API。
+  - SparseDrive/VAD：nuScenes 为主，无 CARLA 闭环（VAD 有 Bench2Drive 变体）。
+  - Hydra-MDP：仓库仅占位，无代码/权重。
+- 记录 commit / license：见 `repos/ad_models/REPOS.md`、`licenses/ad_models/LICENSE_LOG.md`。
+- **CPU-only shape smoke 通过**：`experiments/ad_models/test_simlingo_adapter_shapes.py`
+  - 1600×900 → 中心裁剪/resize 1024×512；
+  - route (20,2) → target point；
+  - 11 waypoints @0.5s → 6×2 @0.5s；
+  - speed clamp。
+  - 结果：`OK`，形状/有限值/单调性检查通过；**仅验证 adapter 设计，不是模型/闭环结果**，未用 GPU/CARLA。
+
+### Round 3（本轮新增：ORION / SimLingo 实际 agent 代码检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，针对上一轮 P1 的 ORION/SimLingo 兼容性做源码级检查；未重复 survey。
+- **ORION**（`team_code/orion_b2d_agent.py`）：
+  - 实际 6 相机：1600×900；front FOV70，front-left/right ±55° FOV70，back FOV110，back-left/right ±110° FOV70；
+  - 与 fixed-rig 对比：侧/后视位置和 yaw **高度接近**（如 front-left 0.27/-0.55/-55° vs fixed 0.130/-0.495/-55.16°），前/后 FOV 略大；
+  - 硬编码 `lidar2img`/`lidar2cam`/`lidar2ego`，接 fixed-rig 必须替换为 fixed-rig 标定；
+  - `IS_BENCH2DRIVE` 时增加 `bev` 伪相机（512×512 FOV50 top-down），但 `tick()` 无条件访问 `input_data['bev']`，fixed-rig 需补伪相机或 patch；
+  - 输出 `ego_fut_preds` 6×2 → PID；JPEG quality 20 重编码；`speed>5` 时 throttle 置 0；
+  - 依赖 mmcv/mmdet3d/Bench2DriveZoo；FP16 ~17GB；
+  - **结论：适配成本比之前估计下调；S7 可优先做 FP16 单帧 smoke。**
+- **SimLingo**（`team_code/agent_simlingo.py` / `simlingo_utils.py`）：
+  - 仅前视 1024×512 FOV110，安装 x=-1.5/z=2.0；`image_history_length=1`；
+  - 硬编码 `get_camera_intrinsics(W,H,110)` 与 `get_camera_extrinsics()`（平移 [-1.5,0,2.0]）；fixed-rig FOV64.56/安装不同，**不能只 resize**；
+  - 预处理：JPEG 重编码 → 裁掉底部约 30%（`4.8/16`）→ InternVL2 `dynamic_preprocess(448,max_num=2)`；
+  - 输出：`pred_route` 约 20×2 + `pred_speed_wps`（pred_len=11）+ language；`control_pid` 用 route 算 steer、speed wps 算 desired speed；
+  - **结论：适配成本比之前估计上调；不是“11 waypoints + resize”。**
+- 上一轮 CPU shape smoke 仍只验证通用 11→6×2，**不代表 SimLingo 实际输出契约**；本轮已新增 **20 route + 11 speed wps → 6×2** 的纯 numpy contract 测试并通过（`test_simlingo_actual_contract.py`），仍非模型/闭环结果。**第 49 轮修正：实际 speed wps 是 10×2，不是 11×2。**
+- 本轮未跑 GPU/CARLA/模型；只读源码。
+
+### Round 4（本轮新增：MindDrive 代码级检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，选 watchlist 中的 **MindDrive**（ORION 后续，ECCV 2026）做代码级检查；未重复 CaRL/ORION/SimLingo。
+- 仓库：`xiaomi-mlab/MindDrive`，commit `1a4085da`，Apache-2.0；CARLA 0.9.15 + Bench2Drive；数据 CC-BY-NC-ND。
+- 模型：Qwen2-0.5B / Qwen2.5-3B；VLA + online RL（PPO），LLM 双 LoRA（Decision Expert / Action Expert）；权重 HF `poleyzdk/Minddrive`。
+- 性能（B2D README）：0.5B DS 78.04 / SR 55.09%；3B DS 80.59 / SR 58.26%；ORION-7B 77.74 / 54.62%。
+- 源码事实（`team_code/minddrive_b2d_agent.py`）：
+  - 6 相机 1600×900（front 70°，侧/后 70/110°）+ IMU/GNSS/speed；`bev` 伪相机（B2D）；与 ORION 骨架高度同源；
+  - 硬编码 `lidar2img`/`lidar2cam`/`lidar2ego`；接 fixed-rig 必须替换；
+  - `tick()` 无条件访问 `input_data['bev']`；fixed-rig 需补/patch；
+  - 输出 `ego_fut_preds` 6×2 + `pw_ego_fut_pred` path；PID（aim_dist=3.5m，throttle≤0.75，`speed>5` throttle=0）；
+  - 依赖 mmcv/Bench2DriveZoo/leaderboard；`self.model.cuda()`；`final_dim=(320,640)`；`future_frames=6`。
+- 结论：**MindDrive 3B 是 S7 新首选候选**（比 ORION 7B 更小、分数更高）；但 2026 新模型，权重/推理/延迟需实测；适配工作量与 ORION 相近。
+- 本轮未跑 GPU/CARLA/模型；只读源码。
+
+### Round 5（本轮新增：ScenarioRunner / S5 场景语义代码检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，针对 S5 的核心 blocker 做环境级检查；未重复模型资料。
+- 拉取并检查：
+  - 官方 `carla-simulator/scenario_runner` v0.9.16（本地 `repos/ad_models/scenario_runner_0916/`，commit `94ff3b8a`）；
+  - `carla_garage` `scenario_runner_autopilot`（本地 `repos/ad_models/carla_garage/`，commit `48e6a6d`）；
+  - LEAD `3rd_party/leaderboard/expert/scenario_runner`（只读源码）。
+- 关键结论：
+  1. 官方 v0.9.16 的 `ConstructionObstacle` 在 `srunner/scenarios/construction_crash_vehicle.py`，但**不会 append `CarlaDataProvider.active_scenarios`**；官方 `CarlaDataProvider` 也没有 `ActiveScenario` / `get_current_scenario_memory()`。
+  2. LEAD 的修改版有 `ActiveScenario` 类和 `CarlaDataProvider.active_scenarios`；`ConstructionObstacle._initialize_actors()` 会 append `ActiveScenario(..., extra_meta={first_actor,last_actor,direction,changed_route,...})`。
+  3. LEAD expert 的 `path_planning.py` 只在 `active_scenarios` 非空且类型匹配时进入施工区绕行；`get_current_scenario_memory()` 返回队首 `.meta`。
+  4. carla_garage 的修改版 append 的是 **tuple**，不是 `ActiveScenario`；PDM-Lite 用 tuple，LEAD 用对象，**不能混用**。
+- S5 最小配方：
+  - 用 LEAD `3rd_party/leaderboard/expert/scenario_runner` + route XML `<scenario type="ConstructionObstacle">`；
+  - `distance` 设为 `work_start_s - trigger_s`，`direction` 按 S5 封闭侧；
+  - 手动 props fallback 必须构造 LEAD `ActiveScenario` 并 append，完成后 `clean_current_active_scenario()`。
+- 详见 `S5_SCENARIO_HARNESS.md`。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 6（本轮新增：PlanT 代码级检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，补查 watchlist 中的 **PlanT**（CoRL 2022）是否可作为 S5 教师；未重复已有模型。
+- 仓库：`autonomousvision/plant`，MIT；CARLA **0.9.10**；预训练权重 `download.sh`。
+- 源码事实（`carla_agent_files/PlanT_agent.py` / `data_agent_boxes.py`）：
+  - 输入是 **object-level token**：`data_car` 只保留 `class == 'Car'`，加 `data_route` route segment；
+  - 每个车辆 token：`[type=1, dx, dy, yaw_deg, speed_kmh, extent_z, extent_y]`；
+  - 输出 waypoint → PID，不是 6×2 轨迹；
+  - **没有 cone/construction/static obstacle token**，所以 S5 施工区不会进入输入。
+- 结论：**PlanT 不能做 S5 教师**；可作为非 S5 的轻量/可解释 object-level planner 对照。若未来要用，必须给 tokenization 增加 static obstacle 类别并重训。
+- 额外核实：官方 `carla-simulator/leaderboard` 当前默认分支是 **ue58-dev**（`8ee0dcb`，UE5 重构，使用 `SimulationData`），**不是 0.9.16**；CaRL 依赖其自带 `CARLA/original_leaderboard`（0.9.15）。所以 CaRL 0.9.16 移植不能假设当前 leaderboard master 可用。
+- 详见 `PLANT_NOTE.md` / `COMPAT_CHECKS.md`。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 7（本轮新增：PDM-Lite 消费 `active_scenarios` 的代码检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，补查 PDM-Lite 如何消费 `CarlaDataProvider.active_scenarios`，确认 S5 sanity check 的版本要求。
+- 源码：`carla_garage/team_code/autopilot.py`（`leaderboard_2`，commit `48e6a6d`）。
+- 事实：
+  - `_manage_route_obstacle_scenarios()` 遍历 `for (_, scenario_data) in CarlaDataProvider.active_scenarios`；
+  - `scenario_type, scenario_data = active_scenarios[0]`；
+  - `ConstructionObstacle` 分支取 `first_actor, last_actor, direction = scenario_data[:3]`，调用 `shift_route_around_actors()`，处理后 `active_scenarios = active_scenarios[1:]`；
+  - 因此 PDM-Lite 需要 **carla_garage tuple**，不是 LEAD 的 `ActiveScenario` 对象。
+- 结论：PDM-Lite 的 S5 sanity check 必须用 carla_garage `scenario_runner_autopilot`；不要用 LEAD 修改版，也不要手动摆 props 而不注册 tuple。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 8（本轮新增：传感器契约核对）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，补做 **Leaderboard 2.0 传感器预算 vs IVFC fixed-rig vs 各模型** 的核对；未重复单模型代码检查。
+- 关键事实：
+  - Leaderboard 2.0 SENSORS 预算是 0–8 RGB、0–2 LiDAR、0–4 radar、0–1 GNSS/IMU/speed；**没有统一 rig**，每个 agent 自己声明；
+  - fixed-rig-v1 是 6 相机 1600×900（FOV≈64.5/89.3）、1 LiDAR 70m、**5 radar**、GNSS/IMU/speed；5 radar 超出 LB2 的 0–4 预算，是 IVFC 自定义；
+  - ORION/MindDrive：6 相机 1600×900（FOV70/110）、无 LiDAR/radar、`bev` 伪相机；
+  - TFv6：6 相机 384² FOV60 + 2 LiDAR + 4 radar；
+  - SimLingo：1 前视 1024×512 FOV110，无 LiDAR/radar。
+- 结论：**“Bench2Drive 兼容”≠“fixed-rig 兼容”**；ORION/MindDrive 相机布局接近但标定/FOV/`bev` 需改；TFv6 需 2L→1L、4R→5 选 4；SimLingo 单前视 FOV 差异大。
+- 详见 `SENSOR_CONTRACTS.md`。
+- 本轮未跑 CARLA/GPU；只读文档/源码。
+
+### Round 9（本轮新增：S5 实际 runtime_route 检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查现有 S5 运行产物，确认实际场景类型与 expert 触发条件的差距。
+- 来源（只读）：
+  - `autopilot_collect/runs/high-quality-s2-expand/038_S5-0004/0001-S5-0004/evaluation/case/runtime_route.xml`
+  - 同目录 S5-0003/0006/0007/0017/0020/0023。
+- 事实：
+  - S5 runtime 场景类型是 **`S5BatchTemporaryLaneShift`**，不是 `ConstructionObstacle`；
+  - 场景自带大量 `other_actor`（`static.prop.streetbarrier` / `trafficcone01`）和参数：
+    - `work_start_s_m=67.71358986210964`（部分 case 68.669645）
+    - `work_end_s_m=122.71358986210964`
+    - `return_end_s_m=162.71358986210964`
+    - `barrier_lateral_m=-0.3`（其他 case -0.7 / +0.5）
+    - `temporary_shift_direction=right`
+    - `temporary_lane_center_offset_m=1.2`、`transition_length_m=40`、`cone_spacing_m=4`
+  - `S5BatchTemporaryLaneShift` 类不在公开 repo（在环境镜像里）；未找到它 append `CarlaDataProvider.active_scenarios` 的代码。
+- 结论：**直接拿 S5 runtime XML 跑 LEAD/PDM-Lite 不会触发场景分支**。第 9 轮当时以为它们只认 `ConstructionObstacle`；**第 20 轮修正**：LEAD/PDM-Lite 也原生支持 `InvadingTurn`，但 `InvadingTurn` 固定右移，只适用于 obstacle=left。必须做 scenario type bridge：
+  - obstacle=left：运行时构造 name=`InvadingTurn` 的 `ActiveScenario`，memory 含 `first_cone`/`last_cone`/`offset`/`obstacles`；
+  - obstacle=right：构造 name=`ConstructionObstacle` 的 `ActiveScenario`，memory 含 `first_actor`/`last_actor`/`direction="right"`；
+  - PDM-Lite：obstacle=left 可复用 cone sidecar + `shift_route_for_invading_turn()`；obstacle=right 用 tuple/自定义左移。
+- 详见 `S5_RUNTIME_ROUTE_BRIDGE.md`。
+- 本轮未跑 CARLA/GPU；只读现有运行产物。
+
+### Round 10（本轮新增：`shift_route_around_actors` 语义检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，补查 LEAD / PDM-Lite 的路由绕行函数，确认 S5 bridge 的 actor 顺序和方向语义。
+- 源码：
+  - LEAD `src/lead/expert/driving/privileged_route_planner.py`；
+  - carla_garage `team_code/privileged_route_planner.py`。
+- 事实：
+  - `shift_route_around_actors(first_actor, last_actor, obstacle_direction, ...)`：
+    - `shift_start = first_idx - (first_actor.extent.x + transition_length + extra_before)`
+    - `shift_end = last_idx + (last_actor.extent.x + transition_length + extra_after)`
+    - `obstacle_direction == "right"` → `shift_to_left_lane=True`，即“障碍在右，ego 左移”；
+  - `first_actor`/`last_actor` 顺序反了会导致 shift 区间为空/错误。
+  - S5 的 `temporary_shift_direction` 是 ego 临时车道方向，不是 `obstacle_direction`；不能盲传。
+  - 应按实际 barrier/cone 相对 route 切线的横向符号计算 obstacle side；S5-0004 的 `barrier_lateral_m=-0.3` 与按 route 切线算出的 +0.33 说明不能靠 manifest 符号猜。
+- 结论：S5 bridge 里要按 route 最近点计算 `first_actor`/`last_actor` 和 lateral sign，再传 `obstacle_direction`；不要直接传 `temporary_shift_direction`。
+- 详见 `S5_RUNTIME_ROUTE_BRIDGE.md`。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 11（本轮新增：`ConstructionObstacle` actor 顺序/extent 检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，补查官方/LEAD `ConstructionObstacle` 的 actor 顺序，避免 S5 bridge 选错 first/last actor。
+- 事实：
+  - `_create_construction_setup()` 先加 `warning_sign`（index 0）、`debris`（index 1），再加 cones（index 2..N）；
+  - LEAD 注册用 `traffic_warning = self.other_actors[1]`（按顺序其实是 debris）、`last_cone = self.other_actors[-2]`；
+  - `shift_route_around_actors()` 用 `first_actor/last_actor.bounding_box.extent.x` 扩展 shift 起止范围。
+- 结论：S5 bridge 应优先选“上游第一个 cone / 下游最后一个 cone”，不要直接拿大 barrier；否则 extent 会让 shift 过早/过晚。
+- 详见 `S5_RUNTIME_ROUTE_BRIDGE.md` 的 4b 节。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 12（本轮新增：S5 bridge 离线计算）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，编写并运行 **CPU-only** `experiments/ad_models/plan_s5_bridge.py`，对现有 S5 runtime_route 解析出 first/last gate、obstacle side、LEAD/PDM-Lite 注册参数。
+- 结果（7 条 S5）：
+  - S5-0003/0017/0004/0006/0020：obstacle=left → ego 右移；barrier lateral -0.7/-0.295/-0.30；
+  - S5-0007/0023：obstacle=right → ego 左移；barrier lateral +0.504/+0.500；
+  - first gate arc 29–49m，last gate 76–115m；first 都在 work_start 前，last 都在 work_start 后但早于 work_end（gate 只覆盖锥桶段，shift 靠 transition_length 延伸）。
+- 结论：**obstacle side 不能写死**，必须逐 case 按 route 切线计算；first/last gate 可作为 bridge 的 first_actor/last_actor，不要用 work_end 当 last。
+- 脚本 `plan_s5_bridge.py` 可复用；未跑 CARLA/GPU。
+
+### Round 13（本轮新增：ScenarioRunner route XML schema）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，补查官方 `RouteParser` / `ConstructionObstacle` 的 XML schema，用于 S5 bridge 方案 B。
+- 事实：
+  - 顶层 `<routes><route id town>`；`<waypoints><position x y z/>`；`<scenarios><scenario name type>`；
+  - `trigger_point` 有 `x/y/z/yaw`；其他子元素进入 `other_parameters[tag]=attrib`；
+  - `ConstructionObstacle` 的 `get_value_parameter()` 读 `other_parameters[name]['value']`，所以必须写 `<distance value=.../>`、`<speed value=.../>`、`<direction value=right|left/>`；
+  - `RouteParser.is_scenario_at_route()` 会过滤离 route 太远的 trigger。
+- 结论：方案 B 的合法 XML 模板已确认；trigger 必须从 dense route 的 `work_start_s - distance` 取，`direction` 是障碍侧（不是 `temporary_shift_direction`）。
+- 详见 `S5_ROUTE_XML_SCHEMA.md`。
+- 本轮未跑 CARLA/GPU；只读源码/XML。
+
+### Round 14（本轮新增：TFv6 / PCLA 本地代码检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查本地 `PCLA/pcla_agents/transfuserv6` 与 `PCLA/pcla_bridge/samples/sensor_packs/tfv6_*`；未重复 LEAD/TFv6 的 README 层面。
+- 事实：
+  - 6 相机 384² FOV60，位置 z=2.25；2 LiDAR（yaw -90/-270）；4 radar（±2.6, z0.6）；
+  - 输出 `pred_future_waypoints` **8 个 @4Hz（2s）**、`pred_route` 10 个、`pred_target_speed_scalar`；
+  - 默认控制：`steer_modality="route"`、`throttle/brake="target_speed"`；
+  - 权重：`open_loop_inference.py` 从 `model_path` 加载 `*.pth`，本地没有 checkpoint。
+- 结论：TFv6 适配 fixed-rig 需 resize/FOV、2L→1L、4R→5 选 4、输出重采样；**高改造**，适合强基线，不是 S5 教师/最快 S7。
+- 详见 `TFV6_PCLA_COMPAT.md`。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 15（本轮新增：PlanT 2.0 本地代码检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 PCLA 本地 `pcla_agents/plant2`（PlanT 2.0）。
+- 事实：
+  - `carla_garage/data.py::parse_bounding_boxes()` 只保留 `traffic_light/stop_sign/car/walker`，显式忽略 static/extra bbox；
+  - `plant2/model.py` 可选 `input_bev`（resnet18 BEV token），但默认配置需确认；
+  - 输出 `pred_wp`/`pred_path`/`pred_target_speed`，控制走 `control_pid`。
+- 结论：**PlanT 2.0 仍不是 S5 教师**；静态施工物不在 object tokens。要用需增加 static/construction 类并重训，或确认 `input_bev` 训练时见过 cone/barrier。
+- 详见 `PLANT_NOTE.md` 4b。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 16（本轮新增：ThinkTwice / PCLA `tt` 代码检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 PCLA `pcla_agents/tt`；确认它是 **ThinkTwice**，不是 Think2Drive。
+- 事实：
+  - 4× RGB 1600×900 FOV150 + LiDAR + IMU/GNSS/speed；31 帧 sensor queue；
+  - `pred_len=4`，输出 4 个未来 waypoint/action；`process_action`/`control_pid` → steer/throttle/brake；
+  - PCLA README：515MB checkpoint strict load（1344 tensors，0 missing/unexpected），未做 live closed-loop；
+  - B2D DS 52.84 / SR 27.73。
+- 结论：**不作为 S7 首选/S5 教师**；4V/FOV150/31 帧与 fixed-rig 差异大，改造成本高、收益低；只保留为 BEV 多帧 decoder 对照。
+- 详见 `THINKTWICE_PCLA.md`。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 17（本轮新增：PCLA 预训练权重清单）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 `PCLA/pcla_functions/download_weights.py` 和 HF dataset `MasoudJTehrani/PCLA` 的文件列表；未下载权重。
+- 事实：
+  - 下载脚本把 agent 映射到 `pcla_agents/<folder>_pretrained`；
+  - HF 顶层有 carl/interfuser/lav/lmdrive/minddrive/neat/orion/plant/plant2/simlingo/tfv3/4/5/6/tt/wor 等目录；
+  - 具体包括 `orion_pretrained/Orion.pth`、`minddrive_pretrained`（Qwen2.5-3B/0.5B）、`simlingo_pretrained/checkpoints/epoch=013.ckpt/pytorch_model.pt`、`transfuserv6_pretrained/4cameras_resnet34`、`tt_pretrained/thinktwice.pth`、`carl_pretrained`；
+  - 文件列表不含大小，下载前需确认磁盘/带宽。
+- 结论：PCLA 权重来源明确；S7 候选可直接按需下载，但本轮不下载、不加载。
+- 详见 `PCLA_WEIGHTS_INVENTORY.md`。
+- 本轮未跑 CARLA/GPU；未下载权重。
+
+### Round 18（本轮新增：PCLA ORION/MindDrive 0.9.16 端口检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 PCLA 本地 `pcla_agents/{orion,minddrive}`，确认 0.9.16 适配补丁。
+- 事实：
+  - `orion_agent.py` / `minddrive_agent.py` 已把 `bev` 伪相机改为可选（`if 'bev' in input_data`），fixed-rig 不会 KeyError；
+  - MindDrive 新增 `_gnss_guard`，修正 **CARLA 0.9.16 GNSS latitude 符号翻转**，避免 ego 镜像/target point 错误；
+  - PCLA configs 指向 `pcla_agents/orion_pretrained` / `minddrive_pretrained`；
+  - 仍需替换 `lidar2img/lidar2cam` 为 fixed-rig 标定、6 相机尺寸对齐。
+- 结论：**优先用 PCLA 端口**，不要直接用 upstream `team_code` 跑 0.9.16；`bev` KeyError 和 GNSS 符号问题已解决，剩余是标定/微调。
+- 详见 `PCLA_0916_PORTS.md`。
+- 本轮未跑 CARLA/GPU；未下载权重。
+
+### Round 19（本轮新增：PCLA agents.json / 变体清单）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 `PCLA/agents.json` 与 sensor packs，确认 S7 smoke 的 agent key/config/pack。
+- 事实：
+  - `orion_base` → `orion_pretrained/Orion.pth`，6 相机 + IMU/GPS/SPEED；
+  - `minddrive_05b` / `minddrive_3b` → `minddrive_pretrained/minddrive_rltrain.pth` / `minddrive_3b_rltrain.pth`，共用 ORION/MindDrive pack；
+  - `simlingo_simlingo` → `simlingo_pretrained/checkpoints/epoch=013.ckpt/pytorch_model.pt`，单前视 pack；
+  - `tfv6_4cameras`/`tfv6_resnet`/`tfv6_regnet`/`tfv6_noradar`/`tfv6_visiononly`/`tfv6_notown13` → 对应 `transfuserv6_pretrained/*`，共用 6V+2L+4R pack。
+- 结论：S7 smoke 直接按 `minddrive_3b`、`orion_base`、`simlingo_simlingo`、`tfv6_4cameras` 选；sensor pack 是 PCLA 原生 rig，不是 fixed-rig，仍需重映射。
+- 详见 `PCLA_AGENT_REGISTRY.md`。
+- 本轮未跑 CARLA/GPU；未下载权重。
+
+### Round 20（本轮新增：DriveTransformer 检查 + PDM-Lite S5 路径 + `InvadingTurn` 方向修正）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **DriveTransformer**（ICLR 2025）代码级检查；同时核对项目内已有 PDM-Lite S5 采集实现，避免重复造 bridge。
+- DriveTransformer 事实：
+  - 6 相机 1600×900（front/left/right/back-left/right FOV70，back FOV110）+ IMU/GPS/SPEED；B2D 时追加 `bev` 512×512 伪相机；无 LiDAR/radar 传感器；`tick()` 无条件读 `input_data['bev']`，fixed-rig 需 patch；
+  - 硬编码 `lidar2img/lidar2cam/lidar2ego`；`final_dim=(384,1056)`；
+  - 输出 `ego_fut_preds_fix_time` 30×2 @0.1s + `ego_fut_preds_fix_dist` 20 点 @1m；`selected_mode=0`；`DecouplePIDController` → `VehicleControl`；
+  - CARLA 0.9.15；B2D DS 63.46 / SR 35.01 / latency 211.7ms；权重 Google Drive/Baidu，无 PCLA 端口。
+  - 结论：**不是 S5 教师，也不是 S7 首选**；只保留为任务并行/streaming query 架构对照。
+- 项目内 PDM-Lite S5 路径事实：
+  - `Open_Docker/sdk/examples/pdm_cone_bridge.py` 读 CARLA 锥桶/护栏，写 `/output/pdm_cones.json`；
+  - `review_code/official_host_pattern/pdm_lite_backend.py` 用 `_ConeStub` + `shift_route_for_invading_turn(first,last,SHIFT)` 一次性平移，日志已有 `[pdm] cone shift applied shift=2.00`；
+  - 该路径**不走** `active_scenarios` / `ConstructionObstacle` tuple，是既有可复用采集实现；
+  - 方向注意：`shift_route_for_invading_turn()` 固定右移（`abs(offset)`），只覆盖 obstacle=left（ego 右移）；S5-0007/0023 是 obstacle=right（ego 左移），不能用它，需 `ConstructionObstacle` tuple/自定义左移；
+  - `carla_garage` 真实 tuple 是 `(name, [traffic_warning, last_cone, direction, False, 1e9, 1e9, False])`，name 可能是 `ConstructionObstacleTwoWays`；给 S5 做 tuple bridge 时应用实际上游/下游 cone，而非机械复用 `other_actors[1]/[-2]`。
+- **关键修正**：LEAD expert 也原生支持 `InvadingTurn`（`expert.py` `_solve_obstacle_scenarios` 第一分支），memory 字段是 `first_cone` / `last_cone` / `offset` / `obstacles`；但 `shift_route_for_invading_turn()` 的横向向量固定指向 ego 右侧，且用 `abs(offset)`，**只能右移**。因此：
+  - obstacle=left（ego 右移，多数 S5）→ 注册 name=`InvadingTurn` 的 `ActiveScenario`；
+  - obstacle=right（ego 左移，S5-0007/0023）→ 不能用 `InvadingTurn`，改用 `ConstructionObstacle` + `direction="right"`；
+  - 项目内 PDM-Lite cone sidecar 路径同样只覆盖 obstacle=left。
+- `InvadingTurn` 分支不写 `changed_route`；`ConstructionObstacle` 分支才看 `changed_route`。
+- 详见 `DRIVETRANSFORMER_NOTE.md`、`S5_RUNTIME_ROUTE_BRIDGE.md` 4d/4e。
+- CPU-only 重新运行 `experiments/ad_models/plan_s5_bridge.py`：7 条 S5 中 5 条 obstacle=left（推荐 InvadingTurn）、2 条 obstacle=right（推荐 ConstructionObstacle）；新增 `recommended_bridge` 等字段。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU-only 脚本。
+
+### Round 21（本轮新增：LEAD `ActiveScenario` / `InvadingTurn` 源码核对）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，继续上一轮“待运行时确认”的 LEAD modified ScenarioRunner 源码；从 `kesai-labs/lead` main 拉取 3 个 raw 文件并保存到 `repos/ad_models/lead_scenario_runner_src/`（只读快照，未跑 CARLA）。
+- 已确认：
+  - `ActiveScenario` 构造签名：`name, first_actor, last_actor, metadata, changed_route, from_index, to_index, path_clear, scenario_id, trigger_location, meta, extra_meta`；
+  - `_initialize_meta_for_scenario_type("InvadingTurn")` 默认只有 `{"id", "obstacles"}`，**必须**用 `extra_meta` 补 `first_cone`/`last_cone`/`offset`；
+  - LEAD `InvadingTurn` 实际 append：`first_cone = other_actors[-1]`、`last_cone = other_actors[0]`、`metadata=self._true_offset`、`extra_meta={"obstacles","first_cone","last_cone","offset"}`；
+  - `ConstructionObstacle` 实际 append：`first_actor=traffic_warning`（实为 debris）、`last_actor=last_cone`、`metadata=direction`、`extra_meta` 含 `direction`/`changed_route` 等；
+  - `get_current_scenario_memory()` 返回 `active_scenarios[0].meta`；`clean_current_active_scenario()` 弹队首并保存 `previous_active_scenario`。
+- 官方 v0.9.16 `RouteParser` 支持 `<scenario type="InvadingTurn"><offset value="..."/></scenario>`（`RouteParser` 存 `other_parameters`，`RouteScenario` 按 `type` 动态导入），但官方场景不写 `active_scenarios`。
+- 结论：S5 bridge 的 `ActiveScenario` 字段已可精确构造；`InvadingTurn` 仍只适用于 obstacle=left，obstacle=right 用 `ConstructionObstacle`。
+- 详见 `LEAD_ACTIVESCENARIO_SOURCE.md`、`S5_SCENARIO_HARNESS.md` 2.2b、`S5_RUNTIME_ROUTE_BRIDGE.md` 4e。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 22（本轮新增：PDM-Lite `active_scenarios` tuple 路径核对）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 carla_garage `scenario_runner_autopilot` 与 PCLA/carla_garage `autopilot.py`，确认 PDM-Lite 的两种 tuple 消费路径。
+- 事实：
+  - `InvadingTurn` tuple：`("InvadingTurn", [first_cone, last_cone, offset])`；PDM-Lite 取 `first_cone,last_cone,offset`，调用 `shift_route_for_invading_turn()`，处理后弹出队首；
+  - `ConstructionObstacle` tuple：`(scenario_name, [traffic_warning, last_cone, direction, False, 1e9, 1e9, False])`；PDM-Lite 取 `scenario_data[:3]`，调用 `shift_route_around_actors()`；
+  - `InvadingTurn` 仍是固定右移（`abs(offset)`），只适用于 obstacle=left；obstacle=right 用 `ConstructionObstacle`；
+  - `ConstructionObstacleTwoWays` 走 7 元素 tuple，会检查 `changed_route` 并处理借对向车道；
+  - 项目内既有 cone sidecar + `shift_route_for_invading_turn()` 路径仍可复用，同样只覆盖 obstacle=left。
+- 结论：PDM-Lite 的 S5 数据采集有 3 条路径（sidecar / InvadingTurn tuple / ConstructionObstacle tuple）；按 obstacle side 选，不要混用 LEAD `ActiveScenario`。
+- 更新 `experiments/ad_models/plan_s5_bridge.py`：新增 `pdm_lite_invading_turn_tuple` / `pdm_lite_invading_turn_applicable`；7 条 S5 中 5 条 left 可用 InvadingTurn tuple，2 条 right 用 ConstructionObstacle tuple。
+- 详见 `PDM_LITE_TUPLE_PATHS.md`、`S5_RUNTIME_ROUTE_BRIDGE.md` 4d、`S5_SCENARIO_HARNESS.md` 3。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 23（本轮新增：S5 props 类型 vs LEAD `ConstructionObstacle` 兼容性）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，解析 7 条 S5 `runtime_route.xml` 的 `other_actor model`，并对照 LEAD `expert_base.py` 的 `distance_to_construction_site`。
+- 事实：
+  - 7 条 S5 全部是 **`static.prop.trafficcone01` + `static.prop.streetbarrier`**，没有 `static.prop.constructioncone` / `static.prop.trafficwarning`；
+  - LEAD `distance_to_construction_site` 只统计 `constructioncone` + `trafficwarning`，对 S5 返回 `inf`；
+  - `distance_to_scenario_obstacle = min(...) = inf`；`expert.py` 的 `ConstructionObstacle` 25–50m 减速分支不会触发；`adversarial_actors_ids` 的 one-way 分支也不会触发；
+  - `ConstructionObstacle` 的 route shift 仍可用，因为 `_solve_obstacle_scenarios()` 直接用 `first_actor.get_location()` 算距离，不依赖 type_id；
+  - `expert_py123d.py` 已把 `streetbarrier`/`trafficcone01` 映射为 `BARRIER`/`TRAFFIC_CONE`，数据记录本身认识 S5 props。
+- 结论：obstacle=left 优先 `InvadingTurn`（无此类型依赖）；obstacle=right 用 `ConstructionObstacle` 时，正式采集前需在 teacher harness 里 patch `distance_to_construction_site` 接受 S5 类型，或 spawn 语义 proxy，否则“能绕但不减速”。
+- 更新 `plan_s5_bridge.py`：新增 `prop_types`、`construction_type_compatible`、`construction_type_note`；7 条 S5 全部 `compatible=False`。
+- 详见 `S5_PROP_TYPE_COMPAT.md`、`S5_RUNTIME_ROUTE_BRIDGE.md` 4e、`experiments/ad_models/README.md` 7b。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU-only 脚本。
+
+### Round 24（本轮新增：S5 props 的语义分割/数据标签兼容性）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，继续追查 S5 props 在 LEAD teacher 数据链路中的类型检查。
+- 事实：
+  - `common/constants.py` 的 `CONSTRUCTION_MESHES` 只有 `static.prop.constructioncone` + `static.prop.trafficwarning`；
+  - `expert_data.py` 用它筛选 `bounding_boxes` 并给语义分割补 `ConeAndTrafficWarning`；S5 的 `trafficcone01`/`streetbarrier` 不在集合，BEV 语义可能缺 cone/barrier 标签；
+  - `expert_py123d.py` 的 3D box 映射已包含 `streetbarrier`/`trafficcone01`，所以 3D bbox 标签不受影响；
+  - `expert_data.py` 的 bbox size override 也只对官方两种类型生效，S5 类型用默认 extent。
+- 结论：S5 teacher 数据如果要用 BEV 语义，需要在 teacher fork 里扩展 `CONSTRUCTION_MESHES` + `distance_to_construction_site` 的类型集；否则“3D 有标签、BEV 语义可能缺标签”。
+- 详见 `S5_PROP_TYPE_COMPAT.md` 第 5 节。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 25（本轮新增：DriveAdapter / 不同 FOV 相机标定）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 watchlist 里的 **DriveAdapter**（ICCV 2023，OpenDriveLab），重点看传感器/输出和 `camera_calibration` 流程。
+- 事实：
+  - CARLA **0.9.10.1** / Python 3.7 / torch1.12 / mmcv-full1.7；Apache-2.0；
+  - 4× RGB 1600×900 **FOV150**（front/left/right/back）+ LiDAR + IMU/GPS/SPEED；topdown 192×192 仅 debug；
+  - `pred_len=4`，输出 `pred_wp` + future action；`process_action`（control 分支）+ `control_pid`（trajectory 分支）融合 → `VehicleControl`；
+  - 权重 189K/2M frames；非 B2D，无 PCLA 端口；
+  - `camera_calibration` 流程：源码 CARLA + checkerboard 估 intrinsic/distortion → undistort；或把 `lens_circle_multiplier=0`、`lens_circle_falloff=5`、`chromatic_aberration_intensity=0` 去畸变。
+- 结论：**不是 S5 教师/S7 首选**；旧栈 + 4V FOV150 改造成本高。只保留“不同 FOV 标定/去畸变”和“trajectory+control 双分支”参考。
+- 详见 `DRIVEADAPTER_NOTE.md`。
+- 本轮未跑 CARLA/GPU；只读源码。
+
+### Round 26（本轮新增：S5 gate actor / 50m 阈值检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，解析 7 条 S5 的 `s5b_gate_upstream/downstream` actors，确认为实际 cone 而非 barrier。
+- 事实：
+  - 7 条 S5 的 first/last gate **全部是 `static.prop.trafficcone01`**，`first_last_are_cones=True`；
+  - first gate arc 29.1–49.7m；LEAD/PDM-Lite 的 `default_max_distance_to_process_scenario` 均为 **50m**；
+  - S5-0017 只有 **0.31m** margin，S5-0003 0.88m；其余 10m+；
+  - 运行时 `first_cone.get_location().distance(ego)` 与 route arc 可能有差异，S5-0017/0003 需在 CARLA 里打印实际距离确认。
+- 结论：gate actor 选择正确（cone，不是大 barrier），不会因 `extent.x` 让 shift 过早/过晚；但 50m 阈值对 S5-0017/0003 很紧，运行时需确认触发。
+- 更新 `plan_s5_bridge.py`：新增 `first_model`/`last_model`/`first_last_are_cones`/`first_arc_margin_to_process_m`。
+- 详见 `S5_RUNTIME_ROUTE_BRIDGE.md` 4f、`experiments/ad_models/README.md` 7b。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU-only 脚本。
+
+### Round 27（本轮新增：fixed-rig vs ORION/MindDrive 相机契约精确核对）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，用 official fixed-rig JSON（`Open_Docker/sdk/ivfc_mkz_scene0061_rig.json`）对照 ORION/MindDrive 的 `sensors()`，新增 CPU-only 脚本。
+- 事实：
+  - fixed-rig 6 相机 K 均为 3×3、1600×900；front/side FOV 64.3–65.0°，back 89.3°；
+  - 与 ORION/MindDrive 相比：front x **−0.493m**、FOV **−5.44°**；back x **+0.635m**、FOV **−20.66°**；侧后视差 ≤0.14m、yaw ≤1.4°；
+  - 所以“侧后视接近”成立，但“前/后视高度接近”不成立；`lidar2img` 不能只替换，zero-shot 会有 front/back 视野损失。
+- 更新 `experiments/ad_models/test_fixed_rig_vs_orion_cameras.py`：解析 rig JSON、计算 K/FOV、输出与 ORION 的 dx/dy/dz/dyaw/dfov，并做 6V/1600×900/K-FOV 一致性断言。
+- 结论：S7 smoke 必须用 fixed-rig K/T 替换 ORION/MindDrive 硬编码标定；front/back 是重点检查对象；正式微调应使用 fixed-rig 数据。
+- 详见 `FIXED_RIG_CAMERA_CONTRACT.md`、`ORION_SIMLINGO_COMPAT.md` 1.3、`SENSOR_CONTRACTS.md`。
+- 本轮未跑 CARLA/GPU；只读 JSON + CPU-only 脚本。
+
+### Round 28（本轮新增：fixed-rig `lidar2img` 构建/投影自检）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，继续用 official rig JSON 构建 6 路 `lidar2img`，并做投影自检。
+- 实现：
+  - `T_camrig_from_lidar = inv(T_actor_from_cam) @ T_actor_from_lidar`；
+  - rig 相机系（+X 光轴/+Y 右/+Z 上）→ OpenCV 相机系（+X 右/+Y 下/+Z 前）的基变换 `B = [[0,1,0],[0,0,-1],[1,0,0]]`；
+  - `lidar2img = K @ T_cv_from_lidar[:3,:]`（3×4）。
+- 自检结果：
+  - 6 路相机沿光轴 10m 都投到 `(cx,cy)=(800,450)`，误差 <1e-3；
+  - ego 前方 10m 投到 CAM_FRONT ≈ `(809.3,439.9)`，在图像内；
+  - ego 后方 10m 投到 CAM_BACK ≈ `(797.7,467.8)`，在图像内；
+  - 侧视相机对 ego 正前/正后点投到图像外，符合视野预期。
+- 产物：`experiments/ad_models/build_fixed_rig_lidar2img.py`、`fixed_rig_lidar2img.json`（3×4，若模型要 4×4 需补底行）。
+- 结论：fixed-rig `lidar2img` 投影链自洽，可作为 ORION/MindDrive S7 smoke 的标定输入；未跑模型，不代表 preprocessing 完全一致。
+- 详见 `FIXED_RIG_CAMERA_CONTRACT.md` 第 3 节。
+- 本轮未跑 CARLA/GPU；只读 JSON + CPU-only 脚本。
+
+### Round 29（本轮新增：ORION/MindDrive 兼容的 fixed-rig 4×4 标定字典）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，确认 ORION/MindDrive agent 的 `self.lidar2img` / `self.lidar2cam` 是 **6 个 4×4 矩阵**，`cam_intrinsic = lidar2img @ inv(lidar2cam)`。
+- 实现 `build_orion_fixed_rig_calibration.py`：
+  - `fixed_rig_lidar2img.json` 的 3×4 补底行 `[0,0,0,1]` → 4×4；
+  - rig `T_cv_from_lidar` 作为 4×4 `lidar2cam`；
+  - `cam_intrinsic = lidar2img @ inv(lidar2cam)`，左上 3×3 = fixed-rig K；
+  - 输出 `orion_fixed_rig_calibration.json`（6 相机 key + 3 个 4×4）。
+- 自检：
+  - `cam_intrinsic[:3,:3]` 与 rig K 一致（atol 1e-9）；
+  - `lidar2img`/`lidar2cam` 底行 `[0,0,0,1]`；
+  - ego 前 10m → CAM_FRONT `(809.29,439.92)`、depth 9.69；ego 后 10m → CAM_BACK `(797.73,467.84)`、depth 8.63。
+- 结论：S7 smoke 可直接用该 JSON 替换 ORION/MindDrive 的硬编码标定；但图像 resize/crop、JPEG、`final_dim` 仍需按模型 preprocessing 对齐。
+- 详见 `FIXED_RIG_CAMERA_CONTRACT.md` 第 4 节。
+- 本轮未跑 CARLA/GPU；只读 JSON + CPU-only 脚本。
+
+### Round 30（本轮新增：ORION/MindDrive 320×640 预处理后的 fixed-rig 标定）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 ORION/MindDrive 的 `ResizeCropFlipRotImage(training=False)` / `ida_aug_conf`。
+- 事实：
+  - `H,W=900,1600`；`final_dim=(320,640)`；test-time `resize=max(320/900,640/1600)=0.4`；
+  - `resize_dims=(640,360)`，`crop=(0,40,640,360)`，即底部 40px 裁掉；
+  - `K` 变成 `fx'=0.4*fx`、`cx'=320`、`cy'=0.4*450-40=140`；
+  - front fx'≈506.6；side fx'≈503–509；back fx'≈323.7。
+- 新增 `build_orion_preprocessed_calibration.py`：
+  - 对 `orion_fixed_rig_calibration.json` 施加同一 `ida_mat`；
+  - 输出 `orion_fixed_rig_calibration_320x640.json`；
+  - front ego 前 10m → `(323.71,135.97)`，back ego 后 10m → `(319.09,147.14)`，均在 640×320 内。
+- 注意：如果 agent 的 `test_pipeline` 还会跑 `ResizeCropFlipRotImage`，不要重复施加预处理；直接把未预处理的 `orion_fixed_rig_calibration.json` 替换进 agent，让 pipeline 更新 `cam_intrinsic`。320×640 JSON 适合“已预处理图像、只喂 tensor”的自定义推理。
+- 详见 `FIXED_RIG_CAMERA_CONTRACT.md` 第 5 节。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU-only 脚本。
+
+### Round 31（本轮新增：S7 RGB/BGR 通道顺序契约 + `bev` 非模型输入）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 official SDK 图像颜色顺序与 ORION/MindDrive/SimLingo 的预处理。
+- 事实：
+  - `sdk/examples/ivfc_agent/sensors.py` 用 `Image.frombuffer('RGB', ..., 'BGRX')` 返回 **RGB**；`contracts.py` 也写 `rgb_sequence ... RGB uint8`；
+  - ORION/MindDrive `tick()` 按 CARLA **BGR** 处理（`imencode/imdecode`），pipeline `NormalizeMultiviewImage(to_rgb=True)` 再翻成 RGB；
+  - SimLingo `agent_simlingo.py` 用 `imdecode` + `COLOR_BGR2RGB`，同样假设 BGR；
+  - 直接把 fixed-rig RGB 喂进去会 R/B 互换；适配层需 `img_bgr = img_rgb[..., ::-1]`。
+- `bev` 伪相机：ORION/MindDrive 的 `bev` 只进入 `tick_data` 供 `save()` 调试，不进 `results` / `inference_only_pipeline` / 模型；fixed-rig 可省略，不需要为模型 spawn top-down 相机。
+- 新增 CPU-only `test_rgb_bgr_agents.py`：RGB(10,20,30) → 直接喂给 ORION/SimLingo 得 (30,20,10)（错）；先转 BGR 得 (10,20,30)（对）。
+- 结论：S7 smoke 必须先做 RGB→BGR；JPEG quality 20 也应复现；`bev` 不是 blocker。
+- 详见 `S7_RGB_BGR_CONTRACT.md`、`ORION_SIMLINGO_COMPAT.md` 1.4b、`MINDDRIVE_COMPAT.md` 4b。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU-only 脚本。
+
+### Round 32（本轮新增：S7 route/GPS 契约）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，对照 `ModelInput` 字段、PCLA bridge `set_route`、ORION/MindDrive `_init`/`gps_to_location`。
+- 事实：
+  - fixed-rig `ModelInput` 只有 `route_ego`/`route_world`/`ego_pose`/`speed`/`command`(str)，**没有 GPS 经纬度/IMU compass**；
+  - ORION/MindDrive `tick()` 需要 `input_data['GPS']`/`IMU`/`SPEED`；`_init()` 用 GPS 计划 + world plan `fsolve` 求 `lat_ref/lon_ref`；
+  - PCLA bridge `set_route(gps_waypoints)` 要 WGS84；其 `global_plan_world` 是相对第一个 GPS 点的局部米制，不能直接混用 fixed-rig `route_world`；
+  - `ModelInput.command` 是字符串，agent `command2hot` 需要整数 `RoadOption`，必须映射。
+- 新增 CPU-only `test_s7_gps_contract.py`：用 agent 的 Mercator `gps_to_location` 逆变换合成 GPS，`world -> GPS -> world` 最大误差 **1.4e-9 m**，证明合成 GPS 可行。
+- 结论：S7 正式路径优先走 AutoMoT 的 `route_ego`（不需要 GPS）；若 standalone 跑 PCLA agent，需合成 GPS + 静止点验证，不能直接把 `route_world` 塞给 bridge。
+- 详见 `S7_ROUTE_GPS_CONTRACT.md`、`ORION_SIMLINGO_COMPAT.md` 1.4c、`MINDDRIVE_COMPAT.md` 4b。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU-only 脚本。
+
+### Round 33（本轮新增：ORION/MindDrive 输出 → AutoMoT 适配契约）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 ORION/MindDrive `run_step` 输出与 AutoMoT `TrajectoryPrediction`。
+- 事实：
+  - ORION `ego_fut_preds` 是 **6×2 cumulative**，没有 path；`route` 只能用 `ModelInput.route_ego`；
+  - MindDrive `ego_fut_preds` 是 **6×2 cumulative**（纵向），`pw_ego_fut_pred` 是 **~21×2 path**（0..20m，1m 间隔，横向）；
+  - AutoMoT 需要 **6×2 traj + 20×2 route**；
+  - 二者输出的 `ego_fut_preds` 已经 cumsum，**不要重复 cumsum**；`pw_ego_fut_pred` 要按弧长重采样到 20 点，不要直接截断。
+- 新增 CPU-only `test_orion_minddrive_output_adapter.py`：合成 6×2 + 21×2，输出 `traj (6,2)` / `route (20,2)`，有限值/单调性检查通过。
+- 结论：ORION/MindDrive 输出可直接映射到 AutoMoT；ORION 缺 path，用 `route_ego` 补；MindDrive path 可重采样成 route。
+- 详见 `S7_OUTPUT_ADAPTER.md`、`ORION_SIMLINGO_COMPAT.md` 1.4d、`MINDDRIVE_COMPAT.md` 4b。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU-only 脚本。
+
+### Round 34（本轮新增：ORION/MindDrive 输出时间间隔确认 0.5s）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，追查 ORION/MindDrive `ego_fut_preds` 的时间间隔。
+- 事实：
+  - `mmcv/runner/iter_based_runner.py` 设 `frame_rate = 10`；
+  - 数据集 `sample_interval=5`、`future_frames=6` → 5/10 = **0.5s**；
+  - PID 里 `norm(waypoints[0]) * 2` 与 0.5s 一致；
+  - AutoMoT `TrajectoryController` 也按 0.5s 估计速度（`|traj[1]-traj[0]| * 2`）。
+- 更新 `test_orion_minddrive_output_adapter.py`：合成 4 m/s 轨迹，按 0.5s 间距估计得到 4.003 m/s，验证口径一致。
+- 结论：ORION/MindDrive `ego_fut_preds` 可直接作为 AutoMoT 6×2 traj（0.5s 间隔），不需要重采样时间；但若改 `sample_interval`/`frame_rate`，必须重算。
+- 详见 `S7_OUTPUT_ADAPTER.md`、`AUTOMOT_ALIGNMENT.md` 3.2。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU-only 脚本。
+
+### Round 35（本轮新增：Bench2Drive-Robust 基准）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **Bench2Drive-Robust**（arXiv 2605.18059，2026-05-18）文献/协议检查。
+- 事实：
+  - 基于 Bench2Drive（CARLA 0.9.15，220 routes / 44 scenarios）；
+  - 三类部署扰动：camera burst frame drop（1s/3s）、partial observation（mask 0.5/0.8）、GPS 噪声（σ=5/15m）、speed 乘性噪声（μ=0.2/0.5）、inference latency（100/200/500ms FIFO）；
+  - 评估 TCP-traj / UniAD / VAD / SimLingo，固定 checkpoint；
+  - 指标 DS/SR/Eff/Comf + RD = 1 - DS_pert/DS_clean；
+  - SimLingo clean DS 85.94 / SR 66.82，但 occlusion 0.8 → DS 14.79 / SR 0，latency 500ms → 15.70 / SR 0；TCP GPS 15m → 21.12 / SR 0.45。
+- 结论：clean 性能≠鲁棒；IVFC S7 应做 100/200/500ms 延迟、相机 burst/occlusion、GPS/speed 噪声测试；只借协议，不混 B2D 数据。
+- 详见 `BENCH2DRIVE_ROBUST_NOTE.md`。
+- 本轮未跑 CARLA/GPU；只读论文/README。
+
+### Round 36（本轮新增：Bench2Drive-Robust 的 CPU-only 扰动工具）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把 Bench2Drive-Robust 的三类扰动落成纯 numpy 工具，便于 S7 离线鲁棒性测试。
+- 新增 `experiments/ad_models/deployment_perturbations.py`：
+  - `apply_burst_drop`（frozen camera burst）；
+  - `occlude`（确定性黑矩形，route-level seed）；
+  - `gps_noise` / `speed_noise`；
+  - `FIFOActionBuffer`（固定延迟动作）；
+  - `robustness_degradation`（RD = 1 - DS_pert/DS_clean）。
+- 自检通过：burst drop 2 帧冻结、occlusion ~25%、GPS σ=15、speed μ=0.5、FIFO delay=3、RD=0.25。
+- 结论：S7 可先离线注入这些扰动做回归，不占 CARLA/GPU；真正闭环仍需在 3090/CARLA 空闲窗口做。
+- 详见 `BENCH2DRIVE_ROBUST_NOTE.md` 第 6 节、`experiments/ad_models/README.md` 7g。
+- 本轮未跑 CARLA/GPU；纯 CPU 工具自检。
+
+### Round 37（本轮新增：AutoMoT controller 延迟 smoke）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，用上一轮的 `FIFOActionBuffer` + 官方 SDK `TrajectoryController` 做 CPU-only 延迟 stress。
+- 实现 `test_delay_control_stability.py`：
+  - 20m 半径圆路线、初速 4 m/s、300 步 @20Hz；
+  - simple kinematic bicycle；
+  - FIFO delay 0/100/200/500ms；
+  - 记录 max/final cross-track。
+- 结果：max cross-track **1.300 / 1.314 / 1.333 / 1.461 m**；final ~1.14m。温和场景下 500ms 仍稳定。
+- 结论：controller-level smoke 通过；**不是模型/CARLA 闭环结果**，不能据此判断 ORION/SimLingo 延迟鲁棒性。
+- 详见 `BENCH2DRIVE_ROBUST_NOTE.md` 6.1、`experiments/ad_models/README.md` 7h。
+- 本轮未跑 CARLA/GPU；纯 CPU 仿真。
+
+### Round 38（本轮新增：DriveMoE / Drive-π0 代码检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **DriveMoE / Drive-π0**（CVPR 2026）代码级检查；本地 tarball `repos/ad_models/drivemoe/`。
+- 事实：
+  - PaliGemma-3B + camera router/action router（MoE）；CARLA 0.9.15 + Bench2Drive，Python 3.10/CUDA≥12.1/torch2.5；
+  - 6× RGB 1600×900 FOV70/110 + GPS/IMU/SPEED + bev 512×512，与 ORION/MindDrive 同一 B2D rig；
+  - `data_queue_len=11`、`cond_steps=5`；`tick` 先 BGR→RGB 再 JPEG20；`bev` 无条件读取；
+  - closed-loop `horizon_steps=10`，输出 **10×2 trajectory**；PID 用 waypoints[7] 估速度；
+  - B2D：DrivePi0 55.85/30 ~ 67.41/44.09；DriveMoE-Base-bf16 74.22/48.64；
+  - 仓库无根 LICENSE、pyproject 无 license 字段，使用前需核实。
+- 结论：**不是 S5 教师/S7 首选**；低于 MindDrive/ORION/SimLingo，3B+MoE 显存/延迟风险高，fixed-rig 适配类似 ORION。只参考 MoE 架构。
+- 详见 `DRIVEMOE_NOTE.md`。
+- 本轮未跑 CARLA/GPU；只读代码/文档。
+
+### Round 39（本轮新增：S5 bridge plan 字段校验）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 `test_s5_bridge_plan.py`，对 7 条 S5 route 的 bridge plan 做字段/几何校验。
+- 校验内容：
+  - obstacle=left → `InvadingTurn`；obstacle=right → `ConstructionObstacle`；
+  - first/last actor 都是 cone；first gate margin >0（50m 阈值内）；
+  - LEAD `InvadingTurn` 字段 `first_cone`/`last_cone`/`offset_m`/`obstacle_rolenames`；`applicable` 只在 left；
+  - PDM-Lite `InvadingTurn` tuple 3 元素；
+  - LEAD `ConstructionObstacle` 字段 `first_actor`/`last_actor`/`direction`；
+  - PDM-Lite `ConstructionObstacle` tuple 7 元素。
+- 结果：7 条全部通过；S5-0003/0017/0004/0020/0006 → InvadingTurn；S5-0007/0023 → ConstructionObstacle。
+- 结论：bridge plan 的字段契约与 LEAD/PDM-Lite 源码一致；下一步只剩 CARLA 运行时验证。
+- 详见 `S5_RUNTIME_ROUTE_BRIDGE.md` 4g、`experiments/ad_models/README.md` 7i。
+- 本轮未跑 CARLA/GPU；纯 CPU 校验。
+
+### Round 40（本轮新增：LEAD `ActiveScenario` runtime stub 校验）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，用 stub `carla`/`beartype`/`GlobalRoutePlanner` 直接 import 下载的 LEAD `carla_data_provider.py`，不需要 CARLA/GPU。
+- 已验证：
+  - `ActiveScenario("InvadingTurn", extra_meta={obstacles, first_cone, last_cone, offset})` → meta keys `first_cone/last_cone/offset/obstacles/id`；
+  - `ActiveScenario("ConstructionObstacle", extra_meta={first_actor,last_actor,direction,changed_route,...})` → meta 含 `first_actor/last_actor/direction/changed_route/source_lane/target_lane/obstacles` 等；
+  - `current_active_scenario_type()`、`get_current_scenario_memory()`、`clean_current_active_scenario()` 行为与源码一致（清理后进 `previous_active_scenario`、队列清空）。
+- 结论：S5 bridge 的字段契约已在**实际源码运行**层面验证；剩余只是 CARLA actor/距离/route 几何。
+- 详见 `LEAD_ACTIVESCENARIO_SOURCE.md` 第 6 节、`experiments/ad_models/README.md` 7j。
+- 本轮未跑 CARLA/GPU；stub 运行时校验。
+
+### Round 41（本轮新增：AutoMoT AsyncPolicy 帧/年龄契约）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 `policy.py` / `contracts.py` / `config.py` / `safety_layer.py` / `geometry.py`。
+- 事实：
+  - `AsyncPolicy` 用 `prediction.ego_pose` 把 route/traj 变到当前 ego pose；
+  - `prediction.timestamp` 用于 age，`SafetySettings.max_prediction_age=1.0s`；超过会 `prediction_stale` 刹车；
+  - `model_period_steps=2` 默认（20Hz 下 0.1s 调用一次），但不代表推理能在 0.1s 完成；
+  - `TrajectoryPrediction` 需要 `traj`/`route`/`ego_pose`/`timestamp`/`source`/`latency_s`；`meta['expert_arrays']` 只用于 SFT 日志。
+- 新增 CPU-only `test_prediction_transform.py`：验证 prediction 在 +2m 后方时点变 -1m/0m、yaw90→yaw0 时 +1m 变 (0,1)、round-trip 通过。
+- 结论：ORION 7B/SimLingo 若单帧 >1s，会被 safety 判 stale 并刹车；适配层必须把 `ego_pose`/`timestamp` 绑定推理帧。
+- 详见 `S7_ASYNC_POLICY_CONTRACT.md`、`experiments/ad_models/README.md` 7k。
+- 本轮未跑 CARLA/GPU；纯 CPU 几何/接口检查。
+
+### Round 42（本轮新增：Fail2Drive 闭环泛化基准）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **Fail2Drive**（IROS 2026，arXiv 2604.08535）文献/README 检查。
+- 事实：
+  - CARLA 0.9.15，MIT；200 routes / 100 paired routes；17 unseen scenario classes + 30 novel assets；
+  - paired in-distribution vs shifted，量化 generalization gap；
+  - 评估 SimLingo/HiP-AD/ORION/PlanT2/Bench2DriveZoo；平均 SR 降 **22.8%**；
+  - `CustomObstacle` 的 in-distribution 对照是 ParkedObstacle/ConstructionObstacle，与 S5 布局泛化相关；
+  - 规则：禁止在 Fail2Drive 场景上训练/微调，只做 held-out test。
+- 结论：可借鉴 paired-route 思路做 S5 锥桶/护栏布局泛化评测；不是 S5 教师，不能混数据；与 Bench2Drive-Robust 互补。
+- 详见 `FAIL2DRIVE_NOTE.md`。
+- 本轮未跑 CARLA/GPU；只读论文/README。
+
+### Round 43（本轮新增：Fail2Drive Toolbox / S5 相关场景检查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 Fail2Drive tarball 的 `toolbox/README.md` 与 `fail2drive_split` XML。
+- 事实：
+  - Toolbox 支持 `PermutedConstructionObstacle` / `PermutedConstructionObstacleTwoWays`、`CustomObstacle` / `CustomObstacleTwoWays`、`ConstructionObstacleOppositeLane` / `ConstructionObstaclePedestrian` / `ConstructionObstacleRightLane`；
+  - `PermutedConstructionObstacle` 可替换 cones/debris/warning signs 布局；`CustomObstacle` 支持任意 props/vehicles；
+  - 参数含 `baseline_overlay` / `overlay_direction` / `objects_map`，Toolbox 自动生成 in-distribution 对照；
+  - 路线 XML 仍是标准 `<scenario type="ConstructionObstacleTwoWays"><distance ...>` 格式；
+  - 但 Fail2Drive 是 CARLA 0.9.15 + 自定义资产，不是 IVFC fixed-rig/0.9.16。
+- 结论：可借鉴 paired-route/布局变体做 S5 泛化评测；不能直接跑 IVFC case，也不能用于训练。
+- 详见 `FAIL2DRIVE_NOTE.md` 第 5 节。
+- 本轮未跑 CARLA/GPU；只读 README/XML。
+
+### Round 44（本轮新增：S7 横向符号契约）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 `sdk/examples/ivfc_agent/{geometry,controller,contracts,expert_avoidance}.py` 与 `PCLA/pcla_agents/{orion,minddrive}` 的 dataset/PID 源码。
+- 事实：
+  - `geometry.world_to_ego()` 使用官方 `inverse_conversion_2d`，CARLA `+y`（右）保持 `+y`；
+  - `controller._lateral_control()` 对 `+y` 输出 positive steer（右），对 `-y` 输出 negative steer（左）；
+  - `contracts.py` 注释写 `[forward, left]`，实际执行是 `[forward, lateral]`，`+y = CARLA 右`；
+  - B2D 原始数据是左手系 `x 前/y 右`；Drivetransformer 预处理显式 `left2right`，ORION/MindDrive 没有翻转，按 raw 读取时其 `ego_fut_preds`/`pw_ego_fut_pred` 也是 y 右正（代码/数据格式推断，未跑 CARLA）；
+  - ORION/MindDrive `pid_controller.py` 的 `if aim[1] <= 0.02: angle=0` 会把左转置零，属于非对称阈值/疑似 bug；
+  - 结论：S7 适配暂不翻转 y，上 CARLA 前做单帧符号 smoke；并绕过 ORION/MindDrive PID，统一用 AutoMoT `TrajectoryController`。
+- 新增 CPU-only `test_lateral_sign_contract.py`：右/左/直线 steer 符号、ORION PID 非对称 angle 均通过。
+- 详见 `S7_LATERAL_SIGN_CONTRACT.md`、`experiments/ad_models/README.md` 7l。
+- 本轮未跑 CARLA/GPU；纯 CPU 几何/源码检查。
+
+### Round 45（本轮新增：S7 command 映射修正）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 `ModelInput.command`、CARLA `RoadOption`、ORION/MindDrive `command2hot()`。
+- 发现旧笔记/旧测试的映射是错的：
+  - 旧：`LANEFOLLOW=1, LEFT=2, RIGHT=3, STRAIGHT=4`；
+  - 实际：`LEFT=1, RIGHT=2, STRAIGHT=3, LANEFOLLOW=4, CHANGELANELEFT=5, CHANGELANERIGHT=6`。
+- 危害：旧映射把 `LANEFOLLOW` 静默变成 LEFT（one-hot index 0）；直接传字符串则 `TypeError`。
+- 修正：
+  - `S7_ROUTE_GPS_CONTRACT.md` 第 5 节；
+  - `experiments/ad_models/test_s7_gps_contract.py` 的示例映射；
+  - 新增 `S7_COMMAND_MAPPING_CONTRACT.md` + `test_command_mapping.py`（用 `ast` 读取本地 `RoadOption`，验证 1..6 → index 0..5）。
+- 结论：S7 适配层必须先把 `ModelInput.command` 字符串转 `RoadOption` 整数，再调 `command2hot()`；不要复用旧映射。
+- 本轮未跑 CARLA/GPU；纯 CPU 源码/映射检查。
+
+### Round 46（本轮新增：fixed-rig 传感器外参一致性）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 rig JSON 的 `T_actor_from_sensor_carla` 与 SDK `bev._spec_pose` + `_carla_rotation_matrix`，并检查 `geometry.sensor_to_ego` / `bev.sensor_xyz_to_ego` 的 spec 解析。
+- 事实：
+  - 14 个传感器（6 相机 + 5 雷达 + LiDAR + IMU + GPS）的权威 4×4 与 SDK 重建矩阵完全一致，最大误差 **5.2e-16**；
+  - `geometry.sensor_to_ego` 只读取扁平 `x/y/z/roll/pitch/yaw`；
+  - 直接把 rig JSON 的嵌套 sensor dict（`actor_location_m` / `carla_rotation_deg`）传入，会**静默 identity**；`bev.sensor_xyz_to_ego` 因优先返回 `geometry` 结果，同样 identity；
+  - runtime Reset spec 是扁平字段（report.json 样例），正常路径没问题；离线脚本/自定义 adapter 使用 rig JSON 时必须先 flatten。
+- 新增 CPU-only `test_fixed_rig_sensor_extrinsics.py`：矩阵一致性、flat 路径、nested identity 陷阱、intensity 保留均验证。
+- 结论：fixed-rig 传感器外参本身正确；风险在 nested spec 的静默 identity。`S7`/`S5` 离线点云变换统一先 flatten 或用 `T_actor_from_sensor_carla`。
+- 详见 `FIXED_RIG_SENSOR_EXTRINSICS.md`、`experiments/ad_models/README.md` 7n。
+- 本轮未跑 CARLA/GPU；纯 CPU 标定/源码检查。
+
+### Round 47（本轮新增：fixed-rig 前雷达安全距离偏差）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 `SafetyLayer._radar_front()`、`_front_obstacle_ex()`、`radar.py::radar_to_ego()` 与 fixed-rig `RADAR_FRONT` 外参。
+- 事实：
+  - 前雷达安装 `x=+2.0184m`、`z=0.4665m`、`yaw=-0.2°`；
+  - `_radar_front()` 只做球坐标→传感器 XYZ，未应用外参，却当作 ego 系点做前向走廊；
+  - 10m 前目标被看成 ~7.98m，纵向低估约 **2.02m**；20m 目标同样约 2.02m；yaw 造成 ~3–6cm 横向偏差；
+  - 偏差方向保守（更早刹车），不是漏刹车；但会影响 TTC、动态分类和误触发；
+  - `radar.py::radar_to_ego()` 正确应用 `sensor_to_ego`，所以雷达 BEV 没问题；问题只在 safety 近似路径。
+- 新增 CPU-only `test_fixed_rig_radar_safety.py`：用真实 `SafetyLayer._radar_front()` + `sensor_to_ego` 量化偏差。
+- 结论：若使用雷达-only AEB/TTC，先在自定义 wrapper 里应用扁平 radar spec 或 4×4 矩阵；不要把 `_radar_front()` 输出当精确 ego 距离。不要直接改官方 SDK。
+- 详见 `FIXED_RIG_RADAR_SAFETY.md`、`experiments/ad_models/README.md` 7o。
+- 本轮未跑 CARLA/GPU；纯 CPU safety/标定检查。
+
+### Round 48（本轮新增：CARLA 雷达速度/方位符号）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 CARLA 0.9.7 release note、CARLA Talks 2020、Sensors reference 与 SDK `safety_layer/radar`。
+- 事实：
+  - CARLA 官方可视化语义：positive velocity = 远离（蓝色），negative = 接近（红色）；
+  - Sensors reference 的 "velocity towards the sensor" 是径向分量描述，不能按字面理解成“恒正”；
+  - SDK `closing = max(0, -raw)` 与 CARLA 语义一致；`radar.py` 的 positive=receding 注释正确；
+  - `azimuth` 正值在右侧，`y = depth*sin(azimuth)` 的 `+azimuth -> +y` 正确；
+  - 上一轮 2.02m 距离偏差仍在，但速度符号不需要改。
+- 新增 CPU-only `test_radar_velocity_sign.py`：`+azimuth`、`-5 -> closing 5`、`+5 -> closing 0` 均验证。
+- 结论：不要因为文档措辞翻转 `closing` 符号；雷达-only AEB 只需先修距离外参。
+- 详见 `RADAR_VELOCITY_SIGN.md`、`experiments/ad_models/README.md` 7p。
+- 本轮未跑 CARLA/GPU；纯 CPU 符号/源码检查。
+
+### Round 49（本轮新增：SimLingo speed wps 契约修正）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SimLingo `DrivingAdaptor`、`dataset_base.py`、`agent_simlingo.py::control_pid`。
+- 发现旧笔记“11 speed wps”是错的：
+  - `future_speed_waypoints = 10`，`speed_wps_head` 输出 **10×2**；
+  - `pred_route = 20×2`；
+  - 数据集 `waypoints[1:-1]` 也得到 10 个 future waypoints；
+  - `control_pid` 用 `wp[0]`/`wp[2]`（0.25s × 2 = 0.5s）估计 desired speed。
+- 影响：adapter 按 11×2 分配/索引会多一个点，甚至越界；`speed_wps` 是 2D waypoint，不是标量速度。
+- 修正：
+  - 新增 `SIMLINGO_SPEED_WPS_CONTRACT.md` + `test_simlingo_speed_wps_contract.py`（`ast` 读源码，验证 10/20 和 control_pid 索引）；
+  - 更新 `test_simlingo_actual_contract.py` 为 10×2；
+  - 更新 `ORION_SIMLINGO_COMPAT.md`、`SENSOR_CONTRACTS.md`、`DEPLOY_CANDIDATES.md`、`MODEL_NOTES.md`、`AUTOMOT_ALIGNMENT.md`、`COMPAT_CHECKS.md` 的“11”表述。
+- 结论：AutoMoT 6×2 @0.5s 应用 `pred_route` + desired speed 重采样/外推，不能直接截 10 点。
+- 详见 `SIMLINGO_SPEED_WPS_CONTRACT.md`、`experiments/ad_models/README.md` 7q。
+- 本轮未跑 CARLA/GPU；纯 CPU 源码/契约检查。
+
+### Round 50（本轮新增：SimLingo 输入契约）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SimLingo `DrivingInput`、`config_simlingo_base.py`、`agent_simlingo.py` 的 target point/route/command 路径。
+- 事实：
+  - `DrivingInput` 只有 `target_point` (B,2)，没有 `route`/`command` 字段；
+  - 默认 `eval_route_as='target_point'`，prompt 用两个 `<TARGET_POINT>`（near/far）；
+  - `result['route']` 只是两个 target points 的 `(2,2)`，不是 20×2；20×2 route 是输出；
+  - `result['command']` one-hot 被计算，但不进入 `DrivingInput`；command 只在 `eval_route_as='command'` 时进入 prompt 文本；
+  - AutoMoT `target_point`/`next_target_point` 正好对应两个 prompt 目标点；`speed` 对应 `vehicle_speed`。
+- 新增 CPU-only `test_simlingo_input_contract.py`：用 `ast` 读取 `DrivingInput` 字段，验证无 command/route、target point `(2,2)`、prompt 占位符。
+- 结论：S7 adapter 不要把 AutoMoT 20×2 route 直接塞给 SimLingo 输入；用 `target_point`/`next_target_point` + speed + camera，target point 模式不需要 command。
+- 详见 `SIMLINGO_INPUT_CONTRACT.md`、`experiments/ad_models/README.md` 7r。
+- 本轮未跑 CARLA/GPU；纯 CPU 源码/契约检查。
+
+### Round 51（本轮新增：SimLingo 实际前向输入）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，对 `simlingo_training/models` 做 AST 扫描，检查 `driving_input.*` 实际读取字段。
+- 事实：
+  - 模型只读 `camera_images` / `prompt` / `prompt_inference`；
+  - `target_point`、`vehicle_speed`、`camera_intrinsics`、`camera_extrinsics`、`image_sizes` 都没有被模型读取；
+  - 目标点和速度通过 prompt 文本/占位符进入；只填 tensor 字段不够；
+  - agent 的 `camera_intrinsics` 用 dynamic-preprocess 后的 448×448（fx≈156.8），训练 datamodule 用原始 1024（fx≈358.5）；当前模型不读 intrinsics，但投影/未来版本会中招。
+- 新增 CPU-only `test_simlingo_actual_input.py`：AST 扫描、prompt 关键串、448/1024 焦距对比。
+- 结论：SimLingo adapter 必须构造正确 prompt（speed + 两个 target point），不能只填 `DrivingInput.target_point/vehicle_speed`；fixed-rig 还要覆盖 K/extrinsics。
+- 详见 `SIMLINGO_INPUT_CONTRACT.md` 第 5–7 节、`experiments/ad_models/README.md` 7s。
+- 本轮未跑 CARLA/GPU；纯 CPU 源码/契约检查。
+
+### Round 52（本轮新增：S7 6 相机接口缺口）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 `Observation.cameras`、`ModelInput`、`AsyncPolicy`、`remote_backend` 与 fixed-rig 6 相机。
+- 事实：
+  - `Observation.cameras` 有 6 路：front/rear/front_left/front_right/rear_left/rear_right；
+  - `ModelInput` 只有 `rgb_sequence`（前视历史）+ `bev_rgb`（前视当前帧），没有 `cameras`；
+  - `policy.AsyncPolicy` 只把 `ModelInput` 传给 `backend.infer()`，backend 拿不到 `obs.cameras`；
+  - `remote_backend` 协议也只发 `rgb_sequence` + `bev_rgb`；
+  - ORION/MindDrive 需要 6 路当前视图，当前缺 5 路一等公民载荷。
+- 新增 CPU-only `test_s7_multicam_interface.py`：检查 `ModelInput` 字段、`policy` 调用、remote 协议、6 相机 ID，并标注 workaround 的语义风险。
+- 结论：S7 6V 模型不能直接走现有 `DrivingBackend`/`remote_backend`；需新增 `ModelInput.cameras` + 协议扩展，或隔离的 `rgb_sequence`+task workaround。
+- 详见 `S7_MULTICAM_INTERFACE_GAP.md`、`experiments/ad_models/README.md` 7t。
+- 本轮未跑 CARLA/GPU；纯 CPU 接口/源码检查。
+
+### Round 53（本轮新增：S7 6 相机传输体积）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 `remote_backend._json_safe` / `encode_array` / `encode_model_input`，用样本图量化 task/PNG/JPEG20 体积。
+- 事实（1600×900 样本，6 路合计）：
+  - `task` 嵌套 list：约 **99 MB/帧**，不可行；
+  - `encode_array(image=True)` PNG：约 **7.3 MB/帧**，10Hz ~73 MB/s；
+  - JPEG quality 20：约 **0.34 MB/帧**，10Hz ~3.4 MB/s；
+  - `_json_safe` 把 ndarray 转 `tolist()`，无压缩/base64；decode 后仍是 list。
+- 新增 CPU-only `test_s7_camera_payload.py`：task vs PNG vs JPEG20 体积/带宽估算。
+- 结论：S7 6V 远程必须走专用 `cameras` 字段 + JPEG20（或二进制），不要复用 `task` 或现有 PNG；注意 pipeline 二次 JPEG20 的双重压缩。
+- 详见 `S7_CAMERA_PAYLOAD.md`、`experiments/ad_models/README.md` 7u。
+- 本轮未跑 CARLA/GPU；纯 CPU 体积/协议检查。
+
+### Round 54（本轮新增：Orion-Lite 新候选）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **Orion-Lite**（arXiv 2604.08266，CVPRW 2026）调研；拉取 `tue-mps/Orion-Lite` main tarball 到 `repos/ad_models/orion_lite/`。
+- 事实：
+  - ORION 视觉 encoder/QT-Former/VAE planner + 6 层 decoder（0.1B reasoning），替换 7B LLM；vision-only；
+  - B2D220：**DS 80.6 / SR 55.5**，Efficiency 157.7，Comfort 10.3，L2 0.79，**267ms**，**8GB** 推理显存；
+  - 相对 ORION 7B：+2.9 DS/+0.9 SR，reasoning 约 150× 快，整体约 3× 快；
+  - 6 相机 1600×900 FOV70/110、JPEG20、`bev` 伪相机、`ego_fut_preds` 6×2、ORION PID；fixed-rig 适配问题与 ORION 相同；
+  - `tick()` 无条件读 `input_data['bev']`，fixed-rig 需 PCLA ORION optional-bev patch；
+  - PID 仍有 `aim[1] <= 0.02` 左转 quirk；
+  - **license 未确认**：root 无 LICENSE，setup.py Apache classifier，代码头 Xiaomi copyright。
+- 新增 CPU-only `test_orion_lite_contract.py`：6 相机、JPEG20、bev、ego_fut_preds、PID、config、license 状态。
+- 结论：Orion-Lite 成为 S7 新的首选 smoke 候选（8GB/267ms/DS80.6），但 license 未确认、fixed-rig 标定/`bev`/PID 问题仍需处理；不是 S5 教师。
+- 详见 `ORION_LITE_NOTE.md`、`experiments/ad_models/README.md` 7v。
+- 本轮未跑 CARLA/GPU；只读代码/论文 + CPU 静态检查。
+
+### Round 55（本轮新增：Orion-Lite 标定/license 复核）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，复核 Orion-Lite 的 `lidar2img/lidar2cam` 形状与 license。
+- 事实：
+  - 源码 6 个相机 `lidar2img`/`lidar2cam` 都是 **4×4**；
+  - `orion_fixed_rig_calibration.json` 6 个 key 与源码完全对应，`cam_intrinsic = lidar2img @ inv(lidar2cam)` 仍 4×4 → 形状可直接替换；
+  - root 无 LICENSE；setup.py 只有 Apache classifier；代码头 Xiaomi copyright；
+  - GitHub API：`license: null`，`/license` 返回 **404** → **license 未声明**，不是“Apache-2.0 已确认”。
+- 新增 CPU-only `test_orion_lite_calibration_license.py`：4×4 形状、6 key、cam_intrinsic、license 状态。
+- 结论：fixed-rig 标定替换形状兼容；license 是硬 blocker，未澄清前不进提交镜像。
+- 详见 `ORION_LITE_NOTE.md` 第 7 节、`experiments/ad_models/README.md` 7w。
+- 本轮未跑 CARLA/GPU；纯 CPU 静态/API 检查。
+
+### Round 56（本轮新增：SafeDriveVLA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **SafeDriveVLA**（arXiv 2610.20609，CoRL 2026）调研；main tarball 快照到 `repos/ad_models/safedrive_vla/`。
+- 事实：
+  - 单前视 1024×512 FOV110、位置 [-1.5,0,2.0]；IMU/GNSS/SPEED；无 LiDAR/radar/`bev`；
+  - InternVL3-1B VLM + V-JEPA2 ViT-L world model + path head 20 点 + 10 个 action tokens @4Hz；
+  - B2D **DS 87.29/SR 68.18（CMD）**、**88.16/68.64（WP）**；Efficiency 263.51/264.51；Comfort 31.34/30.14；
+  - Apache-2.0；V-JEPA2 MIT；B2D code MIT/data CC BY-NC-ND；SimLingo Apache；
+  - CARLA 0.9.15；0.9.16 未验证；
+  - 输出不是 6×2：20 path + 10@4Hz trajectory（0.25–2.5s），AutoMoT 需重采样/外推。
+- 新增 CPU-only `test_safedrivevla_contract.py`：单相机、VLM/world model、path/action 形状、target point、license。
+- 结论：SafeDriveVLA 成为 S7 新首选（单前视绕过 6V 接口缺口、Apache-2.0、B2D 最高），但 1B VLM + world model + 128-token 生成的延迟/显存必须实测；不是 S5 教师。
+- 详见 `SAFEDRIVEVLA_NOTE.md`、`experiments/ad_models/README.md` 7x。
+- 本轮未跑 CARLA/GPU；只读代码/论文 + CPU 静态检查。
+
+### Round 57（本轮新增：SafeDriveVLA 输出适配）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SafeDriveVLA 20 path + 10 action tokens @4Hz 到 AutoMoT 6×2@0.5s 的适配。
+- 事实：
+  - `control_pid` 用 trajectory index 1/3（0.25/0.75s）估 desired speed；
+  - 10 点 @4Hz 覆盖 0.25–2.5s；0.5s 采样只有 index 1/3/5/7/9 共 5 点；
+  - 3.0s 需要 index 12 或外推；
+  - path 20 点若只有 20m、speed>6.7m/s，3.0s 点会超出末端，直接 clamp 会产生重复点；
+  - 更稳的 6×2 由 path + desired speed 按弧长采样，并对短 path 做末端方向外推。
+- 新增 CPU-only `test_safedrivevla_output_adapter.py`：20 path + 10 trajectory -> 6×2、desired speed、5 点半秒采样、3.0s 缺口。
+- 结论：SafeDriveVLA 的 6×2 adapter 必须显式处理 2.5–3.0s 外推；不能直接截 10 点或把 clamp 重复点当轨迹。
+- 详见 `SAFEDRIVEVLA_NOTE.md` 第 5 节、`experiments/ad_models/README.md` 7y。
+- 本轮未跑 CARLA/GPU；纯 CPU 适配检查。
+
+### Round 58（本轮新增：SafeDriveVLA 输入契约）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SafeDriveVLA `tick()` / `processor` / 模型输入，确认是否依赖相机标定。
+- 事实：
+  - 模型输入只有 1 张图 + prompt；不读 `lidar2img`/`lidar2cam`/`camera_intrinsics`/`camera_extrinsics`；
+  - `get_camera_intrinsics()` 只在 `_save_image()` 可视化里出现；
+  - 图像路径：JPEG20 → BGR2RGB → 底部 4.8/16 裁剪 → InternVL3 processor；
+  - `sensors()` 的 FOV110/[-1.5,0,2.0] 只影响 CARLA 渲染，fixed-rig SDK 已提供图像；
+  - 因此 fixed-rig 不需要替换标定矩阵，主要风险是 FOV110 vs 64.56 的视觉分布差异。
+- 新增 CPU-only `test_safedrivevla_input_contract.py`：输入字段、无标定张量、JPEG/裁剪/processor、FOV 差异。
+- 结论：SafeDriveVLA 的 fixed-rig adapter 比 ORION/MindDrive 简单（无 6V/标定矩阵），但 FOV/预处理分布差异仍需微调/验证。
+- 详见 `SAFEDRIVEVLA_NOTE.md` 第 6 节、`experiments/ad_models/README.md` 7z。
+- 本轮未跑 CARLA/GPU；纯 CPU 源码/契约检查。
+
+### Round 59（本轮新增：Bench2Drive comfort 指标陷阱）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增论文 **Comfortably Stuck**（arXiv 2610.21741）并检查本地 `efficiency_smoothness_benchmark.py`。
+- 事实：
+  - 本地脚本 `time_interval=0.1`，但 `metric_info` 是 20Hz（0.05s）→ jerk/yaw 导数低估约 2×；
+  - `_z_yaw_acc = savgol_filter(_z_yaw_rate, ...)` 没有 `deriv=1`，实际是平滑 yaw rate，不是 yaw acceleration；
+  - `_phase_unwrap(angular_velocity)` 把 rad/s 当 heading，语义错误；
+  - 论文还指出 B2D comfort 奖励静止（stationary time r=0.97）、controller 可能覆盖模型 steering、target point 训练/评测分布不一致。
+- 新增 CPU-only `test_b2d_comfort_metric.py`：0.1 vs 0.05 的 jerk 比值 2.0；yaw rate 1.1 vs true accel 2.0。
+- 结论：S7/S5 对比不要直接用本地 B2D smoothness/comfort 排序；保留原始 trajectory/速度/加速度，用 corrected distance-based metric 或自定义指标。
+- 详见 `B2D_COMFORT_METRIC_BUGS.md`、`experiments/ad_models/README.md` 7aa。
+- 本轮未跑 CARLA/GPU；纯 CPU 论文/脚本检查。
+
+### Round 60（本轮新增：AutoVLA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **AutoVLA**（arXiv 2506.13757，NeurIPS 2025）调研；只保留 README/LICENSE 快照到 `repos/ad_models/autovla/`。
+- 事实：
+  - Qwen2.5-VL-3B + action codebook + CoT fast/slow + GRPO RFT；
+  - B2D 报告 DS 78.84/SR 57.73/Efficiency 146.93/Comfort 39.33（外部对比，未复现）；
+  - **UCLA Academic Software License**：仅学术/非营利、禁止转让/再分发；
+  - 当前仓库快照无 CARLA/team_code/B2D eval 代码；
+  - B2D 分数低于 SafeDriveVLA（87.29/68.18）、Orion-Lite（80.6/55.5）、MindDrive（80.59/58.26）。
+- 新增 CPU-only `test_autovla_contract.py`：检查 README/LICENSE、无 CARLA agent、license 限制。
+- 结论：AutoVLA 不作为 S7 首选/S5 教师；只作 action tokenization/CoT/RFT 参考，且不能进提交镜像。
+- 详见 `AUTOVLA_NOTE.md`、`experiments/ad_models/README.md` 7ab。
+- 本轮未跑 CARLA/GPU；只读 README/LICENSE + CPU 静态检查。
+
+### Round 61（本轮新增：SafeDriveVLA target point 来源）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SafeDriveVLA `RoutePlanner(7.5,50)` 与 `tick()` 的 target point 逻辑。
+- 事实：
+  - `run_step()` 先弹掉已过点，然后 `target_point=route[1]`、`next_target_point=route[2]`，是**相邻剩余路线点**；
+  - 1m 合成路线：target≈8m/next≈9m；2m：target≈8m/next≈10m；
+  - AutoMoT `RouteTracker` 默认 near=10m/far=20m；
+  - 两者不是同一分布；只按字段名映射会造成 target point 训练/评测 mismatch（正是 `Comfortably Stuck` 的 pitfall）。
+- 新增 CPU-only `test_safedrivevla_target_point.py`：真实 `RoutePlanner.run_step()` + 1m/2m synthetic routes。
+- 结论：S7 adapter 必须复现 SafeDriveVLA 的 pop/相邻点逻辑，或显式对齐 target point 距离；不能直接喂 AutoMoT 10/20m 点。
+- 详见 `SAFEDRIVEVLA_NOTE.md` 第 6 节、`experiments/ad_models/README.md` 7ac。
+- 本轮未跑 CARLA/GPU；纯 CPU 适配检查。
+
+### Round 62（本轮新增：SafeDriveVLA benchmark 套件）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SafeDriveVLA 附带的 CARLA-F / B2D-C / B2D-Adv。
+- 事实：
+  - CARLA-F 210 routes，130m horizon/3m step/10m lane-change prep/最多 3 条指令/trigger ≥30m；背景交通关闭、全绿灯；
+  - B2D-C 150 routes，情景激活时注入 unsafe language instruction；
+  - B2D-Adv 15 routes，对抗指令；
+  - `benchmark/metrics/bench2drive_metrics.py` 复用 buggy `efficiency_smoothness_benchmark`，所以 SafeDriveVLA Comfort 31.34/30.14 也继承 0.1s/20Hz、yaw acc、phase_unwrap 问题；
+  - DS/SR/collision/violation/out-of-route 不受该 bug 影响。
+- 新增 CPU-only `test_safedrivevla_benchmarks.py`：route 210/150/15、metrics 复用、generation 常量、license。
+- 结论：CARLA-F/B2D-C/B2D-Adv 适合 S7 held-out 命令跟随/冲突/对抗评测；不能训练/再分发（B2D 数据 CC BY-NC-ND）；comfort 数字不可信。
+- 详见 `SAFEDRIVEVLA_BENCHMARKS.md`、`experiments/ad_models/README.md` 7ad。
+- 本轮未跑 CARLA/GPU；纯 CPU 文档/脚本检查。
+
+### Round 63（本轮新增：UniDriveVLA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **UniDriveVLA**（arXiv 2604.02190）调研；保留 README/LICENSE/B2D agent 快照到 `repos/ad_models/unidrivevla/`。
+- 事实：
+  - Qwen3-VL-2B + MoT 三专家（understanding/perception/planning）+ 稀疏感知 + 三阶段训练；
+  - B2D DS 78.37/SR 51.82/Efficiency 198.86/Comfort 11.78，multi-ability mean 51.53；
+  - 6 相机 1600×900 FOV70/110 + `bev` + 硬编码 `lidar2img/lidar2cam`；无 LiDAR/radar；
+  - `target_point removed`，PID 用 `dummy_target = pred_temp_traj[-1]`；
+  - Apache-2.0；CARLA 0.9.15。
+- 新增 CPU-only `test_unidrivevla_contract.py`：license、6V/bev/标定、target_point removed、B2D 分数。
+- 结论：UniDriveVLA 不是 S7 首选（DS/SR 低于 SafeDriveVLA/Orion-Lite/MindDrive，且 6V 接口缺口）；可参考 MoT/稀疏感知/三阶段训练。
+- 详见 `UNIDRIVEVLA_NOTE.md`、`experiments/ad_models/README.md` 7ae。
+- 本轮未跑 CARLA/GPU；只读代码/README + CPU 静态检查。
+
+### Round 64（本轮新增：开环指标 vs 闭环）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增论文 **Do Open-Loop Metrics Predict Closed-Loop Driving?**（arXiv 2605.00066）调研。
+- 事实：
+  - 传统 open-loop L2 与 B2D DS 没有稳定相关性（n=7 paired methods）；
+  - NAVSIM PDMS 与 B2D DS 有较强正相关（n=8），但仍有 ranking inversion；
+  - 单个 NAVSIM 分量中 Ego Progress（EP）最强（ρ≈0.83），Collision（NC）较弱（ρ≈0.45）。
+- 结论：S7 不能用 nuScenes L2 选模型；open-loop 只做预筛（优先 PDMS/EP），最终仍需 CARLA/B2D/CARLA-F 闭环；S5 教师筛选同理。
+- 详见 `OPEN_LOOP_VS_CLOSED_LOOP.md`、`experiments/ad_models/README.md` 7af。
+- 本轮未跑 CARLA/GPU；只读论文。
+
+### Round 65（本轮新增：Bench2Drive-VL）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **Bench2Drive-VL**（arXiv 2604.01259）环境调研；保留 README/LICENSE/infer config 快照到 `repos/ad_models/bench2drive_vl/`。
+- 事实：
+  - CARLA 0.9.15；CARLA 端 Python 3.7/3.8，VLM 端 Python 3.9+；
+  - web/base64 解耦协议，port 7023，`USE_ALL_CAMERAS`/`USE_BEV`，`FRAME_PER_SEC=10`；
+  - DriveCommenter + graph CoT + closed-loop VQA；
+  - License **CC BY-NC-ND 4.0**：评测/研究 only，禁止衍生/商用/混训练/再分发；
+  - 不是部署后端，不是 S5 教师。
+- 新增 CPU-only `test_bench2drive_vl_contract.py`：README/LICENSE/config/port/base64/6V/BEV。
+- 结论：B2D-VL 可用于 S7 VLM 闭环评测参考，但 license 限制强，不能进提交镜像/训练；解耦 web 协议可参考，但不能替代生产部署。
+- 详见 `BENCH2DRIVE_VL_NOTE.md`、`experiments/ad_models/README.md` 7ag。
+- 本轮未跑 CARLA/GPU；只读 README/LICENSE/config + CPU 静态检查。
+
+### Round 66（本轮新增：SafeDriveVLA action assets/padding）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SafeDriveVLA `action_codebook.pkl` / `action_anchors.npz` / `agent_safedrive.py` padding。
+- 事实：
+  - codebook 2048×3，hz=4.0/dt=0.25；anchors 6×5×3，rollout=5/dt_wm=0.5；
+  - VLA horizon=10 × 0.25s = world-model 5 × 0.5s = **2.5s**；
+  - zero action 是 **index 1089**，不是 0；codebook[0] 是 ~2m/step 的前进动作；
+  - `agent_safedrive.py` 用 `indices += [0] * ...` 补齐缺失 token；10 个缺失会生成 **20.04m** 前向轨迹、速度目标约 **8.02m/s**，不是停车；
+  - `rollout_xy()` 的非法 index 也映射到 0（前进）。
+- 新增/扩展 CPU-only `test_safedrivevla_assets.py`：资产 shape、时间对齐、zero action、padding 20.04m/8.02m/s、源代码回退。
+- 结论：这是上游 safety bug；S7 adapter 必须用 zero action index 1089 补齐，或缺失/异常时停止/后备；不要直接用 `rollout_xy` 默认行为。
+- 详见 `SAFEDRIVEVLA_PADDING_BUG.md`、`experiments/ad_models/README.md` 7ah。
+- 本轮未跑 CARLA/GPU；纯 CPU 资产/代码检查。
+
+### Round 67（本轮新增：SafeDriveVLA checkpoint 依赖/dtype）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SafeDriveVLA released checkpoint 依赖、Baseline 配置、predictor 路径、dtype。
+- 事实：
+  - 全量 `safedrive_vla` 需要 InternVL3-1B-HF（固定 revision）+ V-JEPA2 ViT-L `vitl.pt` + world-model predictor `latest.pt`；
+  - `baseline_mode` 去掉 world model，保留 mode token；`baseline` 再去掉 mode token；
+  - 训练配置 predictor 路径是 `work_dirs/world_model/latest.pt`，发布文档是 `ckpts/safedrive-vla/world_model/latest.pt`；smoke 前必须核对发布目录 `config.yaml`；
+  - `WorldModelDreamer` 在 `predictor_ckpt=None` 时不会报错，会静默使用随机初始化 predictor；
+  - VLM 是 bf16，但 frozen world model 在 `_apply()` 中强制 FP32，forward 也关闭 autocast；
+  - `max_new_tokens=128`，world model 以 4Hz 更新（`frame_subsample=5`）。
+- 新增 CPU-only `test_safedrivevla_checkpoint_deps.py`：checkpoint 矩阵、路径重写、predictor None 风险、dtype、128 token、4Hz。
+- 结论：先核对 released config + 三份外部资产，再跑全量 smoke；显存紧张时可用 `baseline_mode` 做接口 smoke，但不能把它当论文主结果。
+- 详见 `SAFEDRIVEVLA_CHECKPOINT_DEPS.md`、`experiments/ad_models/README.md` 7ai。
+- 本轮未跑 CARLA/GPU；未下载权重。
+
+### Round 68（本轮新增：CaRL CARLA 0.9.16 port surface）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 CaRL `CARLA/` 的版本、训练/eval 入口、两个 leaderboard fork 与官方 0.9.16 API。
+- 事实：
+  - CaRL 固定 CARLA 0.9.15（`setup_carla.sh`、`carla==0.9.15`、README）；
+  - 训练用 `custom_leaderboard` + `env_agent.py`：依赖 `NextRoute`、3 参数 `setup(exp_folder, port, route_config)`、`--gym_port`；
+  - 官方 0.9.16 leaderboard 没有 `NextRoute`，`AutonomousAgent.setup` 只收 1 个参数；
+  - eval 用 `original_leaderboard` + `eval_agent.py`：`Track.MAP`、无传感器、只用到 `get_hero_actor/get_map/get_all_actors`，三者在 0.9.16 都存在；
+  - 官方 0.9.16 evaluator 只传 `setup(path)`，CaRL eval agent 的 `route_index` 会保持 `None`；debug/录像路径拼接 `None` 会 TypeError。
+- 新增 CPU-only `test_carl_carla_0916_port.py`：0.9.15 pin、NextRoute、gym_port、3 参数 setup、eval 路径、CDP API、setup 签名差异。
+- 结论：**不要移植 CaRL 完整训练栈**；S5 教师采集优先在隔离 0.9.15 栈跑 CaRL eval。若 0.9.16 是硬约束，只试 eval-only，并 patch route_index。
+- 详见 `CARL_0916_PORT.md`、`experiments/ad_models/README.md` 7aj。
+- 本轮未跑 CARLA/GPU；只读源码/README + CPU 静态检查。
+
+### Round 69（本轮新增：SparseDriveV2 + LinkVLA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增两个 S7 相关模型：
+  - **SparseDriveV2**（arXiv 2603.29163，ECCV 2026）：B2D DS 89.15/SR 70.00，ResNet-50，`bench2drive` 分支有代码/权重；6 相机 1600×900×0.44 + `bev` 512×512 + LiDAR transform；输出 `lat_reg_final` 15×2 + `lon_reg_final` 6；
+  - **LinkVLA**（arXiv 2603.01441，CVPR 2026）：B2D DS 91.01/SR 74.55，单前视 InternVL2-1B，C2F 48ms（不含 CoT）；未找到官方代码/权重。
+- 事实：
+  - SparseDriveV2 的 6 相机/`bev`/硬编码 `lidar2cam/lidar2img` 仍需 fixed-rig 适配；LiDAR 只用于 pose transform，不读点云；
+  - SparseDriveV2 `bench2drive` 分支根 LICENSE 是 MIT，`main` 是 Apache-2.0，license 不一致；
+  - LinkVLA 单前视绕过 6V 缺口，但代码/权重未公开，48ms 不含 CoT；
+  - 当前 S7 首选仍是 SafeDriveVLA（可跑、单前视）；SparseDriveV2 是 6V 接口完成后的强候选；LinkVLA 仅 watchlist。
+- 新增 CPU-only `test_sparsedrivev2_contract.py`：6V/bev/LiDAR transform、15×2+6→6×2、license、Python/torch/mmcv 环境。
+- 详见 `SPARSEDRIVEV2_NOTE.md`、`LINKVLA_NOTE.md`、`experiments/ad_models/README.md` 7ak/7al。
+- 本轮未跑 CARLA/GPU；未下载权重。
+
+### Round 70（本轮新增：Bench2Drive 0.0.4 validation 路线集）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，解析 B2D 0.0.4 的 `bench2drive220.xml` 与 `bench2drive_0.0.4_val.xml`。
+- 事实：
+  - 两者各有 220 条，但 **route id 只有 2/220 重叠**（`4183`、`26990`）；
+  - 旧集：44 场景 × 5 条，Town12/Town13 = 104/47；
+  - 新 0.0.4 val：42 场景，1–12 条不等，Town12/Town13 = 130/41；
+  - B2D 仓库默认分支已是 `0.0.4`，不是 `main`；
+  - 0.0.4 表 SimLingo 86.55/70.45、LEAD 95.59/87.28；旧表 SafeDriveVLA 87.29、SparseDriveV2 89.15、LinkVLA 91.01，**不能直接横比**。
+- 新增 CPU-only `test_b2d_004_val_overlap.py`：220/220、2 条重叠、town/scenario 分布、README/v004 关键行。
+- 结论：S7 选型必须固定 route XML；同一 checkpoint 在同一 0.0.4 220 上重跑后才能重排。旧 220 结果只作为旧集内部参考。
+- 详见 `BENCH2DRIVE_004_VAL.md`、`experiments/ad_models/README.md` 7am。
+- 本轮未跑 CARLA/GPU；只读 XML/README + CPU 解析。
+
+### Round 71（本轮新增：SimLingo 输出适配）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SimLingo `agent_simlingo.py` / `DrivingAdaptor` / `config_simlingo_base.py` 的输出语义。
+- 事实：
+  - `pred_speed_wps` 是 **10×2 ego-frame 位置，0.25s 间隔**，覆盖 2.5s；
+  - `pred_route` 是 **20×2 转向参考**，不是 6×2 轨迹；
+  - `control_pid` 用 `speed_waypoints[0]`/`[2]` 估 desired speed（`one_second=4`、`half_second=2`）；
+  - 6×2 适配：取 speed wps 索引 `[1,3,5,7,9]` 得 0.5–2.5s，再线性外推 3.0s；
+  - 8m/s 匀速示例：2m/0.25s → 采样 4/8/12/16/20m，外推 24m。
+- 新增 CPU-only `test_simlingo_output_adapter.py`：shape、0.5s 采样、3.0s 外推、route 只作转向、sign 保持。
+- 结论：SimLingo 输出 trajectory 适配已完成 CPU 检查；输入侧 FOV110/裁剪/dynamic preprocess 仍需 smoke。SimLingo 仍是 baseline，不是 S7 首选。
+- 详见 `SIMLINGO_OUTPUT_ADAPTER.md`、`experiments/ad_models/README.md` 7an。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU 检查。
+
+### Round 72（本轮新增：SparseDriveV2 fixed-rig 标定）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 fixed-rig 6 相机与 SparseDriveV2 B2D 的相机名/FOV/K/外参。
+- 事实：
+  - 6 个相机名完全匹配（顺序不同，可按 name 重排）；
+  - fixed-rig 前/侧 FOV≈64.3–65.0，SparseDriveV2 用 70；后视 fixed-rig≈89.3，SparseDriveV2 用 110；
+  - fixed-rig fx：前/侧≈1256–1273，后视≈809；SparseDriveV2：前/侧 1142.5，后视 560.2；
+  - 后视 fx 差约 44%，FOV 差约 20.7°；
+  - fixed-rig 无 512×512 FOV50 `bev`；SparseDriveV2 必须合成；
+  - `lidar2ego`/`lidar2cam` 也要按 fixed-rig 外参替换。
+- 新增 CPU-only `test_sparsedrivev2_fixed_rig_calib.py`：6/6 名称、FOV/K 表、lidar2img 3×4、bev 缺失。
+- 结论：SparseDriveV2 不是 6V drop-in；先做 fixed-rig 标定/投影 smoke，再上 CARLA。FOV 分布差异是精度风险。
+- 详见 `SPARSEDRIVEV2_FIXED_RIG_CALIB.md`、`experiments/ad_models/README.md` 7ao。
+- 本轮未跑 CARLA/GPU；只读 JSON/源码 + CPU 检查。
+
+### Round 73（本轮新增：S7 FOV mismatch）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，量化 fixed-rig 与 S7 候选的 FOV 差异。
+- 事实：
+  - fixed-rig 前/侧 FOV **64.31–64.96°**，后视 **89.34°**；
+  - SafeDriveVLA / SimLingo 前视 **110°**；20m 处水平覆盖 **57.13m vs 25.27m = 2.26×**；
+  - SparseDriveV2 / ORION / MindDrive / Orion-Lite 前/侧 **70°**，20m 覆盖 **28.01m = 1.11×**；
+  - 后视 110° vs 89.34°，覆盖 **57.13m vs 39.54m = 1.44×**；
+  - resize 不改变 FOV，crop 只会更窄；fixed-rig 没有 110° 前视。
+- 新增 CPU-only `test_s7_fov_mismatch.py`：fixed-rig FOV、模型 FOV、20m 覆盖、2.26×/1.11×/1.44×。
+- 结论：SafeDriveVLA/SimLingo 的“单前视”优势仍受 110° vs 64.56° 大分布差影响；SparseDriveV2/ORION 的 front/side 70° 更接近 fixed-rig。S7 选择要同时看 FOV + 6V 接口 + 分数/延迟。
+- 详见 `S7_FOV_MISMATCH.md`、`experiments/ad_models/README.md` 7ap。
+- 本轮未跑 CARLA/GPU；只读 JSON/源码 + CPU 计算。
+
+### Round 74（本轮新增：SparseDriveV2 BEV gap）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SparseDriveV2 `bev` 与 fixed-rig/SDK 现有 BEV。
+- 事实：
+  - SparseDriveV2 `bev`：512×512 RGB、FOV50、z=50、pitch=-90；
+  - fixed-rig JSON 无 `bev`；
+  - SDK `ivfc_bev`：**(6,256,256) float32**，`camera_occupancy/camera_depth/camera_valid` 等；
+  - SDK `bev.py`：256×256、4 px/m、1ch LiDAR histogram；
+  - 三者形状/语义不兼容，不能改名/reshape 复用。
+- 新增 CPU-only `test_sparsedrivev2_bev_gap.py`：512 vs 256、RGB vs 6ch float、fixed-rig 无 bev。
+- 结论：SparseDriveV2 需要新增 512×512 RGB BEV 渲染器，或改模型去掉 `bev`；这是第三个独立 blocker（6V 接口、FOV/K、bev）。
+- 详见 `SPARSEDRIVEV2_BEV_GAP.md`、`experiments/ad_models/README.md` 7aq。
+- 本轮未跑 CARLA/GPU；只读源码/JSON + CPU 检查。
+
+### Round 75（本轮新增：SparseDriveV2 输出坐标系）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 `lat_reg_final` 的坐标轴顺序与 AutoMoT 转换。
+- 事实：
+  - stage2 `path_mode="ego"`；
+  - `get_future_waypoints(mode="ego")` 里 `xy = next2cur_lidar[[1,0],3]`，`xy[0] *= -1` → `[left, forward]`；
+  - `control_pid()` 的 `angle = 90 - atan2(aim[1], aim[0])` 只有 `aim[0]=lateral, aim[1]=forward` 才成立；
+  - 所以 `lat_reg_final` 是 **15×2 [lateral, forward]**，不是 [forward, lateral]；
+  - AutoMoT 需要 `[forward, lateral] = [lat[:,1], -lat[:,0]]`（左/右符号仍待单帧 smoke）。
+- 新增 CPU-only `test_sparsedrivev2_output_frame.py`；修正 `test_sparsedrivev2_contract.py` 的换轴/重采样。
+- 结论：若把 raw 15×2 直接当 AutoMoT [forward, lateral]，轨迹会旋转 90°；这是 SparseDriveV2 adapter 的必须修正项。
+- 详见 `SPARSEDRIVEV2_NOTE.md`、`experiments/ad_models/README.md` 7ar。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU 检查。
+
+### Round 76（本轮新增：SparseDriveV2 速度单位）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，确认 `lon_reg_final` 的单位与积分方式。
+- 事实：
+  - `get_vel_seq()`：`vel = dist / (end - start)`，`end-start=0.5s`；
+  - 因此 `lon_reg_final` 是 **m/s**，不是位移/累计距离；
+  - 6 个值对应 0.5s 间隔；距离 = `cumsum(speed * 0.5)`；
+  - `control_pid` 直接把 `lon_reg_final[0]` 当 m/s 目标，与 `speed` 比较。
+- 新增 CPU-only `test_sparsedrivev2_speed_units.py`：`vel=dist/0.5`、6×5m/s → 15m、PID m/s。
+- 结论：之前的“0.5s 速度积分”假设确认成立；不要当位移或累计距离。左/右符号仍是独立 sign smoke。
+- 详见 `SPARSEDRIVEV2_NOTE.md`、`experiments/ad_models/README.md` 7as。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU 检查。
+
+### Round 77（本轮新增：SimLingo 输入预处理）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SimLingo 的 JPEG20、BGR→RGB、底部 30% 裁剪、InternVL2 dynamic preprocess。
+- 事实：
+  - fixed 1600×900 → 裁 30% → 1600×630（aspect 2.54）→ target ratio (2,1) → 2 张 896×448；
+  - training 1024×512 → 裁 30% → 1024×359（aspect 2.85）→ 同样 (2,1) → 2 张 896×448；
+  - `use_global_img=False` → 无 thumbnail；若 True 会多一张 448×448；
+  - FOV 仍是 fixed-rig 64.56° vs SimLingo 110°；resize/crop 不能加宽。
+- 新增 CPU-only `test_simlingo_input_preprocess.py`：裁剪、ratio、tiles、FOV。
+- 结论：输入 tensor 形状兼容，FOV 才是硬 blocker；SimLingo 仍只是 baseline。
+- 详见 `SIMLINGO_INPUT_PREPROCESS.md`、`experiments/ad_models/README.md` 7at。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU 检查。
+
+### Round 78（本轮新增：LEAD/TFv6 传感器 rig gap）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 LEAD/TFv6 的 `av_sensor_setup()` 与 fixed-rig。
+- 事实：
+  - LEAD 期望 **2 LiDAR**：同一位置 `[0,0,2.5]`，yaw -90/-270；
+  - LEAD 期望 **4 radar**：x=±2.6、z=0.60，yaw -45/45/135/225；
+  - fixed-rig 实际 **1 LiDAR**：`LIDAR_TOP` x≈-0.45、z≈1.81、yaw≈-0.12°；
+  - fixed-rig 实际 **5 radar**：x≈2.018/1.028/-1.956，位置/yaw 都不同；
+  - S7 学生不是 drop-in；S5 教师不受影响（特权 BEV/场景控制，传感器只记录）。
+- 新增 CPU-only `test_lead_tfv6_sensor_gap.py`：2L vs 1L、4R vs 5R、LiDAR/radar 位置/yaw。
+- 结论：LEAD/TFv6 作为 S5 教师继续可用；作为 S7 学生适配成本高，不优先。
+- 详见 `LEAD_TFV6_SENSOR_GAP.md`、`experiments/ad_models/README.md` 7au。
+- 本轮未跑 CARLA/GPU；只读源码/JSON + CPU 检查。
+
+### Round 79（本轮新增：SparseDriveV2 lidar2ego）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SparseDriveV2 硬编码 `lidar2ego` 与 fixed-rig `LIDAR_TOP`。
+- 事实：
+  - SparseDriveV2 硬编码 `lidar2ego` 平移 `(-0.39,0,1.84)`、yaw **-90°**；
+  - fixed-rig `LIDAR_TOP` 平移 `(-0.4499,0,1.8068)`、yaw **-0.12°**；
+  - 差：dx≈0.060m、dz≈0.033m、dyaw≈89.9°；
+  - `lidar2ego` 参与 `ego2global/global2ego`，不替换会让 ego/route 方向错 90°；
+  - 必须用 `T_actor_from_sensor_carla`，并与 `fixed_rig_lidar2img.json` 保持一致。
+- 新增 CPU-only `test_sparsedrivev2_lidar2ego.py`：硬编码 vs rig、平移/yaw 差、替换矩阵。
+- 结论：SparseDriveV2 fixed-rig 适配新增一个纯 CPU 可修的 90° 错误；不修就不能上 CARLA。
+- 详见 `SPARSEDRIVEV2_LIDAR2EGO.md`、`experiments/ad_models/README.md` 7av。
+- 本轮未跑 CARLA/GPU；只读源码/JSON + CPU 检查。
+
+### Round 80（本轮新增：Bench2Drive-Speed 环境）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **Bench2Drive-Speed** 环境调研。
+- 事实：
+  - 2,100 CARLA scenarios；target speed（km/h）+ overtake/follow；
+  - License **CC-BY-NC-ND**：只能评测/研究，不能衍生/再分发/混训练；
+  - `get_planned_speed()` 返回最近 `SpeedPlanNode` 的 km/h 或 `None`；
+  - `set_overtake(bool)` / `do_overtake`；
+  - `route_speed.py` 的 `speed_config.start/end` 是归一化路线比例，默认 30 km/h；
+  - TCP-Speed 把 km/h → m/s（/3.6）、再 /12 归一化；
+  - S7 `ModelInput` 只有当前 `speed`（m/s），没有 `target_speed`/`overtake`，接入需扩展。
+- 新增 CPU-only `test_b2d_speed_contract.py`：README/接口/route_speed/TCP/ModelInput gap。
+- 结论：Bench2Drive-Speed 是 S7 速度可控性的评测协议，但 license 限制强；短期不影响模型选择。
+- 详见 `BENCH2DRIVE_SPEED_NOTE.md`、`experiments/ad_models/README.md` 7aw。
+- 本轮未跑 CARLA/GPU；只读源码/README + CPU 检查。
+
+### Round 81（本轮新增：BLUE 论文）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **BLUE** 论文调研。
+- 事实：
+  - Bosch Research，arXiv 2606.08684，EMNLP 2026；
+  - SimLingo 系单前视 VLA + **0.11M 参数 MLP gate**；
+  - gate 按帧决定是否激活语言生成，否则直接出 waypoint；
+  - B2D **DS 90.58 / SR 76.18**（leaderboard 表；项目页 76.2% SR）；
+  - Longest6 v2 DS 36；2.54× 推理加速；相对 backbone +8.9% SR；
+  - 代码/权重“will be fully released”，截至 2026-12-12 **未发布**。
+- 结论：BLUE 是强单前视候选，但 paper-only；不能替代 SafeDriveVLA 做 smoke。FOV 很可能仍是 SimLingo 110°，fixed-rig 64.56° 风险仍在。
+- 详见 `BLUE_NOTE.md`、`experiments/ad_models/README.md` 7ax。
+- 本轮未跑 CARLA/GPU；只读论文/项目页。
+
+### Round 82（本轮新增：LEAD/TFv6 训练可行性）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 LEAD/TFv6 CARLA 训练配置与 3090 可行性。
+- 事实：
+  - CARLA 模式 **31 epochs**，非 debug **batch 64**；
+  - **bf16**、`torch.compile`、`channel_last`、`prefetch=16`、无 ZeRO；
+  - 既有全量训练记录 **4×H100 80GB = 320GB**；
+  - 3090 24GB 的 memory-only batch proxy ≈ **4.8**；
+  - 31 epochs × 8,930 routes = **276,830 route-epochs**。
+- 新增 CPU-only `test_lead_tfv6_train_feasibility.py`：配置值、聚合显存、batch proxy、route-epochs。
+- 结论：3090 只适合推理/小规模子集微调，不适合全量训练；LEAD 仍优先作为 S5 教师。
+- 详见 `LEAD_TFV6_TRAIN_FEASIBILITY.md`、`experiments/ad_models/README.md` 7ay。
+- 本轮未跑 CARLA/GPU；只读配置 + CPU 估算。
+
+### Round 83（本轮新增：Bench2Drive Dev10）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，解析 Dev10 与旧/新 220 的 route id。
+- 事实：
+  - Dev10 共 **10 条**；
+  - 旧 `bench2drive220.xml` 重叠 **10/10**；
+  - 新 `bench2drive_0.0.4_val.xml` 重叠 **0/10**；
+  - Dev10 是旧 220 的快速 ablation 子集，不能替代 0.0.4 val。
+- 新增 CPU-only `test_b2d_dev10_overlap.py`：10 条 id、旧/新重叠。
+- 结论：S7 若固定 0.0.4，必须另选 10 条子集或跑完整 220；不能复用 Dev10。
+- 详见 `BENCH2DRIVE_DEV10.md`、`experiments/ad_models/README.md` 7az。
+- 本轮未跑 CARLA/GPU；只读 XML + CPU 检查。
+
+### Round 84（本轮新增：SparseDriveV2 BEV 接口）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 `ModelInput`/remote 是否有 512×512 RGB 俯视 `bev` 字段。
+- 事实：
+  - `bev_rgb` 是**前视 RGB**，remote 编码为 [384,1024,3]，给 AutoMoT BEV encoder；
+  - `lidar_bev` 是 (1,256,256)；
+  - `ivfc_bev_grid` 是 (6,256,256) occupancy/depth/valid；
+  - 没有 `bev_image`/`bev_camera`/top-down 字段；
+  - SparseDriveV2 需要 512×512 RGB FOV50 俯视 `bev`。
+- 新增 CPU-only `test_sparsedrivev2_bev_interface.py`：字段/形状/语义 gap。
+- 结论：`bev` 不是模型 adapter 能单独解决的，必须新增 `ModelInput` 字段 + remote 协议，或改模型去掉 `bev`。
+- 详见 `SPARSEDRIVEV2_BEV_INTERFACE.md`、`experiments/ad_models/README.md` 7ba。
+- 本轮未跑 CARLA/GPU；只读 SDK/源码 + CPU 检查。
+
+### Round 85（本轮新增：GraphPilot × SimLingo）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **GraphPilot** 论文/代码调研。
+- 事实：
+  - WACV 2027，arXiv 2511.11266，Apache-2.0；
+  - 训练时注入 ego-centric CARLA scene graph（SG10），测试时用未修改的 SimLingo agent，**零测试时开销**；
+  - SimLingo B2D **DS 87.4→88.9 / SR 0.72→0.73**；
+  - `graphpilot` 包 + SimLingo `training.patch` + `scene_graph_fine_tuning.yaml`；
+  - 需要 SimLingo fine-tune + CARLA scene graph；**没有预训练 SG10 checkpoint**；
+  - FOV 仍是 SimLingo 110°，fixed-rig 64.56° 风险不变。
+- 新增 CPU-only `test_graphpilot_contract.py`：license/结果/SG10/patch/API。
+- 结论：GraphPilot 是 SimLingo 的训练增强路线，不是新推理后端；可进训练增强 watchlist，优先级低于 SafeDriveVLA/SparseDriveV2 smoke。
+- 详见 `GRAPHPILOT_NOTE.md`、`experiments/ad_models/README.md` 7bb。
+- 本轮未跑 CARLA/GPU；只读 README/patch/代码 + CPU 检查。
+
+### Round 86（本轮新增：SparseDriveV2 标定包）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把 fixed-rig K/lidar2cam/lidar2img/lidar2ego 打包成 SparseDriveV2 格式。
+- 产物：`experiments/ad_models/sparsedrivev2_fixed_rig_calib.json`；
+- 事实：
+  - 6 相机按 SparseDriveV2 顺序；
+  - `cam_intrinsic` 3×3、`lidar2cam` 4×4、`lidar2img` 3×4；
+  - `K4 @ lidar2cam == lidar2img`，max diff 0；
+  - `lidar2ego` 与 rig `LIDAR_TOP` 完全一致；
+  - **不包含 512×512 RGB `bev`**。
+- 新增 `build_sparsedrivev2_fixed_rig_calib.py` + `test_sparsedrivev2_calib_package.py`。
+- 结论：标定包可替换 agent 的 K/lidar2cam/lidar2img/lidar2ego；但 FOV/bev/6V 接口/换轴仍需处理。
+- 详见 `SPARSEDRIVEV2_CALIB_PACKAGE.md`、`experiments/ad_models/README.md` 7bc。
+- 本轮未跑 CARLA/GPU；只读 JSON + CPU 打包/校验。
+
+### Round 87（本轮新增：S5 construction 类型代理）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，实现并测试 S5 `trafficcone01`/`streetbarrier` 到 LEAD construction cone/warning 的代理映射。
+- 事实：
+  - S5 类型：`trafficcone01` → cone，`streetbarrier` → warning；
+  - 代理距离 = cone/warning 距离均值；
+  - 35m 在 (25,50) 内，speed_limit 50 → target 10；
+  - 只有 cone 或只有 warning → `inf` → 不减速；
+  - 20m/60m/25m/50m 不触发。
+- 新增 CPU-only `test_s5_construction_proxy.py`：类型集合、距离、25–50m 减速。
+- 结论：teacher-side 类型映射足以让距离/减速逻辑工作；不需改 prop 名字/123D 标签；仍需 CARLA 运行时确认。
+- 详见 `S5_CONSTRUCTION_PROXY.md`、`experiments/ad_models/README.md` 7bd。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU 逻辑检查。
+
+### Round 88（本轮新增：SparseDriveV2 `bev` 仅可视化）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，对 SparseDriveV2 `bench2drive` 完整源码做 `bev_img` 消费者扫描。
+- 事实：
+  - 完整源码只有 2 处 `bev_img`：agent 写入 + `BEVCamRender` 读取；
+  - `model/`、`dataset/`、`configs/` 对 `bev_img`/`bev2img`/`bev_intrinsic`/`bev_extrinsic` 引用数为 **0**；
+  - `BEVCamRender` 由 `plot_choices["bevcam_pred"]` 门控；关闭后不读 `bev_img`；
+  - 当前 agent 仍无条件读 `input_data['bev']` 并写 `results["bev_img"]`，隔离 fork 需加 `use_bev_cam` guard；
+  - `bev` 相机 512×512、fx=548.994、FOV50、z=50、pitch=-90，只是可视化 framing。
+- 新增 CPU-only `test_sparsedrivev2_bev_vis_only.py`：完整快照 grep + 门控 + guard 模拟 + FOV。
+- 结论：**不需要新增 `ModelInput.bev_image`，也不需要 512×512 相机**；SparseDriveV2 剩余适配为 6V 接口、FOV/K、`lidar2ego`、输出换轴/速度/6×2、license。原 `SPARSEDRIVEV2_BEV_INTERFACE.md` 的“必须扩协议/改模型”结论已被修正。
+- 详见 `SPARSEDRIVEV2_BEV_VIS_ONLY.md`、`experiments/ad_models/README.md` 7be。
+- 本轮未跑 CARLA/GPU；只读完整源码快照 + CPU 扫描。
+
+### Round 89（本轮新增：SparseDriveV2 no-BEV patch）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把 Round 88 的结论落成最小隔离 patch。
+- 产物：`experiments/ad_models/sparsedrivev2_nobev.patch`、`test_sparsedrivev2_nobev_patch.py`。
+- 改动：
+  - `self.use_bev_cam = False`；
+  - `bevcam_pred = self.use_bev_cam`；
+  - `if IS_BENCH2DRIVE and self.use_bev_cam:` 才请求 `bev`；
+  - `tick()` 只在 guard 内读 `input_data['bev']`；
+  - `run_step()` 只在 guard 内写 `bev_img/bev2img/bev_extrinsic/bev_intrinsic`。
+- CPU-only 校验：patch 干净应用；文本 + AST 检查通过；行数 +8；其余逻辑不变。
+- 结论：fixed-rig 可去掉 512×512 FOV50 `bev` 相机；SparseDriveV2 剩余适配为 6V 接口、FOV/K、`lidar2ego`、输出换轴/速度/6×2、license。**未跑 CARLA，运行时仍需 smoke。**
+- 详见 `SPARSEDRIVEV2_NOBEV_PATCH.md`、`experiments/ad_models/README.md` 7bf。
+- 本轮未跑 CARLA/GPU；只读 agent + CPU patch/AST 校验。
+
+### Round 90（本轮新增：SpaceDrive / BEVDriver）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增两个 VLM 驾驶模型的代码/契约检查。
+- **SpaceDrive**（CVPR 2026，arXiv 2512.10719，MIT，7B）：
+  - 论文声称 Bench2Drive 闭环 **DS 78.02**；
+  - 公开仓库只有 **nuScenes 开环**训练/评测代码；`tree_paths.txt` 无 `leaderboard/`、`team_code/`、`bench2drive/`、`carla/`；
+  - 环境 Python3.9 + torch2.1.1 + mmcv-full1.7.2 + CUDA11.8；
+  - 权重 7B HF；无 B2D agent，不能直接跑 IVFC/S7。
+- **BEVDriver**（IROS 2025，Apache-2.0）：
+  - CARLA **0.9.10.1** + LangAuto，不是 Bench2Drive；
+  - 4 相机 FOV100（front 1200×900；left/right/rear 400×300）+ 1 LiDAR + IMU/GNSS/SPEED，无 radar；
+  - Llama-7B；fixed-rig 是 6V 1600×900 FOV64.3–65.0，4V→6V、FOV100→64.5、0.9.10.1→0.9.16 多重差异；
+  - 不作为 S5 教师/S7 首选，只参考 BEV+LLM 思路。
+- 新增 CPU-only `test_spacedrive_bevdriver_contract.py`：license/版本/传感器/仓库路径。
+- 结论：两者都进 watchlist；不改变 S7 顺序（SafeDriveVLA → SparseDriveV2 → Orion-Lite/MindDrive/ORION → SimLingo）。
+- 详见 `SPACEDRIVE_BEVDRIVER_NOTE.md`、`experiments/ad_models/README.md` 7bg。
+- 本轮未跑 CARLA/GPU；只读 README/docs/agent + CPU 扫描。
+
+### Round 91（本轮新增：SparseDriveV2 输出适配）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 SparseDriveV2 planning 输出配置与 decoder。
+- 关键事实：
+  - `lat_fut_ts=15`，`lat=dict(interval=1, num_pts=15, anchor="path_1m_pts_15_*")`；
+  - `lat_reg_final` 是 **15 个 1m 间隔的空间路径点** `[lateral, forward]`，不是 15 个时间点；
+  - `lon_fut_ts=6`，`time_points` 为 0.5s 间隔；`lon_reg_final` 是 **6 个 m/s 速度**；
+  - `pid_controller.py` 直接读这两个 key。
+- 正确转换：换轴/符号 `[forward, lateral]=[lat[:,1], -lat[:,0]]` → 前置 ego 原点 → `d_k=cumsum(v*0.5)` → 在路径上按距离插值（超出 15m 线性外插，匹配上游 `interp_traj.py`）。
+- 新增 `sparsedrivev2_output_adapter.py` + `test_sparsedrivev2_output_adapter.py`：
+  - 直路 5m/s → 2.5..15m；
+  - 零速 → 原点；
+  - 20m/s → 10..60m 外插；
+  - 变速/曲线与上游逐点一致；
+  - 形状错误抛 `ValueError`。
+- 结论：15×2 + 6 speed → 6×2 @0.5s **不能直接 15→6 降采样**；参考实现已就绪。**未跑 CARLA，左/右符号/控制一致性仍待 smoke。**
+- 详见 `SPARSEDRIVEV2_OUTPUT_ADAPTER.md`、`experiments/ad_models/README.md` 7bh。
+- 本轮未跑 CARLA/GPU；只读配置/decoder + CPU 实现/校验。
+
+### Round 92（本轮新增：MemoryDrivoR / DrivoR）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **MemoryDrivoR**（NeurIPS 2026，AGPL-3.0）代码/契约检查。
+- 事实：
+  - 有真实 CARLA/Bench2Drive agent（`bench2drive/scripts/b2d/drivor_b2d_agent.py`）和 checkpoint；
+  - B2D 论文 **DS 34.7 / SR 9.5**；base DrivoR* **61.0 / 30.5**；
+  - 4 相机：front/left/right FOV70，back FOV110；无 LiDAR/radar/map；TOP_DOWN 是 debug；
+  - checkpoint 310.1MB，memory bank **22.2GB**；
+  - 环境 Python3.10 + CARLA + Bench2Drive/Bench2DriveZoo。
+- 性质：**审计基线**，用历史记忆而非当前场景；论文目标是证明 benchmark 可被记忆刷分，不是生产模型。
+- 结论：**AGPL-3.0 + 低 B2D + 22.2GB memory bank + 4V/FOV70-110**，只进 watchlist；不是 S7/S5 候选。
+- 新增 CPU-only `test_memorydrivor_contract.py`：license/指标/传感器/路径。
+- 详见 `MEMORYDRIVOR_NOTE.md`、`experiments/ad_models/README.md` 7bi。
+- 本轮未跑 CARLA/GPU；只读 README/docs/agent + CPU 扫描。
+
+### Round 93（本轮新增：S7 6V 相机包原型）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 SDK `Observation`/`ModelInput`/remote 的相机字段。
+- 事实：
+  - `Observation.cameras: dict[str, np.ndarray]` **已存在**；
+  - `ModelInput` 只有 `rgb_sequence`/`bev_rgb`/`lidar_bev`，**没有 `cameras`**；
+  - remote payload 也没有 6V 相机字段。
+- 新增 `sparsedrivev2_camera_bundle.py` + `test_sparsedrivev2_camera_bundle.py`：
+  - 6 路 JPEG20 + 每路 K 3×3 / lidar2img 3×4 + 帧元数据；
+  - 二进制容器（magic + header + meta JSON + 长度前缀 JPEG），无 base64；
+  - fixed-rig 顺序 `FRONT/FRONT_RIGHT/FRONT_LEFT/BACK/BACK_LEFT/BACK_RIGHT`；
+  - 随机噪声图 6 路 payload 1.68MB，metadata overhead 2448B；
+  - K/lidar2img/JPEG roundtrip、重复/损坏/截断拒绝。
+- 结论：采集侧 `Observation.cameras` 已有；缺口只在 `ModelInput` + remote。原型可作为 `cameras` 字段/二进制 payload 的参考实现，**本轮未改 SDK**。
+- 详见 `S7_CAMERA_BUNDLE_PROTO.md`、`experiments/ad_models/README.md` 7bj。
+- 本轮未跑 CARLA/GPU；只读 contracts/remote + CPU 编码/解码校验。
+
+### Round 94（本轮新增：AlignDrive）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **AlignDrive**（NeurIPS 2026，MIT）代码/契约检查。
+- 事实：
+  - B2D **DS 89.07 / SR 73.18 / Efficiency 212.07 / Comfort 16.86**（论文，Think2Drive expert 组）；
+  - 6 相机 1600×900：front/left/right/back-left/back-right FOV70，back FOV110；LiDAR 仅 pose（`use_lidar=False`）；IMU/GNSS/SPEED；
+  - 另有 512×512 FOV50 BEV debug 相机，agent 只用于保存可视化；
+  - 输出 **15×2 @ 2m/5Hz**（`spatial_interval_2_traj`/`temporal_interval_2_traj`），控制只用前 **6** 个；**不是 6×2 @0.5s**；
+  - CARLA **0.9.15**、Python **3.8**、mmdet 2.28.2、PyTorch/MMCV/FlashAttention 单独安装；
+  - checkpoint 为 Google Drive 链接，大小/3090 显存/延迟**未实测**。
+- 与 fixed-rig：6V 名字匹配，但 FOV70 vs 64.3–65.0、后视 110 vs 89.3；front x0.80 vs 0.307、back x-2.0 vs -1.365、z1.60 vs 1.48–1.55。
+- 结论：**MIT + 6V + 89.07/73.18**，是新的 S7 强候选；但需要输出 adapter（2m/5Hz→6×2 @0.5s）、6V 接口、FOV/K/`lidar2ego`，并先做 checkpoint/VRAM smoke。
+- 新增 CPU-only `test_aligndrive_contract.py`：license/指标/传感器/输出/安装。
+- 详见 `ALIGNDRIVE_NOTE.md`、`experiments/ad_models/README.md` 7bk。
+- 本轮未跑 CARLA/GPU；只读 README/docs/agent/config + CPU 扫描。
+
+### Round 95（本轮新增：AlignDrive 输出适配）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 AlignDrive planning 输出语义并实现 adapter。
+- 关键事实：
+  - `waypoints_timestep = temporal_stride / 10.0 = 0.2s`（5Hz）；
+  - `waypoints` 在 closed-loop 下由差分再 `np.cumsum` 成 **15×2 绝对位置**；
+  - 15 点 × 0.2s = **3.0s**；`valid_waypoints=6` 只是 PID 只用前 6 个；
+  - 不是 SparseDriveV2 的 1m 空间路径，**不需要速度积分**。
+- 正确转换：`[forward, lateral]=[wp[:,1], -wp[:,0]]` → 源时间 0.2..3.0s → 目标 0.5..3.0s → `np.interp`。
+- 新增 `aligndrive_output_adapter.py` + `test_aligndrive_output_adapter.py`：
+  - 5m/s → 2.5..15m；10m/s → 5..30m；零速 → 原点；
+  - 横向 +1 → 输出 -1；曲线与手写插值一致；
+  - 形状/超 horizon 抛 `ValueError`。
+- 结论：AlignDrive 15×2 @5Hz → 6×2 @0.5s 用**时间插值**即可，不能复用 SparseDriveV2 的 speed-integration adapter。**未跑 CARLA，sign/位置 smoke 仍待做。**
+- 详见 `ALIGNDRIVE_OUTPUT_ADAPTER.md`、`experiments/ad_models/README.md` 7bl。
+- 本轮未跑 CARLA/GPU；只读 agent/module/config + CPU 实现/校验。
+
+### Round 96（本轮新增：AlignDrive 环境兼容性）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 AlignDrive 的 `reference-environment.json` / `INSTALL.md` 与 SparseDriveV2 环境。
+- 事实：
+  - AlignDrive：Python **3.8.0**、torch **1.13.0+cu116**、torchvision **0.14.0+cu116**、mmcv-full **1.7.1**、mmdet **2.28.2**、flash-attn **2.3.2**（cu116/torch1.13/abiFALSE wheel）、CUDA **11.6**、CARLA **0.9.15**（cp38）；
+  - SparseDriveV2：Python3.8、torch **2.0.1+cu118**、torchvision **0.15.2+cu118**、mmcv1.7.1；
+  - 两者不能共用 env；flash-attn wheel 绑定 torch1.13/cu116，降级/混装会 import 失败；
+  - `projects_sp/mmdet3d_plugin/ops` 需 CUDA11.6 编译；
+  - checkpoint 是 Google Drive 链接，大小/3090 显存/延迟未实测。
+- 新增 CPU-only `test_aligndrive_env.py`：版本/flash-attn/CARLA/与 SparseDriveV2 冲突。
+- 结论：AlignDrive 必须独立 `aligndrive` conda env；不要 co-install 到 SparseDriveV2/SafeDriveVLA 的 torch2.x 环境。3090 推理可行但未实测。
+- 详见 `ALIGNDRIVE_ENV.md`、`experiments/ad_models/README.md` 7bm。
+- 本轮未跑 CARLA/GPU；只读 env JSON/INSTALL + CPU 扫描。
+
+### Round 97（本轮新增：HiP-AD）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **HiP-AD**（ICCV 2025，Apache-2.0）代码/契约检查。
+- 事实：
+  - B2D **DS 86.77 / SR 69.09**（论文）；
+  - 6 相机 1600×900：front/left/right/back-left/back-right FOV70，back FOV110；
+  - **无 LiDAR/radar 传感器**（只用硬编码 `lidar2img/lidar2ego` 做几何）；IMU/GNSS/SPEED；512×512 BEV debug；
+  - 输出 `plan_speed_5hz` **6×2 @5Hz（1.2s）** + `plan_spat_2m`；不是 6×2 @0.5s（3s）；
+  - checkpoint 是 **GitHub release 直链** `hipad_stage2.pth`；
+  - 环境 Python3.8 + torch1.13.0+cu117 + torchvision0.14.0+cu117 + mmcv1.7.1 + mmdet2.28.2 + flash-attn2.7.0.post2 + CARLA0.9.15。
+- 与 fixed-rig：6V 名字匹配，但 FOV70 vs 64.3–65.0、后视 110 vs 89.3；front x0.80 vs 0.307、back x-2.0 vs -1.365。
+- 结论：**Apache-2.0 + camera-only + 直链 checkpoint**，是 AlignDrive 的备用候选；但分数低约 2.3 DS / 4.1 SR，horizon 只有 1.2s，需要外推/适配。
+- 新增 CPU-only `test_hipad_contract.py`：license/指标/传感器/输出/环境。
+- 详见 `HIPAD_NOTE.md`、`experiments/ad_models/README.md` 7bn。
+- 本轮未跑 CARLA/GPU；只读 README/requirements/agent/config + CPU 扫描。
+
+### Round 98（本轮新增：HiP-AD 输出适配）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 HiP-AD `plan_speed_5hz` 输出语义并实现 adapter。
+- 关键事实：
+  - `plan_speed_5hz` 是 **6×2 绝对位置**，5Hz（0.2s），horizon **1.2s**；
+  - `plan_spat_2m` 是另一条 2m 空间分支；PID 同时用两者；
+  - 不是 6×2 @0.5s（3s）；后 1.8s 没有观测。
+- 转换：`[forward, lateral]=[wp[:,1], -wp[:,0]]` → 前 1.2s 时间插值 → 后 1.8s 用最后一段常速度外推。
+- 新增 `hipad_output_adapter.py` + `test_hipad_output_adapter.py`：
+  - 5m/s → 2.5..15m；10m/s → 5..30m；零速 → 原点；
+  - 横向 +1 → 输出 -1；曲线常速度外推；
+  - 形状错误抛 `ValueError`。
+- 结论：HiP-AD 只能做备用；前 1.2s 可信，后 1.8s 是外推；AlignDrive 的真实 3s 输出更优。**未跑 CARLA，sign/位置 smoke 仍待做。**
+- 详见 `HIPAD_OUTPUT_ADAPTER.md`、`experiments/ad_models/README.md` 7bo。
+- 本轮未跑 CARLA/GPU；只读 agent/config/pid + CPU 实现/校验。
+
+### Round 99（本轮新增：S7 6V 环境矩阵）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把三个 6V 模型的依赖放在一张矩阵里核对。
+- 事实：
+  - 共同：Python3.8、CARLA0.9.15、mmcv-full1.7.1、mmdet2.28.2、numpy1.23.5；
+  - SparseDriveV2：torch **2.0.1+cu118** / torchvision **0.15.2+cu118**，不需要 flash-attn（deformable_aggregation CUDA op）；
+  - AlignDrive：torch **1.13.0+cu116** / torchvision **0.14.0+cu116** / flash-attn **2.3.2** / CUDA11.6；
+  - HiP-AD：torch **1.13.0+cu117** / torchvision **0.14.0+cu117** / flash-attn **2.7.0.post2** / CUDA11.7。
+- 结论：三套 torch/CUDA/FlashAttention 都不同，不能共用 conda env；必须一模型一环境，各自编译 CUDA ops。
+- 新增 CPU-only `test_s7_6v_env_matrix.py`：版本/共同项/三套差异。
+- 详见 `S7_6V_ENV_MATRIX.md`、`experiments/ad_models/README.md` 7bp。
+- 本轮未跑 CARLA/GPU；只读 quick_start/reference-env/requirements + CPU 扫描。
+
+### Round 100（本轮新增：Hydra-NeXt）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **Hydra-NeXt**（ICCV 2025）代码/契约检查。
+- 事实：
+  - B2D **DS 73.9 / SR 50.0**（论文）；
+  - 6 相机 1600×900 FOV70/110；**无 LiDAR/radar**；IMU/GNSS/SPEED；512×512 BEV debug；
+  - VAD 系；输出 `ego_fut_pred` **6×2** + `ctrl_waypoints` **15×2** + brake/throttle/steer 分类 + DP；
+  - 权重 HF `Zzxxxxxxxx/HydraNeXt/hydra_next.pth`；
+  - **License CC BY-NC-ND 4.0**：非商业、禁止衍生。
+- 与 fixed-rig：6V 名字匹配，但 FOV70 vs 64.3–65.0、后视 110 vs 89.3；front x0.80 vs 0.307、back x-2.0 vs -1.365。
+- 结论：**license 硬 blocker + 分数低于 6V 第一梯队 + 输出复杂**，只做 benchmark/reference，不进提交镜像，也不是 S7/S5 候选。
+- 新增 CPU-only `test_hydra_next_contract.py`：license/指标/传感器/输出。
+- 详见 `HYDRA_NEXT_NOTE.md`、`experiments/ad_models/README.md` 7bq。
+- 本轮未跑 CARLA/GPU；只读 README/LICENSE/agent/config + CPU 扫描。
+
+### Round 101（本轮新增：LEAD S5 construction patch）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把 Round 87 的 S5 类型代理落成 teacher fork patch。
+- Patch 目标：`PCLA/pcla_agents/transfuserv6/lead/expert/expert_base.py::distance_to_construction_site()`。
+- 改动：
+  - cone 集合增加 `trafficcone01`/`trafficcone02`；
+  - warning 集合增加 `streetbarrier`；
+  - 保留原生 `constructioncone`/`trafficwarning` 和“两类都出现才返回均值”的规则。
+- CPU-only 校验：
+  - patch 干净应用，+7 行；
+  - S5 cone+barrier 30/40m → 35m；
+  - 原生类型仍 35m；只有 cone/只有 warning → `inf`；
+  - `InvadingTurn` 场景 → `inf`。
+- 结论：teacher fork 可触发 25–50m 减速分支；不改主 agent/官方 SDK/route XML/123D 标签。仍需 CARLA 运行时确认。
+- 详见 `LEAD_CONSTRUCTION_PATCH.md`、`experiments/ad_models/README.md` 7br。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU patch/AST/行为校验。
+
+### Round 102（本轮新增：LEAD S5 target-speed 分支）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 `expert.py` 的 ConstructionObstacle/Accident 目标速度分支。
+- 关键事实：
+  - `speed_limit` 是 **m/s**（`get_speed_limit()` km/h / 3.6）；
+  - `>25 m/s`（>90 km/h）：25–50m → 10.0；
+  - `>20 m/s`（>72 km/h）：25–45m → 7.5；
+  - `else`（≤20 m/s，城市 30/50 km/h）：25–40m → **6.75**（`min_target_speed_limit`）。
+- 修正：此前“35m → 10”的 CPU 测试假设 `speed_limit=50` **m/s**（180 km/h），不是 S5 城市限速；S5 50 km/h + 35m 应为 **6.75**；10.0 只在 >90 km/h。
+- 影响：S5-0017 初始 gate 49.7m 在 50 km/h 下不在 25–40m 窗口，ego 接近到 <40m 才触发；运行时必须打印 `speed_limit`/distance/target speed。
+- 新增 CPU-only `test_lead_target_speed_branch.py`：三档分支/开区间/城市 6.75。
+- 结论：类型 patch 仍必要（否则 distance=inf），但不要用 10.0 作为 S5 城市场景的唯一期望。
+- 详见 `LEAD_TARGET_SPEED_BRANCH.md`、`experiments/ad_models/README.md` 7bs。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU 逻辑校验。
+
+### Round 103（本轮新增：LEAD S5 CONSTRUCTION_MESHES patch）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把 S5 类型兼容从 distance 扩展到 BEV 语义。
+- 问题：`constants.CONSTRUCTION_MESHES` 只有 `constructioncone`/`trafficwarning`；S5 `trafficcone01/02` + `streetbarrier` 不进入 `ConeAndTrafficWarning` 语义增强。
+- Patch：把 5 类加入 `CONSTRUCTION_MESHES`；保留原生类型；`EMERGENCY_MESHES`/`BIKER_MESHES` 不变。
+- CPU-only 校验：
+  - patch 干净应用，+6 行；
+  - 集合精确匹配 5 类；
+  - `expert_data.py` 仍消费 `constants.CONSTRUCTION_MESHES`。
+- 结论：S5 props 可进入语义增强；与 distance patch 独立，建议 teacher fork 同时应用、分别验证。仍需 CARLA 可视化确认。
+- 详见 `LEAD_CONSTRUCTION_MESHES_PATCH.md`、`experiments/ad_models/README.md` 7bt。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU patch/AST 校验。
+
+### Round 104（本轮新增：DriveSuprim）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **DriveSuprim**（AAAI 2026，Apache-2.0）代码/论文检查。
+- 事实：
+  - NAVSIM v1 **PDMS 93.5**（ViT-L）、v2 **EPDMS 87.1**；V2-99 86.0、R34 83.1；
+  - 论文报告 Bench2Drive **DS 83.02 / SR 60.00**；
+  - 官方仓库只有 `navsim/agents/drivesuprim`，tree 无 `bench2drive/`、`team_code/`、`carla/`；
+  - checkpoint 全是 NAVSIM（HF `alkaid-2000/DriveSuprim`）。
+- 结论：**B2D 83.02/60.00 是 paper-only，公开代码没有 B2D/CARLA agent/checkpoint**；不能复现。只进 watchlist；可借鉴 coarse-to-fine trajectory selection/reranking 思路。
+- 新增 CPU-only `test_drivesuprim_contract.py`：license/NAVSIM 指标/仓库路径/B2D paper-only。
+- 详见 `DRIVESUPRIM_NOTE.md`、`experiments/ad_models/README.md` 7bu。
+- 本轮未跑 CARLA/GPU；只读 README/LICENSE/tree + CPU 扫描。
+
+### Round 105（本轮新增：S5 teacher patch 集成）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把 distance + CONSTRUCTION_MESHES + target-speed 三块放在同一临时 PCLA 副本里验证。
+- 事实：
+  - 两个 patch 可同时 `patch -p1`，无冲突；
+  - S5 cone+barrier 30/40m → 35m；只有一类 → `inf`；
+  - `CONSTRUCTION_MESHES` 精确 5 类；
+  - 目标速度：50 km/h+35m → 6.75；30 m/s → 10.0；22 m/s → 7.5；50 km/h+45m → 不触发。
+- 新增 CPU-only `test_s5_teacher_patch_integration.py`：临时副本应用两个 patch + AST/行为 + 目标速度分支。
+- 结论：三块逻辑兼容，可一起做 S5 运行时验证；**未跑 CARLA**，仍需打印 speed_limit/distance/target speed 和语义可视化。
+- 详见 `S5_TEACHER_PATCH_INTEGRATION.md`、`experiments/ad_models/README.md` 7bv。
+- 本轮未跑 CARLA/GPU；只读源码 + CPU patch/AST/行为集成校验。
+
+### Round 106（本轮新增：S7 6V ModelInput wrapper）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把相机 bundle 接到 SDK `ModelInput` 的过渡层。
+- 产物：`s7_camera_model_input.py` + `test_s7_camera_model_input.py`。
+- 事实：
+  - `ModelInputWithCameras` 保留原 `ModelInput` 字段，附加 6 路 `CameraInput`；
+  - `CameraInput` 含 name/width/height/K 3×3/lidar2img 3×4/BGR 图；
+  - `add_cameras_to_payload` 只追加 `cameras` 二进制 blob（`ivfc_cam1`），不覆盖原 key；
+  - fixed-rig 6 路 JPEG20 随机噪声 blob 1.68MB；无 `bev`。
+- CPU-only 校验：原字段保持、6 路顺序/K/lidar2img/图像 shape、payload 合并、blob 解码。
+- 结论：不改 SDK 也能把 6V 相机带到 backend；正式方案仍需 `ModelInput.cameras` + remote 字段。未跑 CARLA。
+- 详见 `S7_CAMERA_MODEL_INPUT_WRAPPER.md`、`experiments/ad_models/README.md` 7bw。
+- 本轮未跑 CARLA/GPU；只读 contracts/remote + CPU wrapper 校验。
+
+### Round 107（本轮新增：ReCogDrive）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **ReCogDrive**（ICLR 2026，Apache-2.0）代码/论文检查。
+- 事实：
+  - 2B/8B VLM + 35M diffusion planner + DiffGRPO；
+  - NAVSIM RL **PDMS 90.8（2B）/90.4（8B）**，IL 86.5；
+  - 论文报告 Bench2Drive **DS 71.36 / SR 45.45**（Efficiency 138.18，Comfort 17.45）；
+  - README 明确：**Bench2Drive training and closed-loop evaluation pipeline remains unreleased**；
+  - tree 只有 `navsim/agents/recogdrive`，无 `bench2drive/`、`team_code/`、`carla/`；checkpoint 全 NAVSIM。
+- 结论：**B2D 71.36/45.45 是 paper-only，不可从公开仓库复现**；只进 watchlist，不是 S7/S5 候选。若复现 B2D，README 建议参考 UniDriveVLA 训练/CARLA 评测配置。
+- 新增 CPU-only `test_recogdrive_contract.py`：license/NAVSIM 指标/B2D paper-only/仓库路径。
+- 详见 `RECOGDRIVE_NOTE.md`、`experiments/ad_models/README.md` 7bx。
+- 本轮未跑 CARLA/GPU；只读 README/LICENSE/tree + CPU 扫描。
+
+### Round 108（本轮新增：S7 6V pipeline smoke）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把 6V wrapper 接到 mock backend + 官方 controller，做一次纯 CPU 管线烟雾。
+- 流程：SDK `ModelInput` → `wrap_model_input` 6 相机（K 3×3/lidar2img 3×4/BGR 900×1600）→ `Mock6VBackend` 返回 6×2 @0.5s + 20×2 route → `TrajectoryController.control()`。
+- 结果：
+  - `ModelInput` 字段保持；
+  - 6 路相机顺序/形状正确；
+  - controller 输出 `{throttle, brake, steer, reverse, hand_brake}`，throttle 0.100/brake 0/steer 0，全部 finite/in-bounds。
+- 结论：6V **数据管线**无类型/形状 blocker；不代表模型精度/CARLA 闭环。**未跑 CARLA**。
+- 新增 `test_s7_6v_pipeline_smoke.py`。
+- 详见 `S7_6V_PIPELINE_SMOKE.md`、`experiments/ad_models/README.md` 7by。
+- 本轮未跑 CARLA/GPU；只读 contracts/controller + CPU mock 烟雾。
+
+### Round 109（本轮新增：S7 `ModelInputCameras` 子类字段）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把 `cameras` 从 wrapper 提升为 `ModelInput` 子类字段（不改 SDK）。
+- 原型：`ModelInputCameras(ModelInput)` + `cameras: list[CameraInput] | None = None`；`from_model_input(base, bundle)` 复用第 106 轮 JPEG→BGR/K/lidar2img 校验。
+- 结果：
+  - `isinstance(x, ModelInput)` 为真；旧字段逐项相等；
+  - 6 路相机顺序/K 3×3/lidar2img 3×4/BGR 900×1600 保持；
+  - `dataclasses.replace(speed=6.0)` 返回子类且相机不丢；
+  - `cameras=None` 时保持旧 `ModelInput` 默认行为。
+- 结论：不改 SDK 也能让 6V backend 以 `ModelInput` 签名接收相机；remote 仍需 `cameras` blob，正式字段仍待 SDK 合并。**未跑 CARLA/GPU**。
+- 新增 `s7_model_input_cameras_field.py`、`test_s7_model_input_cameras_field.py`。
+- 详见 `S7_MODELINPUT_CAMERAS_FIELD.md`、`experiments/ad_models/README.md` 7bz。
+- 本轮未跑 CARLA/GPU；只读 contracts + CPU dataclass 语义校验。
+
+### Round 110（本轮新增：S7 remote cameras payload）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 `encode_model_input` / `add_cameras_to_payload` / `remote_model_service` 的真实 JSON 传输路径。
+- 三个缺口：
+  - `encode_model_input` 只读固定字段，`ModelInputCameras.cameras` 被丢弃；
+  - `add_cameras_to_payload` 放原始 `bytes`，`json.dumps` 直接 `TypeError`；
+  - 服务端 `decode_model_input` 静默忽略未知 `cameras`。
+- 新增 JSON-safe envelope（`format=ivfc_cam1`、`encoding=base64`、`camera_order`、`frame_idx`、`timestamp`、`blob`）与 `decode_cameras_json`。
+- CPU 往返：
+  - 6 路 1600×900 JPEG20 原始 blob 1684.2 KiB；
+  - base64 2245.6 KiB，body 2246.5 KiB，占 128 MiB 限制 **1.71%**；
+  - `json.dumps`/`json.loads` 后顺序、K 3×3、lidar2img 3×4、JPEG 字节一致；
+  - `decode_model_input` 仍返回旧字段且无 `cameras`（服务端未接线）。
+- 结论：6V remote 不是模型问题，而是**客户端编码 + 服务端解码**两处协议缺口；base64 envelope 已证明可无损过 JSON。**未跑 HTTP/CARLA/GPU**。
+- 新增 `s7_remote_cameras_payload.py`、`test_s7_remote_cameras_payload.py`。
+- 详见 `S7_REMOTE_CAMERAS_PAYLOAD.md`、`experiments/ad_models/README.md` 7ca。
+- 本轮未跑 CARLA/GPU；只读 remote_backend/service + CPU JSON 往返。
+
+### Round 111（本轮新增：SparseDriveV2 fixed-rig 预处理/轴系）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 SparseDriveV2 B2D agent 的真实预处理与 fixed-rig 标定 patch 顺序。
+- 两个已验证的坑：
+  - agent `__init__` 已把 K 乘 `resize_scale=0.44`；1600×900 → 704×396 → 裁 12px → 704×384；constructor 后再赋 native K 会差 1/0.44（前视 u 491→1117）；
+  - B2D `lidar2ego` 使用 B2D LiDAR 轴系（x=left, y=forward），与 CARLA 差 `C=[[0,1,0],[-1,0,0],[0,0,1]]`；B2D hardcoded == CARLA pose @ C（diff 0）；直接赋 fixed `lidar2ego` 会转 90°，缺 C 时前视 u 65→1571。
+- 新增 `sparsedrivev2_fixed_rig_preprocess.py`：native K → x0.44 → crop 12；`lidar2ego/lidar2cam @ C`；agent `lidar2cam` 用 `.T`；提供 before/after constructor 两种正确 patch。
+- 修正旧 note 的直接替换片段（`SPARSEDRIVEV2_CALIB_PACKAGE.md`、`SPARSEDRIVEV2_FIXED_RIG_CALIB.md`）。
+- 未证明：相机 x 轴左右符号、FOV 分布、真实推理/CARLA。**未跑 CARLA/GPU**。
+- 详见 `SPARSEDRIVEV2_PREPROCESS_CONVENTION.md`、`experiments/ad_models/README.md` 7cb。
+- 本轮未跑 CARLA/GPU；只读 agent/config/dataset + CPU 投影校验。
+
+### Round 112（本轮新增：AlignDrive fixed-rig 预处理）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 AlignDrive B2D agent 的真实图像/K 预处理。
+- 事实：
+  - AlignDrive `resize_scale=1`，相机渲染 **1600×900**，agent 内 K 不缩放；
+  - test pipeline `resize=max(352/900, 640/1600)=0.4` → **640×360**，再裁顶部 **8px** → **640×352**；
+  - K：native → ×0.4（cx=320, cy=180）→ cy=172；
+  - 与 SparseDriveV2（0.44→704×384）**不同**；若复用 0.44 预缩放，会 double-scale 成 0.176，前视 u 446.6→196.5；
+  - B2D LiDAR 轴系与 SparseDriveV2 相同：`lidar2ego/lidar2cam @ C`，agent `lidar2cam` 用 `.T`。
+- 结论：6V 相机包只应携带 raw image + native K/lidar2cam/lidar2ego；resize/crop 必须按模型 backend 分派，不能共用 SparseDriveV2 的 704×384 预处理。
+- 新增 `aligndrive_fixed_rig_preprocess.py`、`test_aligndrive_preprocess.py`。
+- 未证明：相机 x 轴左右符号、FOV 分布、真实推理/CARLA。**未跑 CARLA/GPU**。
+- 详见 `ALIGNDRIVE_PREPROCESS.md`、`experiments/ad_models/README.md` 7cc。
+- 本轮未跑 CARLA/GPU；只读 AlignDrive agent/config + CPU 投影校验。
+
+### Round 113（本轮新增：HiP-AD fixed-rig 预处理/4×4 lidar2img）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 HiP-AD 的真实输入契约（第三个 6V 候选）。
+- 事实：
+  - HiP-AD 直接吃 **4×4 `LIDAR2IMG = CAM2IMG @ LIDAR2CAM`**；`LIDAR2CAM` 是标准列向量形式，**不转置**；
+  - 图像 1600×900 → pipeline ×0.4 → 640×360 → 裁 8px → **640×352**（与 AlignDrive 同最终尺寸，但契约不同）；
+  - 无 LiDAR 传感器，但 `LIDAR2EGO` 仍用 B2D 轴系（`@ C`），`lidar2global = ego2world @ lidar2ego`；
+  - 当前 6V bundle 只有 K 3×3 + `lidar2img` 3×4；因 4×4 最后一行是 `[0,0,0,1]`，可反解 `lidar2cam = inv(K4) @ [P3;0,0,0,1]`，误差 <1e-9。
+- 三个 6V 契约：SparseDriveV2 704×384 + 转置 lidar2cam；AlignDrive 640×352 + 转置；HiP-AD 640×352 + **标准** lidar2cam。
+- 新增 `hipad_fixed_rig_preprocess.py`、`test_hipad_preprocess.py`。
+- 未证明：相机 x 轴左右符号、FOV 分布、真实推理/CARLA。**未跑 CARLA/GPU**。
+- 详见 `HIPAD_PREPROCESS.md`、`experiments/ad_models/README.md` 7cd。
+- 本轮未跑 CARLA/GPU；只读 HiP-AD agent/config + CPU 矩阵/投影校验。
+
+### Round 114（本轮新增：S7 6V 按模型分派预处理）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把三个 6V 的预处理合成为一个按模型分派的 dispatcher。
+- 新发现：**相机顺序不同**——SparseDriveV2/AlignDrive 是 `FRONT, FRONT_RIGHT, FRONT_LEFT, ...`；HiP-AD 是 `FRONT, FRONT_LEFT, FRONT_RIGHT, ...`；fixed-rig → HiP-AD index map `[0,2,1,3,4,5]`。按位置 zip 会交换前左/前右。
+- dispatcher 按 name 解析，并应用：
+  - SparseDriveV2：K×0.44，裁 12，704×384，`lidar2cam.T`，3×4；
+  - AlignDrive：K×0.4，裁 8，640×352，`lidar2cam.T`，3×4；
+  - HiP-AD：K×0.4，裁 8，640×352，标准 `lidar2cam`，4×4。
+- CPU 校验：三套 order/K/crop/transpose/P 维度均与源码一致；HiP-AD order_map 正确。
+- 结论：6V backend 必须先 `{name: camera}` 再按模型顺序取，不能位置 zip；`CameraInput.name` 已够用，不改 SDK。
+- 新增 `s7_6v_model_preprocess.py`、`test_s7_6v_model_preprocess.py`；补充 `S7_6V_PIPELINE_SMOKE.md` 的顺序警告。
+- 未证明：相机 x 轴左右符号、FOV、真实推理/CARLA。**未跑 CARLA/GPU**。
+- 详见 `S7_6V_MODEL_PREPROCESS_DISPATCH.md`、`experiments/ad_models/README.md` 7ce。
+- 本轮未跑 CARLA/GPU；只读三个 agent 源码 + CPU dispatcher 校验。
+
+### Round 115（本轮新增：S7 6V checkpoint 盘点）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，用 HF mirror API + GitHub Releases API 查 checkpoint 元数据，**未下载权重**。
+- 事实：
+  - SparseDriveV2 stage2 **887,103,732 B / 846.0 MiB**，sha256 `f15c889b...f7b130`；stage1 907,962,561 B；
+  - HiP-AD `hipad_stage2.pth` **1,173,535,966 B / 1119.2 MiB**，sha256 `7711b693...613956`；GitHub release HEAD 200；
+  - AlignDrive Google Drive id `1Z91nzvlXuyzKPjxyViKjjfYOpq7RbU6t`，size/哈希当前网络取不到。
+- 加载策略：
+  - SparseDriveV2 `strict=True`（key 不匹配直接失败）；
+  - AlignDrive inference config `strict_checkpoint=True`，但 agent fallback 为 `False`；
+  - HiP-AD 先 `wrap_fp16_model`，再 `load_checkpoint` 默认 non-strict。
+- 粗估：FP32 权重约 221.8M（SparseDriveV2）/293.4M（HiP-AD）参数；权重文件 <24GB，但 3090 真实 VRAM/延迟仍未实测。
+- 新增 `s7_6v_checkpoint_metadata.json`、`test_s7_6v_checkpoint_inventory.py`；更新三个模型 note 的权重行。
+- 未证明：3090 VRAM/延迟、AlignDrive size、checkpoint 完整性/精度/CARLA。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `S7_6V_CHECKPOINT_INVENTORY.md`、`experiments/ad_models/README.md` 7cf。
+- 本轮未跑 CARLA/GPU；只查 HTTP 元数据 + CPU 文本/大小校验。
+
+### Round 116（本轮新增：GeRo）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **GeRo**（NeurIPS 2026，arXiv 2601.11475）论文-only 检查。
+- 事实：
+  - GeRo 是 VLA 的 plug-and-play 训练/rollout 框架，不是新 6V agent；输入多视角图 + scenario description + ego-action questions；
+  - B2D GeRo (ORION) **81.90/60.10**，inference rollout **85.70/63.90**；延迟 **0.306→0.940 s/frame**（3.1×）；
+  - 10Hz 预算 0.1s/frame，rollout 约 1.06Hz，慢约 9.4×；
+  - 分数低于 SparseDriveV2/AlignDrive/HiP-AD；‡ 变体 87.2/68.8 定义待确认；
+  - License **CC BY-NC-ND 4.0**；未找到公开代码/权重。
+- 结论：watchlist only；不是 S7/S5 候选；只作为 ORION 家族上限/延迟参考。
+- 新增 `repos/ad_models/gero/{SOURCE.md,FACTS.json}`、`test_gero_contract.py`、`GERO_NOTE.md`。
+- 未证明：论文数字复现、‡ 定义、3090 延迟/显存、CARLA。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `GERO_NOTE.md`、`experiments/ad_models/README.md` 7cg。
+- 本轮未跑 CARLA/GPU；只读 arXiv/NeurIPS slides + CPU 事实校验。
+
+### Round 117（本轮新增：6V cameras HTTP loopback）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把 base64 cameras envelope + 模型分派接到本地 HTTP。
+- 链路：客户端官方 `encode_model_input` + `cameras` envelope → 127.0.0.1 POST → 官方 `decode_model_input` + `decode_cameras_json` → 按 name 重排 → `preprocess_package(model)` → mock 6V backend → 官方 `encode_prediction`。
+- 结果：
+  - 三模型请求体均 **2246.5 KiB**；
+  - SparseDriveV2：704×384、3×4、`lidar2cam` 转置；
+  - AlignDrive：640×352、3×4、转置；
+  - HiP-AD：`order_map [0,2,1,3,4,5]`、640×352、4×4、标准；
+  - 响应 6×2/20×2，`frame_idx`/`timestamp` 保持。
+- 结论：6V 协议/分派层无 blocker；正式 `remote_model_service.py` 仍未改，真实模型/CARLA 未跑。
+- 新增 `s7_camera_http_service.py`、`test_s7_camera_http_loopback.py`；补充 `S7_REMOTE_CAMERAS_PAYLOAD.md`。
+- 未证明：真实 service 接线、模型推理/显存/延迟、网络抖动、CARLA。**未跑 CARLA/GPU**。
+- 详见 `S7_CAMERA_HTTP_LOOPBACK.md`、`experiments/ad_models/README.md` 7ch。
+- 本轮未跑 CARLA/GPU；只跑 127.0.0.1 本地 HTTP + CPU mock 校验。
+
+### Round 118（本轮新增：S7 相机 x 轴符号几何）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，用固定标定 + B2D 硬编码矩阵做前视几何校验。
+- 事实：
+  - 同一物理右点（前方 10m、右侧 2m）：fixed-rig u=**1070.5**，B2D（ego y=left）u=**1048.4**，均 > 中心 800；
+  - 把 CARLA y=+2 直接塞进 B2D 才 u=**551.6**（看起来在左侧）；
+  - B2D agent 的 ego 坐标系是 **y=left**，CARLA/fixed-rig 是 **y=right**；
+  - 因此**不要水平翻图**；只转换 target/route/command/未来轨迹的 y 符号。
+- 结论：之前“相机 x 轴左右符号”不是图像翻转问题；几何上前视已澄清。侧/后视与真实图像 smoke 仍待做。
+- 新增 `s7_camera_sign_geometry.py`、`test_s7_camera_sign_geometry.py`、`S7_CAMERA_X_SIGN_GEOMETRY.md`。
+- 未证明：侧/后视逐路视锥、真实图像纹理/检测器偏好、CARLA。**未跑 CARLA/GPU**。
+- 详见 `S7_CAMERA_X_SIGN_GEOMETRY.md`、`experiments/ad_models/README.md` 7ci。
+- 本轮未跑 CARLA/GPU；只读标定/硬编码矩阵 + CPU 投影校验。
+
+### Round 119（本轮新增：DeLL）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **DeLL**（ECCV 2026，arXiv 2603.14354，MIT）代码/论文检查。
+- 事实：
+  - 基于 CARLA Garage/TransFuser++；B2D full-data **86.86/68.63**（multi-ability 68.90），lifelong 74.69/50.73；
+  - 论文推理 **1.69GB / 26.29ms**（未实测），效率很好；
+  - 传感器是 **1 路前视 1024×512 FOV110 + LiDAR**（LiDAR 在 `(0,0,2.5)`、yaw **-90°**），无 radar；
+  - fixed-rig 是 **6V 1600×900 FOV64–89 + LiDAR**（`(-0.45,0,1.81)`、yaw≈0），FOV/相机数/位姿都不同，不是 drop-in；
+  - **没有最终 B2D checkpoint release**；README 只有 pretrained backbone + mini dataset + 训练脚本（4×L40 约 64h）。
+- 结论：watchlist/效率参考；不是 S7/S5 候选。
+- 新增 `repos/ad_models/dell/{README.md,LICENSE,core_team_code_config.py,team_code_sensor_agent.py,my_online_dpmm_agent.py,SOURCE.md,FACTS.json}`、`test_dell_contract.py`、`DELL_NOTE.md`。
+- 未证明：本地复现、3090 延迟/显存、1V+fixed-rig LiDAR 迁移、CARLA。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `DELL_NOTE.md`、`experiments/ad_models/README.md` 7cj。
+- 本轮未跑 CARLA/GPU；只读源码/论文 + CPU 事实校验。
+
+### Round 120（本轮新增：S7 6V 输出→controller 集成）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把三个 6V 候选的原生输出经 adapter 送入官方 `TrajectoryController`。
+- 结果：
+  - SparseDriveV2：(15×2 1m path + 6 speeds) → 6×2；
+  - AlignDrive：15×2 @5Hz → 6×2；
+  - HiP-AD：6×2 @5Hz → 6×2（后 1.8s 外推）；
+  - 右弯：throttle=0.100、brake=0、steer=-0.027；全部 finite/in-bounds；
+  - SparseDriveV2 零速度 → throttle=0、brake=1.0（停车）。
+- 结论：输出→控制层无 shape/NaN/停车逻辑 blocker；真实模型/CARLA 未跑。
+- 新增 `test_s7_6v_control_integration.py`、`S7_6V_CONTROL_INTEGRATION.md`。
+- 未证明：真实输出分布/精度、controller 在 CARLA 的调参/延迟/安全、6V 输入预处理。**未跑 CARLA/GPU**。
+- 详见 `S7_6V_CONTROL_INTEGRATION.md`、`experiments/ad_models/README.md` 7ck。
+- 本轮未跑 CARLA/GPU；只读 adapter/controller + CPU 集成校验。
+
+### Round 121（本轮新增：S7 相机 x 轴全 6 路）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把第 118 轮的前视 x-sign 校验扩展到全部 6 路。
+- 方法：用 B2D 硬编码 `LIDAR2EGO/LIDAR2CAM/LIDAR2IMG/CAM2IMG`（HiP-AD 源码 AST）与 fixed-rig 标定，投影相机系 ±2m 横向、20m 前向的点。
+- 结果：
+  - B2D 右点 u≈856–914、左点 686–744；fixed 右点 876–935、左点 639–719；
+  - 6 路全部右点 > cx、左点 < cx；无一路需要水平翻转；
+  - 仍只转换 ego-y 符号（B2D y=left，CARLA y=right）。
+- 结论：相机 x 轴符号在全 6 路上一致；真实图像纹理/检测器偏好 smoke 仍待做。
+- 更新 `s7_camera_sign_geometry.py`、`test_s7_camera_sign_geometry.py`、`S7_CAMERA_X_SIGN_GEOMETRY.md`。
+- 未证明：真实图像/检测器左右偏好、CARLA。**未跑 CARLA/GPU**。
+- 详见 `S7_CAMERA_X_SIGN_GEOMETRY.md`、`experiments/ad_models/README.md` 7ci（更新）。
+- 本轮未跑 CARLA/GPU；只读标定/硬编码矩阵 + CPU 全 6 路投影。
+
+### Round 122（本轮新增：LVDrive）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **LVDrive**（arXiv 2605.22089）论文-only 检查。
+- 事实：
+  - camera-only VLA，ORION stage-1 初始化；EVA-02-L + QT-Former + Vicuna v1.5 LoRA；
+  - 未来前视 VQGAN code embedding 潜空间监督 + 两阶段轨迹解码；
+  - B2D **80.71/58.26**，Efficiency 155.77、Comfort 14.34、Mean Ability 54.90；
+  - 训练 32×H20 96GB；**无公开代码/权重**；
+  - 高于 ORION/MindDrive，但低于 HiP-AD/AlignDrive/SparseDriveV2。
+- 结论：watchlist only；不是 S7/S5 候选。
+- 新增 `repos/ad_models/lvdrive/{SOURCE.md,FACTS.json}`、`test_lvdrive_contract.py`、`LVDRIVE_NOTE.md`。
+- 未证明：本地复现、推理延迟/3090 显存、FOV/相机位姿、CARLA。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `LVDRIVE_NOTE.md`、`experiments/ad_models/README.md` 7cl。
+- 本轮未跑 CARLA/GPU；只读 arXiv/HTML + CPU 事实校验。
+
+### Round 123（本轮新增：SparseDriveV2 license surface）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，审计 SparseDriveV2 的 license 表面（非法律意见）。
+- 事实：
+  - `bench2drive` 分支 LICENSE 是 **MIT**（c) 2024 swc-17），与 upstream `swc-17/SparseDrive` MIT **逐字节相同**；
+  - `main` 分支 LICENSE 是 **Apache-2.0**；
+  - B2D/main README 均无 license 段落；
+  - HF model card frontmatter 仅 `pipeline_tag: robotics`，API `cardData`/tags 均无 license；
+  - 权重 `stage1/stage2.pth` 无 license 旁注。
+- 结论：**代码 MIT 合理，但权重 license 未声明**；此前“分支不一致”应细化为“代码分支 MIT/Apache 不同 + 权重无声明”。提交前需作者确认，或优先 AlignDrive（MIT）/HiP-AD（Apache）。
+- 新增 `SPARSEDRIVEV2_LICENSE_AUDIT.md`、`test_sparsedrivev2_license_audit.py`；补 `LICENSE_bench2drive.txt`、`LICENSE_main_apache.txt`、`upstream_sparsedrive_LICENSE.txt`、HF 元数据/README 快照。
+- 未证明：权重是否可商用/可再分发、第三方代码是否全标注、作者意图。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `SPARSEDRIVEV2_LICENSE_AUDIT.md`、`experiments/ad_models/README.md` 7cm。
+- 本轮未跑 CARLA/GPU；只读 LICENSE/README/HF API + CPU 文本校验。
+
+### Round 124（本轮新增：S7 6V wheel 可用性）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对三个 6V 环境的**预编译 wheel 可用性**（非安装/非 GPU）。
+- 结果：
+  - torch 1.13.0+cu116/cu117、torchvision 0.14.0+cu116/cu117、torch 2.0.1+cu118、torchvision 0.15.2+cu118 的 cp38 wheel 均 HTTP 200；
+  - mmcv-full 1.7.1 cu116/cu117 cp38 wheel 存在（约 46 MB）；
+  - `flash-attn 2.3.2` 有 cu116/torch1.13/abiFALSE cp38 wheel（30.6 MB）；
+  - **`flash-attn 2.7.0.post2` 没有 torch1.13 wheel**；release 的 cp38 资产从 torch2.1 起（2.1–2.5）。
+- 结论：
+  - AlignDrive 环境可全 wheel 复现；
+  - SparseDriveV2 不需要 FA，torch2.0.1+cu118 wheel 完整；
+  - HiP-AD 的 `torch1.13+cu117+FA2.7` 需源码编译（未验证）或升级 torch（牵动整栈），环境风险上升。
+- 新增 `s7_6v_wheel_metadata.json`、`test_s7_6v_wheels.py`、`S7_6V_WHEEL_AVAILABILITY.md`；补 `HIPAD_NOTE.md`/`S7_6V_ENV_MATRIX.md`。
+- 未证明：安装/import/GPU 运行、源码编译 FA2.7、升级 torch 后兼容性。**未下载/未安装、未跑 CARLA/GPU**。
+- 详见 `S7_6V_WHEEL_AVAILABILITY.md`、`experiments/ad_models/README.md` 7cn。
+- 本轮未跑 CARLA/GPU；只查 wheel HTTP 元数据 + CPU 文本校验。
+
+### Round 125（本轮新增：HiP-AD flash-attn 硬依赖）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，核对 HiP-AD 的 flash-attn 是否是可选加速。
+- 事实：
+  - `attention.py` 顶层 import `flash_attn.flash_attn_interface` 和 `flash_attn.bert_padding`；try/except 两个分支都依赖 flash_attn；
+  - `sparse_onedecoder.py` `from .attention import gen_sineembed_for_position`，所以 import decoder 就会拉 attention/flash_attn；
+  - `stage2_config.py` 有 **6 个 `MultiheadFlashAttention`**，没有 `MultiheadAttention` fallback；
+  - `requirements.txt` pin `flash-attn==2.7.0.post2`；
+  - 第 124 轮确认 FA2.7 没有 torch1.13 wheel。
+- 结论：HiP-AD 的标准 `torch1.13+cu117+FA2.7` 栈不能直接 wheel 安装；需源码编译、升级 torch 或改代码 fallback。暂不作为 3090 备用首选。
+- 新增 `HIPAD_FLASH_DEPENDENCY.md`、`test_hipad_flash_dependency.py`；补 `HIPAD_NOTE.md`/`S7_6V_ENV_MATRIX.md`。
+- 未证明：源码编译/纯 PyTorch fallback/升级 torch 的可行性、精度/延迟/显存。**未安装/未 import、未跑 CARLA/GPU**。
+- 详见 `HIPAD_FLASH_DEPENDENCY.md`、`experiments/ad_models/README.md` 7co。
+- 本轮未跑 CARLA/GPU；只读源码/requirements + CPU 文本校验。
+
+### Round 126（本轮新增：S7 6V readiness scorecard）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，把第 111–125 轮结果汇总成 3090/CARLA 窗口的决策表。
+- 结论：
+  - **AlignDrive = primary**：MIT、wheel 全有、SR 73.18；剩 checkpoint size/VRAM、真实图像/CARLA；
+  - **SparseDriveV2 = conditional**：代码 MIT、wheel 全有、DS 89.15；剩**权重 license**、真实图像/CARLA；
+  - **HiP-AD = hold**：Apache-2.0、权重有，但 FA2.7 无 torch1.13 wheel 且 import-time 硬依赖；先解决环境。
+- 3090 窗口顺序：AlignDrive → SparseDriveV2（license 后）→ HiP-AD（环境后）；单前视备用 SafeDriveVLA。
+- 新增 `s7_6v_readiness.json`、`test_s7_6v_readiness.py`、`S7_6V_READINESS.md`。
+- 未证明：AlignDrive checkpoint 大小/内容、3090 VRAM/延迟、真实图像/CARLA、权重 license 法律结论。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `S7_6V_READINESS.md`、`experiments/ad_models/README.md` 7cp。
+- 本轮未跑 CARLA/GPU；只读既有 note/metadata + CPU 决策表校验。
+
+### Round 127（本轮新增：OpenDriveVLA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **OpenDriveVLA**（AAAI 2026，Apache-2.0）代码/论文检查。
+- 事实：
+  - 0.5B/3B/7B VLA，Qwen2.5 系；2D+3D instance-aware 视觉 + ego state + language command；
+  - 推理代码 + **0.5B checkpoint**（`model.safetensors` 1,466,080,342 B，HF gated auto）；训练脚本未发布；
+  - repo 只有 **nuScenes 开环**（`nuscenes_llava_dataset` 等），**无 CARLA/Bench2Drive/team_code**；
+  - 0.5B ST-P3 avg L2 0.35m / collision 0.09%；UniAD 0.68m / 0.26%；3B/7B ST-P3 0.33m。
+- 结论：不是 S7/S5 候选；只作为轻量 VLA 参考/watchlist。
+- 新增 `repos/ad_models/opendrivevla/{README.md,LICENSE,hf_model_metadata.json,SOURCE.md,FACTS.json}`、`test_opendrivevla_contract.py`、`OPENDRIVEVLA_NOTE.md`。
+- 未证明：本地复现、3090 延迟/显存、CARLA/B2D 迁移、训练脚本。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `OPENDRIVEVLA_NOTE.md`、`experiments/ad_models/README.md` 7cq。
+- 本轮未跑 CARLA/GPU；只读 repo/HF 元数据 + CPU 事实校验。
+
+### Round 128（本轮新增：B2D 0.9.15 资产/磁盘预算）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，查 CARLA 0.9.15 与 B2D base 的下载元数据（未下载）。
+- 结果：
+  - CARLA 0.9.15 tar **7.81 GiB**（8,386,636,048 B）；
+  - AdditionalMaps 0.9.15 **6.87 GiB**（7,375,946,087 B）；合计 **14.68 GiB**；
+  - HF `rethinklab/Bench2Drive` base **1002 个 tar / 311.87 GiB**（334,866,900,094 B）；
+  - base + CARLA ≈ **326.55 GiB**；加解压/权重/env 建议 **>350 GiB**；
+  - 0.0.4 metadata fetch reset，大小未知；Dev10 是旧 220，不能替代 0.0.4。（第 129 轮已补：1102 files / 386.84 GiB）
+- 结论：3090 机器若磁盘紧张，先下 CARLA + 选定 route 子集 + 目标权重，不要直接拉全量 base。
+- 新增 `b2d_asset_metadata.json`、`test_b2d_asset_budget.py`、`B2D_ASSET_BUDGET.md`。
+- 未证明：解压后占用、0.0.4 大小、route 子集大小、下载速度、3090 磁盘。**未下载/未跑 CARLA/GPU**。
+- 详见 `B2D_ASSET_BUDGET.md`、`experiments/ad_models/README.md` 7cr。
+- 本轮未跑 CARLA/GPU；只查 S3/HF 元数据 + CPU 大小校验。
+
+### Round 129（本轮新增：B2D 0.0.4 资产 + manifest + license surface）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，重试 HF `rethinklab/Bench2Drive-V0.0.4` 元数据，并检查 0.0.4 训练 manifest 与 license surface。
+- 大小结果：
+  - 0.0.4：**1102 个文件 / 386.84 GiB**（415,362,203,051 B），其中 1100 个训练 tar；
+  - base：1002 个文件 / 311.87 GiB；CARLA+maps 14.68 GiB；
+  - base+CARLA **326.55 GiB**；0.0.4+CARLA **401.52 GiB**；两套+CARLA **713.39 GiB**；
+  - 0.0.4 评测建议 **>450 GiB**；两套都留建议 **>750 GiB**。
+- 0.0.4 manifest：**44 场景 × 25 路线 = 1100 clip**，每场景正好 25；文件名 `Scenario_Town_Route_Weather_Timestamp.tar.gz`；**6 个 Town10HD** 会被 `Town(\d+)` 漏掉；route number 只有 1078 个唯一值（22 个重复），不能单独当 key。
+- License surface：官方 GitHub `LICENSE` 是 **CC BY-NC-ND 4.0**，HF Base/0.0.4 卡却写 **Apache-2.0**；冲突未解，**保守按 CC BY-NC-ND**，不混训练/不衍生/不再分发；Bench2Drive-Speed 明确 CC BY-NC-ND 4.0。
+- 结论：0.0.4 比 base 大 75 GiB；不要同时拉两套；Dev10 旧 220 仍不能替代 0.0.4。训练 manifest 解析必须容忍 Town10HD + 时间戳 + route 重复。
+- 新增 `b2d004_manifest_summary.json`、`test_b2d_004_manifest.py`、`B2D_LICENSE_SURFACE.md`、`test_b2d_license_surface.py`、`repos/ad_models/bench2drive_license/`；更新 `b2d_asset_metadata.json`、`test_b2d_asset_budget.py`、`B2D_ASSET_BUDGET.md`。
+- 未证明：解压后占用、route 子集大小、下载速度、3090 磁盘、license 法律效力。**未下载/未跑 CARLA/GPU**。
+- 详见 `B2D_ASSET_BUDGET.md`、`B2D_LICENSE_SURFACE.md`、`experiments/ad_models/README.md` 7cr/7cs/7ct。
+- 本轮未跑 CARLA/GPU；只查 HF/GitHub 元数据 + CPU 大小/manifest/license 校验。
+
+### Round 130（本轮新增：B2D 0.0.4 训练/validation route key 重叠）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，解析 0.0.4 训练 manifest（1100 clip 文件名）与 `bench2drive_0.0.4_val.xml` / `bench2drive220.xml`。
+- 结果：
+  - 0.0.4 训练：1100 clip、44 场景、**1078 个唯一 `(town, route id)` key**；
+  - 0.0.4 val：220 route、42 场景，**与训练 key 重叠 0**；
+  - 旧 220：220 route、44 场景，**与训练 key 重叠 19**；
+  - 0.0.4 val 42 场景全部被训练 44 场景覆盖；训练多 `HighwayExit`、`InterurbanAdvancedActorFlow`；
+  - 0.0.4 val 有 **4 条 route 缺 `<weathers>`**（4/12/24/28，Town12，InterurbanActorFlow）；旧 220 全部有；
+  - 0.0.4 val 与旧 220 仍有 2 个 key 重叠（4183/Town12、26990/Town03），与既有 note 一致。
+- 结论：0.0.4 训练后优先用 0.0.4 val 当 held-out；旧 220 的 19 个 key 可能是跨代 route id 复用，**geometry 未验证**，不能直接宣称泄漏，但也不能默认旧 220 干净。
+- 新增 `b2d_train_val_overlap.json`、`test_b2d_train_val_overlap.py`、`B2D_TRAIN_VAL_ROUTE_OVERLAP.md`。
+- 未证明：19 条重叠 route 的 waypoint/几何是否相同、训练 tar 内 route XML 是否与文件名一致、无天气 route 的 CARLA 默认行为。**未下载/未跑 CARLA/GPU**。
+- 详见 `B2D_TRAIN_VAL_ROUTE_OVERLAP.md`、`experiments/ad_models/README.md` 7cu。
+- 本轮未跑 CARLA/GPU；只读 HF 文件名 + 本地 XML + CPU 解析。
+
+### Round 131（本轮新增：Bench2Drive-Plan）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **Bench2Drive-Plan**（arXiv 2611.38920）代码/论文检查。
+- 事实：
+  - 把 PLUTO、Diffusion Planner、InstructDriver、BEV-RGB、BEV-Mask 五个**特权 planner** 放进 B2D 共享协议；
+  - 代码 `chtholly3/Bench2Drive-Plan`（master，579 files），Python 3.9+，CUDA 11.8 recipes；
+  - License **CC BY-NC-ND 4.0**（GitHub API NOASSERTION，LICENSE 文本是 CC）；
+  - 无预训练 checkpoint；实验用 **v0.0.3 Base + legacy map repairs**；
+  - 自定义 **50-route val split**：PLUTO 64.74/35.91、Diffusion 58.78/26.36、InstructDriver 57.16/24.09、BEV-RGB 51.10/21.36、BEV-Mask 41.30/13.64；
+  - 50 条 val 与旧 220、0.0.4 val、0.0.4 训练 1100 **均 0 key 重叠**。
+- 输入：ground-truth actor states、HD map、navigation/traffic controls；PLUTO agent 只有 IMU/GPS/SPEED + 512×512 BEV 相机，并读 `CarlaDataProvider.get_all_actors()`；**不是 fixed-rig 6V/raw-sensor**。
+- 结论：不是 S7 部署候选，也不是 S5 教师；只能作特权 planner reference/upper bound。CC BY-NC-ND 禁止衍生/再分发，不并入提交镜像。
+- 新增 `repos/ad_models/bench2drive_plan/`、`BENCH2DRIVE_PLAN_NOTE.md`、`test_bench2drive_plan_contract.py`。
+- 未证明：本地复现五基线、0.0.4 220 表现、训练成本/显存/延迟、license 衍生边界。**未下载/未跑 CARLA/GPU**。
+- 详见 `BENCH2DRIVE_PLAN_NOTE.md`、`experiments/ad_models/README.md` 7cv。
+- 本轮未跑 CARLA/GPU；只读 arXiv/README/LICENSE/CSV/split + CPU 契约校验。
+
+### Round 132（本轮新增：GWMDriveVLA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **GWMDriveVLA**（arXiv 2611.40897）框架/B2D 契约检查。
+- 事实：
+  - 统一多 VLA 训练/评测框架，README 表 **9 个 integration**；论文摘要说 ten VLA families + world-action reference；
+  - 代码 `GWM-Drive-Research/GWMDriveVLA`（main，1877 files）；原始框架 **Apache-2.0**；
+  - **B2D 闭环只覆盖 UniDriveVLA 2B Stage-3**：CARLA **0.9.15**、旧 **`bench2drive220.xml`**、`EXPECTED_ROUTE_COUNT: 220`、0.5s/6 steps、`REPETITIONS: 1`；
+  - docs 示例 `GPU_PER_NODE=4`，每 worker 一个 CARLA server + 模型进程；
+  - **MindDrive 只是离线预测导出**，不是闭环；上游 Python 3.8 vs 框架 3.10+，需 custom MMCV；
+  - **不打包权重**，checkpoints/backbones 全部外部获取；
+  - 组件 license 混合：MindDrive 含 NVIDIA 非商用算子，WAM-Flow 含 CC BY-NC；AutoVLA/DriveMoE 已排除。
+- 论文结论（仅记录）：GT best-trajectory selection 会把 PDMS 抬高 **0.90–1.34**；clean accuracy 不能预测 robustness；RL 对 robustness 的影响 method-dependent。
+- 结论：不是 S7 部署候选；B2D 闭环是旧 220 的 UniDriveVLA 复现，不能与 0.0.4 表混排；可作评测/鲁棒性参考，不能整仓进提交镜像。
+- 新增 `repos/ad_models/gwmdrivevla/`、`GWMDRIVEVLA_NOTE.md`、`test_gwmdrivevla_contract.py`。
+- 未证明：本地复现、0.0.4 兼容、单卡 3090 可行性、corruption layer 细节、组件权重/数据最终 license。**未下载/未跑 CARLA/GPU**。
+- 详见 `GWMDRIVEVLA_NOTE.md`、`experiments/ad_models/README.md` 7cw。
+- 本轮未跑 CARLA/GPU；只读 arXiv/README/LICENSE/docs/configs + CPU 契约校验。
+
+### Round 133（本轮新增：B2D HD maps 资产/磁盘预算）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，补查之前预算遗漏的 HD maps：`rethinklab/Bench2Drive-Map` / `Bench2Drive-Map-V0.0.4`。
+- 结果：
+  - base maps：12 towns，13 files，**4.81 GiB / 5,166,864,475 B**；
+  - 0.0.4 maps：12 towns，13 files，**2.93 GiB / 3,146,327,686 B**；
+  - 两套 maps 合计 **7.74 GiB**；0.0.4 比 base 小 **1.88 GiB**；
+  - 更新完整磁盘：base+CARLA+maps **331.36 GiB**；0.0.4+CARLA+maps **404.45 GiB**；两套+CARLA+maps **721.13 GiB**；
+  - 建议仍为：0.0.4 **>450 GiB**，两套 **>750 GiB**；base 实际最小可用 **>350 GiB**。
+- License：两个 map HF 仓库都**没有声明 license**（无 cardData license、无 README）；保守按限制性条款，不按 Apache-2.0 放行。
+- 结论：maps 是 B2D/CARLA 和 Bench2Drive-Plan 的必需项，之前的 route-only 预算偏低 2.9–4.8 GiB；磁盘规划必须把 maps 算进去。
+- 新增 `b2d_map_metadata.json`、`test_b2d_map_budget.py`；更新 `B2D_ASSET_BUDGET.md`。
+- 未证明：`.npz` 内容/格式与 0.0.4 代码兼容性、解压后占用、下载速度、3090 实际磁盘。**未下载/未跑 CARLA/GPU**。
+- 详见 `B2D_ASSET_BUDGET.md` 第 2.1 节、`experiments/ad_models/README.md` 7cx。
+- 本轮未跑 CARLA/GPU；只查 HF API 元数据 + CPU 大小/组合校验。
+
+### Round 134（本轮新增：SparseDriveV2 B2D 推理资产子集）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 SparseDriveV2 HF repo 的全量资产与 CARLA 闭环推理最小子集。
+- 结果：
+  - HF `wenchaosun/SparseDriveV2` 全 repo **6,279,914,505 B / 5.85 GiB**；
+  - CARLA 闭环只需 stage2 checkpoint + 6 个 B2D anchor：**925,228,268 B / 0.862 GiB**；
+  - 不需要 `b2d_infos_train.pkl` 3.11 GB、`b2d_infos_val.pkl` 186 MB、NAVSIM ckpts 1.08 GB、非 B2D trajectory 67 MB；节省约 **4.99 GiB**。
+- 代码证据：
+  - `team_code/sparsedrive_b2d_agent.py` 只做 `Config.fromfile` + `build_detector` + `load_checkpoint(strict=True)`，不建 dataset、不读 `ann_file`/`b2d_infos`；
+  - `projects/configs/sparsedrive_stage2.py` 需要 `data/kmeans/` 下 6 个 anchor；路径相对 repo/CWD，不摆对会运行时失败。
+- 结论：3090 staging 可只拉 0.86 GiB 子集；训练/离线评分才需要 infos；`strict=True` 仍是 config/checkpoint 必须同源的最大风险；权重 license 结论不变。
+- 新增 `sparsedrivev2_eval_assets.json`、`test_sparsedrivev2_eval_assets.py`、`SPARSEDRIVEV2_EVAL_ASSETS.md`。
+- 未证明：本地加载/推理成功、CARLA 闭环、3090 显存/延迟、离线评分对 val infos 的依赖。**未下载/未跑 CARLA/GPU**。
+- 详见 `SPARSEDRIVEV2_EVAL_ASSETS.md`、`experiments/ad_models/README.md` 7cy。
+- 本轮未跑 CARLA/GPU；只读 HF 元数据 + agent/config 源码 + CPU 大小校验。
+
+### Round 135（本轮新增：GeoAuto + 官方 route parser 容错补查）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **GeoAuto**（arXiv 2612.15210）论文检查。
+- 事实：
+  - XPeng/WashU，Qwen3-VL-2B，all surround views **544×960**；
+  - 训练时 VLM 预测 per-pixel metric point map + class-agnostic occupancy/scene flow；推理时 geometry heads 移除，**camera-only**；
+  - B2D official 220（论文未 pin old/0.0.4）：**DS 79.69 / SR 50.91 / Avg L2 0.63 / Effi 200.10 / Comf 8.97**；
+  - 高于同表 UniDriveVLA 78.37/51.82、ORION 77.74/54.62；但**低于 AlignDrive 89.07/73.18、SparseDriveV2 89.15/70.00**；
+  - **无公开 code/weights 链接**；arXiv license 不是模型权重许可。
+- 补查第 130 轮的 `<weathers>` 缺失：官方 `leaderboard_0916` 与 B2D vendored `route_parser.py` 都有 `if weathers_elem is None: return weathers`；**官方 parser 不崩**，只是这 4 条无天气切换。风险只在自定义 `find(...).iter(...)`。
+- 结论：GeoAuto 不是 S7 候选/S5 教师；只作为“output-level geometry、无推理开销”的 watchlist 参考。官方 parser 容错已在 `test_b2d_train_val_overlap.py` 加源码断言。
+- 新增 `repos/ad_models/geoauto/`、`GEOAUTO_NOTE.md`、`test_geoauto_contract.py`。
+- 未证明：本地复现、3090 可行性、fixed-rig 适配、0.0.4 val、code/weights 是否存在。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `GEOAUTO_NOTE.md`、`B2D_TRAIN_VAL_ROUTE_OVERLAP.md`、`experiments/ad_models/README.md` 7cz。
+- 本轮未跑 CARLA/GPU；只读 arXiv HTML + 本地 parser 源码 + CPU 契约校验。
+
+### Round 136（本轮新增：CurbDrive）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **CurbDrive**（arXiv 2612.01597）论文检查。
+- 事实：
+  - USTB，arXiv 2026-12-01；Orion-Lite 的**轻量安全 plug-in**，冻结 6 层 decoder 的 1–4 层，只适配 5–6 层；
+  - late-stage bounded reliability fusion + reliability gating + 15% relative norm cap；两阶段 schedule；
+  - B2D official 220（论文未 pin old/0.0.4）：Orion-Lite paired **78.34/50.45** → CurbDrive **82.49/58.18 Strict SR**；
+  - DS **+4.15**、Strict SR **+7.73 pp**、collisions **104→81（−22.1%）**、emergency braking 66.67→78.33；
+  - overhead **+0.995% params / +2.32% latency / +1.28% peak memory**；
+  - **code/weights 未发布**（论文说 publication 后公开）；base Orion-Lite license 仍未声明。
+- 结论：不是独立 S7 模型；是 Orion-Lite 的未来安全层参考。fixed-rig 6V、agent-level cues/execution states 兼容性未知；不能进提交镜像。
+- 新增 `repos/ad_models/curbdrive/`、`CURBDRIVE_NOTE.md`、`test_curbdrive_contract.py`。
+- 未证明：本地复现、code/weights license/发布时间、Orion-Lite checkpoint 兼容性、3090 绝对延迟/显存、0.0.4 val。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `CURBDRIVE_NOTE.md`、`experiments/ad_models/README.md` 7da。
+- 本轮未跑 CARLA/GPU；只读 arXiv HTML + CPU 契约校验。
+
+### Round 137（本轮新增：HiP-AD FA2.3.2 fallback）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，检查 HiP-AD 的 FA 硬依赖是否有可用的旧版 wheel fallback。
+- 事实：
+  - HiP-AD 仍 pin **flash-attn 2.7.0.post2**；FA2.7 **没有 torch1.13 wheel**；
+  - FA2.3.2 有 **cu117/torch1.13/cp38/abiFALSE** wheel：`flash_attn-2.3.2+cu117torch1.13cxx11abiFALSE-cp38-cp38-linux_x86_64.whl`，**30,408,788 B**；
+  - HiP-AD 只用到 4 个 FA 符号：`flash_attn_varlen_kvpacked_func`、`unpad_input`、`pad_input`、`index_first_axis`；FA2.3.2 全部提供；
+  - FA2.3.2 的 `flash_attn_varlen_kvpacked_func` 签名与 HiP-AD 调用匹配（dropout_p/softmax_scale/causal）；
+  - 旧名 `flash_attn_unpadded_kvpacked_func` 在 FA2.3.2 不存在，但 HiP-AD 的 try/except 会回退到 varlen 名。
+- 结论：FA2.3.2 是 **API 级可行 fallback**，把“无 wheel”变成“有候选 wheel，需 3090 smoke”；requirements 仍 pin 2.7，FA2.3.2 更旧、数值/性能未验证，**smoke 前 HiP-AD 仍 hold**。
+- 新增 `repos/ad_models/hipad/fa232/`、`hipad_fa232_fallback.json`、`test_hipad_fa232_fallback.py`、`HIPAD_FA232_FALLBACK.md`；更新 `HIPAD_FLASH_DEPENDENCY.md`、`S7_6V_WHEEL_AVAILABILITY.md`、`S7_6V_READINESS.md`、`s7_6v_readiness.json`。
+- 未证明：wheel 可安装/import、单帧 forward、数值/性能、CARLA、3090 显存/延迟。**未安装/未跑 GPU/CARLA**。
+- 详见 `HIPAD_FA232_FALLBACK.md`、`experiments/ad_models/README.md` 7db。
+- 本轮未跑 CARLA/GPU；只读 HiP-AD/FA 源码 + release 元数据 + CPU API 校验。
+
+### Round 138（本轮新增：B2D HD-map NPZ 格式）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，用 HTTP range 读取 map NPZ 的 central directory/local header（16 KiB tail + 512 B head），未下载完整 map。
+- 结果：
+  - 抽样 base/0.0.4 `Town01`、`Town13`，每个 NPZ 都只有 **`arr.npy`** 一个 entry；
+  - base Town01 `arr.npy`：compressed **7,613,505 B** / uncompressed **42,543,113 B**；
+  - 0.0.4 Town01：compressed **5,124,174 B** / uncompressed **27,842,516 B**；
+  - Town13 使用 **ZIP64**（central directory 的 size 是 `0xFFFFFFFF`），`np.load` 能处理，简单 zip 解析器会读错；
+  - 本地 DriveTransformer/Orion-Lite loader 都是 `dict(np.load(path, allow_pickle=True))['arr']`；Bench2Drive-Plan 也读 `data['arr']`。
+- 结论：map 在 **zip/entry 级别**与 B2D/Plan loader 兼容；但 `arr` 的 object dtype/字段/几何内容未解压验证；map license 仍未声明。
+- 新增 `b2d_map_npz_format.json`、`test_b2d_map_npz_format.py`、`B2D_MAP_NPZ_FORMAT.md`；更新 `B2D_ASSET_BUDGET.md` 第 2.1 节。
+- 未证明：所有 12 towns 都单 entry、`arr` 的实际 schema、numpy/Python 版本行为、坐标一致性、license。**未下载完整 map/未跑 CARLA/GPU**。
+- 详见 `B2D_MAP_NPZ_FORMAT.md`、`experiments/ad_models/README.md` 7dc。
+- 本轮未跑 CARLA/GPU；只读 16 KiB range + loader 源码 + CPU 格式校验。
+
+### Round 139（本轮新增：B2D map `arr` schema）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，下载 **Town01 base/0.0.4 map**（5.1/7.6 MB，仅 /tmp，不提交）做实际 schema 检查。
+- 结果：
+  - `np.load(... allow_pickle=True)['arr']` 是 **object dtype、shape (98,2)**；`dict(arr)` 可用，key 是 lane ID（0–355，不连续，98 个）；
+  - value keys：`-1`、`1`、`Trigger_Volumes`；lane segment keys：`Points`、`Type`、`Color`、`Topology`；
+  - point 格式：`((x,y,z),(roll,pitch,yaw))`；Town01 x/y 范围 base 与 0.0.4 相同；
+  - 0.0.4 vs base：segments **563→455（−19.2%）**，points **587,574→384,477（−34.6%）**；lane IDs/坐标范围/TrafficLight 数量不变；
+  - NONE/Center/Broken 各少 36，TrafficLight 36 不变；符合 0.0.4 去重。
+- 结论：base 应开 `legacy_repairs=True`；0.0.4 大概率不需要，但应由代码按版本决定；loader `data['arr']` 契约成立。
+- 新增 `b2d_map_arr_schema.json`、`test_b2d_map_arr_schema.py`、`B2D_MAP_ARR_SCHEMA.md`；更新 `B2D_MAP_NPZ_FORMAT.md`、`B2D_ASSET_BUDGET.md`。
+- 未证明：其他 11 towns 完全同 schema/数量、所有字段语义、0.0.4 全 towns 都不需要 legacy repairs、坐标与 CARLA 一致性、license。**未跑 CARLA/GPU**。
+- 详见 `B2D_MAP_ARR_SCHEMA.md`、`experiments/ad_models/README.md` 7dd。
+- 本轮未跑 CARLA/GPU；只读 Town01 map + loader 源码 + CPU schema/去重校验。
+
+### Round 140（本轮新增：B2D route 长度对比）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，解析 old 220 与 0.0.4 val 的 XML waypoints，计算折线近似长度。
+- 结果：
+  - old 220：总 **23.107 km**，median **104.328 m**，max **222.273 m**；
+  - 0.0.4 val：总 **24.061 km（+4.13%）**，median **129.225 m（+23.86%）**，max **246.733 m**；
+  - 0.0.4 中长 route 更多；Town12 总里程 **10.16→13.33 km**，Town15 **0.797→1.227 km**；Town01–07 多数下降；
+  - 0.0.4 最长 `37223/Town13` 246.733 m；old 最长 `3785/Town13` 222.273 m。
+- 结论：0.0.4 总里程只 +4.1%，但 median +23.9%；不能只按 route 数估评测时间，选 subset 应按总里程/Town 分布。长度是 waypoint 折线近似，不是 CARLA arc/time。
+- 新增 `b2d_route_lengths.json`、`test_b2d_route_lengths.py`、`B2D_ROUTE_LENGTHS.md`；更新 `BENCH2DRIVE_004_VAL.md`。
+- 未证明：CARLA 实际 arc length/评测耗时、waypoint 采样差异贡献、场景/交通影响、分数可比性。**未跑 CARLA/GPU**。
+- 详见 `B2D_ROUTE_LENGTHS.md`、`experiments/ad_models/README.md` 7de。
+- 本轮未跑 CARLA/GPU；只读 XML waypoints + CPU 长度统计。
+
+### Round 141（本轮新增：Bench2Drive-Plan MapStore × map `arr`）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，对照 `MapStore.process_map_logic` 与实际 Town01 base/0.0.4 `arr`。
+- 结果：
+  - `arr` item 是 `[road_id, dict]`；lane volume 是 segment list，segment 有 `Points/Type/Topology`；
+  - Town01 base/0.0.4 均 **98 items / 124 lane entries / 36 trigger volumes**；
+  - **所有 lane 都有 Center**；segments missing Points/Topology **0**；
+  - `Trigger_Volumes` 全部是 `Type=TrafficLight`，parser 会跳过；
+  - parser 的 `-point[0][1]` negative-y 与 map y 范围兼容。
+- 结论：B2D-Plan parser 假设与实际 Town01 `arr` **schema 级兼容**；未执行 shapely/scipy 的 `MapStore.from_npz` 几何组装。
+- 新增 `b2dplan_mapstore_compat.json`、`test_b2dplan_mapstore_compat.py`、`B2DPLAN_MAPSTORE_COMPAT.md`；复制 `map_processing.py` 快照；更新 `BENCH2DRIVE_PLAN_NOTE.md`。
+- 未证明：其他 11 towns、MapStore 实际组装、crosswalk/speed-limit 语义、CARLA 坐标一致性、license。**未跑 CARLA/GPU**。
+- 详见 `B2DPLAN_MAPSTORE_COMPAT.md`、`experiments/ad_models/README.md` 7df。
+- 本轮未跑 CARLA/GPU；只读 parser 源码 + Town01 map schema + CPU 断言。
+
+### Round 142（本轮新增：Qwen-Drive-1.0）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **Qwen-Drive-1.0-4B** 模型/资产检查。
+- 事实：
+  - Qwen3.5-4B VLM + BEV perception head + planning expert；代码/权重 **Apache-2.0**，HF not gated；
+  - NAVSIM v1.1 PDMS **88.2 SFT / 90.7 RL**（best-of-6 89.3/91.4）；Waymo RFS 7.78/7.91；PhysicalAI minADE 0.34/0.38；
+  - HF 全 repo **13,779,476,625 B / 12.83 GiB**：base 9.08 GB + planner SFT 2.08 GB + planner RL 2.08 GB + perception 0.50 GB；
+  - 单 planner 推理权重约 **11.66 GB**；激活/FP16/VRAM 未测；
+  - README **没有 Bench2Drive/CARLA agent**；只有 NAVSIM/Waymo/open-loop。
+- 结论：不是 S7 部署候选/S5 教师；作为 Apache-2.0 强 VLA 参考/未来 B2D 适配对象，进 watchlist。
+- 新增 `repos/ad_models/qwendrive/`、`QWENDRIVE_NOTE.md`、`test_qwendrive_contract.py`。
+- 未证明：3090 显存/延迟、B2D 适配成本、6V/ego/route 契约、CARLA 闭环。**未下载权重/未跑 CARLA/GPU**。
+- 详见 `QWENDRIVE_NOTE.md`、`experiments/ad_models/README.md` 7dg。
+- 本轮未跑 CARLA/GPU；只读 repo/HF 元数据 + CPU 契约校验。
+
+### Round 143（本轮新增：InteractVLA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **InteractVLA**（arXiv 2612.14504）论文检查。
+- 事实：
+  - 用 imagined interaction 把 action-conditioned future 转成多步 policy experience，GRPO 自提升；推理时 transition/reward 组件丢弃；
+  - B2D official 220（未 pin old/0.0.4）：**DS 91.13 ±0.14 / SR 76.27 ±0.67% / Effi 254.60 / Comf 37.02**（3 runs）；
+  - NAVSIM v1 93.2 PDMS、v2 91.7 EPDMS、NAVHARD 41.2、5s 88.3；
+  - 同表 LinkVLA 91.01/74.55、BLUE 90.58/76.18；DS 仅 +0.12、SR 仅 +0.09，不是决定性领先；
+  - **code/weights 未发布**；Stage III 训练用 **32×A100 40GB**。
+- 结论：paper-only 强参考；不是 S7 候选/S5 教师；imagined interaction/GRPO 思路可借鉴，但单 3090 不可复现训练。
+- 新增 `repos/ad_models/interactvla/`、`INTERACTVLA_NOTE.md`、`test_interactvla_contract.py`。
+- 未证明：本地复现、3090 推理、6V fixed-rig、0.0.4 val、license/发布时间。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `INTERACTVLA_NOTE.md`、`experiments/ad_models/README.md` 7dh。
+- 本轮未跑 CARLA/GPU；只读 arXiv/项目页 + CPU 契约校验。
+
+### Round 144（本轮新增：B2D map Town02/Town10HD + StopSign caveat）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，下载 Town02/Town10HD base/0.0.4 map（仅 /tmp，不提交）检查变体 schema。
+- 结果：
+  - Town02：68 items/88 lane entries/24 TrafficLight triggers；0.0.4 segments **421→348（−17.3%）**、points **247,494→175,306（−29.2%）**；
+  - Town10HD：88 items/168 lane entries；lane keys `-2/-1/1/2/4/5`；0.0.4 **859→758（−11.8%）**、**414,884→357,313（−13.9%）**；
+  - 三个抽样 town 都有 Center、无 missing Points/Topology；0.0.4 去重不是 Town01 特例；
+  - **Town10HD 有 15 TrafficLight + 3 StopSign triggers**；B2D-Plan 的 `if Type != 'TrafficLight'` 会把 StopSign 当 crosswalk，**语义上很可能是错的**。
+- 结论：Town02/Town10HD schema 与 Town01 一致；B2D-Plan 在 Town10HD 有 StopSign 伪 crosswalk 风险，需 patch 或实际 MapStore/raster 验证。
+- 新增 `b2d_map_town_variants.json`、`test_b2d_map_town_variants.py`、`B2D_MAP_TOWN_VARIANTS.md`；更新 `B2D_MAP_ARR_SCHEMA.md`、`B2DPLAN_MAPSTORE_COMPAT.md`、`BENCH2DRIVE_PLAN_NOTE.md`。
+- 未证明：其他 9 towns trigger 类型、StopSign 伪 crosswalk 实际影响、MapStore 组装、CARLA 坐标、license。**未跑 CARLA/GPU**。
+- 详见 `B2D_MAP_TOWN_VARIANTS.md`、`experiments/ad_models/README.md` 7di。
+- 本轮未跑 CARLA/GPU；只读 Town02/Town10HD map + parser 源码 + CPU schema/去重校验。
+
+### Round 145（本轮新增：StopSign 不是 Town10HD 特例）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，补采样 0.0.4 Town03/Town07 map，检查 Trigger_Volumes 类型。
+- 结果：
+  - Town03：248 items/400 lane entries；**38 TrafficLight + 20 StopSign**；segments 1,895 / points 837,185；
+  - Town07：228 items/280 lane entries；**17 TrafficLight + 19 StopSign**；segments 1,054 / points 429,974；
+  - Town03/Town07 都无 missing Center/Points/Topology；
+  - Town05 下载截断（13.3/18.4 MB，期望 25.7 MB），未采样；
+  - 加上 Town10HD 的 3 个 StopSign，**B2D-Plan 的 StopSign→crosswalk 误分类不是 Town10HD 特例**。
+- 结论：抽样的 5 个 town 中，Town03/07/10HD 都有 StopSign triggers；B2D-Plan 会把这些都当 crosswalk。需 patch 或实际 MapStore/raster 验证；其他 7 个 towns 仍未抽样。
+- 更新 `b2d_map_town_variants.json`、`test_b2d_map_town_variants.py`、`B2D_MAP_TOWN_VARIANTS.md`。
+- 未证明：其他 towns 的 StopSign 数量、伪 crosswalk 实际影响、MapStore 组装、CARLA 坐标、license。**未跑 CARLA/GPU**。
+- 详见 `B2D_MAP_TOWN_VARIANTS.md`、`experiments/ad_models/README.md` 7dj。
+- 本轮未跑 CARLA/GPU；只读 Town03/Town07 map + parser 源码 + CPU trigger/schema 校验。
+
+### Round 146（本轮新增：Town04/Town06 StopSign 扩展）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，补采样 0.0.4 Town04/Town06 map，继续扫 Trigger_Volumes。
+- 结果：
+  - Town04：242 items/463 lanes；**43 TrafficLight + 8 StopSign**；1,886 segments / 2,017,612 points；
+  - Town06：160 items/438 lanes；**19 TrafficLight + 1 StopSign**；1,907 segments / 1,571,812 points；
+  - 两者无 missing Center/Points/Topology；
+  - 加上 Town03/07/10HD，抽样的 7 个 town 中 **5 个有 StopSign**（03:20、07:19、04:8、10HD:3、06:1）；Town01/02 只有 TrafficLight；
+  - Town05 仍下载截断，未采样。
+- 结论：StopSign→伪 crosswalk 是 **B2D-Plan 的普遍风险**，不是 Town10HD 特例；需 patch `Type == 'StopSign'` 或实际 MapStore/raster 验证。未抽样 towns：05/11/12/13/15。
+- 更新 `b2d_map_town_variants.json`、`test_b2d_map_town_variants.py`、`B2D_MAP_TOWN_VARIANTS.md`。
+- 未证明：剩余 5 towns、伪 crosswalk 实际影响、MapStore 组装、CARLA 坐标、license。**未跑 CARLA/GPU**。
+- 详见 `B2D_MAP_TOWN_VARIANTS.md`、`experiments/ad_models/README.md` 7dk。
+- 本轮未跑 CARLA/GPU；只读 Town04/Town06 map + parser 源码 + CPU trigger/schema 校验。
+
+### Round 147（本轮新增：Town05/Town15 StopSign 补齐）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，重试 Town05、补 Town15（0.0.4）map。
+- 结果：
+  - Town05：259 items/486 lanes；**54 TrafficLight + 33 StopSign**；2,219 segments / 1,436,254 points；
+  - Town15：549 items/744 lanes；**25 TrafficLight + 7 StopSign**；3,475 segments / 3,260,005 points；
+  - 两者无 missing Center/Points/Topology；
+  - 现在抽样 9 个 towns（01/02/03/04/05/06/07/10HD/15）中 **7 个有 StopSign**（Town03/04/05/06/07/10HD/15）；Town01/02 只有 TrafficLight；
+  - 未抽样只剩 Town11/12/13（大文件）。
+- 结论：B2D-Plan 的 StopSign→伪 crosswalk 是 **9 town 中 7 个**的普遍风险；需 patch/实际 MapStore 验证。
+- 更新 `b2d_map_town_variants.json`、`test_b2d_map_town_variants.py`、`B2D_MAP_TOWN_VARIANTS.md`。
+- 未证明：Town11/12/13、伪 crosswalk 实际影响、MapStore 组装、CARLA 坐标、license。**未跑 CARLA/GPU**。
+- 详见 `B2D_MAP_TOWN_VARIANTS.md`、`experiments/ad_models/README.md` 7dl。
+- 本轮未跑 CARLA/GPU；只读 Town05/Town15 map + parser 源码 + CPU trigger/schema 校验。
+
+### Round 148（本轮新增：B2D-Plan StopSign skip patch）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，为 B2D-Plan 的 StopSign→伪 crosswalk 风险做本地 patch 建议。
+- Patch：
+  - 原：`if single_lane['Type'] != 'TrafficLight':`
+  - 新：`if single_lane['Type'] not in ('TrafficLight', 'StopSign'):`
+- 行为：TrafficLight 跳过；StopSign 跳过（不再建 `crs_info`）；Crosswalk/其他非 traffic 类型仍按 crosswalk 处理。
+- Patch 文件 `repos/ad_models/bench2drive_plan/patches/stopsign_skip.patch`，**未 apply 到上游**；只做静态文本/布尔校验，未跑 shapely/scipy MapStore。
+- 结论：可避免 7/9 抽样 towns 的 StopSign 伪 crosswalk；但 StopSign 位置信息被丢弃，若下游需要 stop sign 应另建层。
+- 新增 `B2DPLAN_STOPSIGN_PATCH.md`、`test_b2dplan_stopsign_patch.py`、patch 文件；更新 `B2DPLAN_MAPSTORE_COMPAT.md`、`B2D_MAP_TOWN_VARIANTS.md`。
+- 未证明：patched MapStore 实际运行、raster/规划效果、真正 crosswalk 类型分布、Town11/12/13、license。**未跑 CARLA/GPU**。
+- 详见 `B2DPLAN_STOPSIGN_PATCH.md`、`experiments/ad_models/README.md` 7dm。
+- 本轮未跑 CARLA/GPU；只读 parser/patch 文本 + CPU 布尔校验。
+
+### Round 149（本轮新增：AgentMoT）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **AgentMoT**（arXiv 2611.30389）论文检查。
+- 事实：
+  - Agentic Mixture-of-Transformers：Qwen3-VL-2B agent expert + world expert + action expert；Router 选 direct-action/VLA/WAM；agent self-scheduler；
+  - B2D **v0.0.3 94.48/85.45**、**v0.0.4 92.33/82.73**；v0.0.4 是新 220；
+  - 输入 front RGB + LiDAR + optional rear RGB；输出 6 XY/3s + 20 route；
+  - 估计 **209.25→103.57 ms/tick**（−50.51%）在 **RTX 5090**，不含预处理/传输/CPU；
+  - **无公开 code/weights**；paper-only。
+- 结论：目前最强 PDM-Lite-trained B2D 参考之一；但 v0.0.4 LEAD 95.59/87.28 更高；不是 S7 候选/S5 教师。
+- 新增 `repos/ad_models/agentmot/`、`AGENTMOT_NOTE.md`、`test_agentmot_contract.py`。
+- 未证明：本地复现、3090 显存/延迟、fixed-rig 6V、训练成本、license/发布时间。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `AGENTMOT_NOTE.md`、`experiments/ad_models/README.md` 7dn。
+- 本轮未跑 CARLA/GPU；只读 arXiv HTML + CPU 契约校验。
+
+### Round 150（本轮新增：AutoMoT）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **AutoMoT**（ICML 2026，arXiv 2603.14851）代码/权重检查。
+- 事实：
+  - 异步 Mixture-of-Transformers：4B understanding + 1.6B action；B2D code/weights/PDM-Lite training 已发布；
+  - 官方 B2D **87.34/70.00**；AgentMoT 表里的 **89.42/74.09 是 AutoMoT+**，不是同一变体；
+  - 输入 **1× front RGB 1024×512 FOV110 + LiDAR + IMU/GPS/SPEED**；不是 fixed-rig 6V；
+  - `model.safetensors` **13,441,415,278 B / 12.52 GiB**；HF repo 13.45 GB；
+  - HF 权重 **Apache-2.0**，但 GitHub release **无 root LICENSE**；NuSync 数据集 license 未声明；
+  - 环境 Python3.10/torch2.7.1+cu128/FA2.8.3/CARLA0.9.15；训练目标单 80GB GPU。
+- 结论：不是 S7 drop-in（1V FOV110+LiDAR vs 6V FOV64.5）；但 code/weights 已发布，是 1V+LiDAR 强参考。3090 推理/显存未测。
+- 新增 `repos/ad_models/automot/`、`AUTOMOT_NOTE.md`、`test_automot_contract.py`。
+- 未证明：3090 推理、fixed-rig 适配、0.0.4 val、训练复现、license 统一性。**未下载权重/未跑 CARLA/GPU**。
+- 详见 `AUTOMOT_NOTE.md`、`experiments/ad_models/README.md` 7do。
+- 本轮未跑 CARLA/GPU；只读 repo/HF/agent 源码 + CPU 契约校验。
+
+### Round 151（本轮新增：BridgeDrive）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **BridgeDrive**（ICLR 2026，arXiv 2509.23589）代码/权重检查。
+- 事实：
+  - anchor-guided diffusion bridge planner；code、train/eval、LEAD/DiffusionDrive/Fail2Drive 适配、m1/m2 checkpoint 已发布；
+  - B2D **PDM-Lite 87.99/74.99**、**LEAD 96.34±0.55/89.25±0.50**；LEAD 是目前最高 B2D 表之一；
+  - LEAD 适配 config 是 **3 相机 + LiDAR + 4 radar**，不是 fixed-rig 6V；
+  - 2×628,229,498 B checkpoint；HF total 1,256,470,052 B / 1.17 GiB；
+  - GitHub root LICENSE 缺失；HF 权重无 license card；上游 MIT 不自动覆盖；
+  - 220 routes，未 pin old/0.0.4。
+- 结论：强 planner 参考，但 3V+LiDAR+4R 与 fixed-rig 6V+1L+5R 不匹配，不是 S7 drop-in；3090 推理/显存未测。
+- 新增 `repos/ad_models/bridgedrive/`、`BRIDGEDRIVE_NOTE.md`、`test_bridgedrive_contract.py`。
+- 未证明：3090 推理、fixed-rig 适配、0.0.4 val、训练复现、license 再分发。**未下载权重/未跑 CARLA/GPU**。
+- 详见 `BRIDGEDRIVE_NOTE.md`、`experiments/ad_models/README.md` 7dp。
+- 本轮未跑 CARLA/GPU；只读 repo/HF/config 源码 + CPU 契约校验。
+
+### Round 152（本轮补检：Fail2Drive 代码级/路线级兼容性）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，对第 42/43 轮已引入的 **Fail2Drive** 做代码级/路线级补检（不重复文献/README 部分）。
+- 事实：
+  - 200 条 route = **100 对 Base/Generalization**；17 个长尾场景族；全部 **Town13**；
+  - 每条 XML 1 条 route、**2 个 keypoint**、200/200 有 weathers；100/100 配对 town+waypoints 一致；
+  - 31 个 scenario type；与 B2D 0.0.4 val 交集 **13**、F2D-only **18**；B2D val 是 220 条/42 类型/17–68 waypoints；
+  - 施工相关 20 对/split（40 条）；施工+障碍+封路 45 对/split（90 条）；
+  - 定制 CARLA 0.9.15 simulator **12,783,415,657 B / 11.91 GiB**；HF 无 license card；repo **MIT**；
+  - 环境 Python3.10.15/torch2.5.0/torchvision0.20.0/carla0.9.15；baseline 1V 1024×512 FOV110+LiDAR，不是 fixed-rig 6V；
+  - **plugin 分支明确支持已有 Bench2Drive/leaderboard 工程**；B2D-only agent 需处理 `get_metric_info()`。
+- 交叉结果（BridgeDrive README，3 seeds，非本地实测）：F2D Gen DS/SR — HiP-AD **67.1/56.7**、SimLingo **71.7/55.0**、TFv6 **79.5/70.7**、BridgeDrive **81.9/75.0**；长尾 SR 明显低于 B2D 220。
+- 结论：Fail2Drive 是 S5/S7 的 held-out 长尾评测环境，不是可部署模型；plugin 可接 B2D，但需 12.78GB 定制 simulator，且 HF 资产 license 未声明。
+- 补全本地快照 `repos/ad_models/fail2drive/`（200 route XML + FACTS/route_index/source）、`FAIL2DRIVE_NOTE.md`、`test_fail2drive_contract.py`。
+- 未证明：simulator 可启动、S7 6V agent 能直接通过 F2D evaluator、任何本地 DS/SR、资产再分发 license。**未下载 simulator/权重、未跑 CARLA/GPU**。
+- 详见 `FAIL2DRIVE_NOTE.md`、`experiments/ad_models/README.md` 7dq。
+- 本轮未跑 CARLA/GPU；只读 repo/HF/route XML + CPU 契约校验。
+
+### Round 153（本轮新增：WZPlanner / MCL-VLA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增两篇 2026 论文检查：
+  - **WZPlanner / WorkZonePlan**（arXiv 2609.19393，CMU）：work-zone 数据集 149,478 synthetic + 5,178 real；76 场景 ×3 天气 = **228 条 B2D-format 路线**；211 条共同对比；BF++ 63.0/64.4 DS vs SimLingo 59.3、TF++ 26.1；BF++ 33.5/34.77M、9.6/11.3 ms（RTX 5070 Ti）；**代码/数据链接 404**；1V 窄前视，不是 fixed-rig 6V。
+  - **MCL-VLA**（arXiv 2612.17896，Valeo.ai 等）：FastVLM-0.5B、644M/150M、K=3 多假设；单前视 1024×512 FOV110；B2D **92.59/80.76**（论文称 image-only 最高）；F2D Gen **78.5/67.0/72.3**；1.58/1.64 s/tick；**code/checkpoints 未发布**。
+- 结论：WZPlanner 是 S5 施工区 benchmark/数据设计参考，但代码/数据不可用；MCL-VLA 是 S7 image-only 参考/watchlist，但非 6V、超 1s、未放权重。两者都不改变 AlignDrive primary。
+- 新增 `repos/ad_models/wzplanner/`、`repos/ad_models/mclvla/`、`WZPLANNER_NOTE.md`、`MCLVLA_NOTE.md`、两个 CPU-only 契约测试。
+- 未证明：任何本地复现、3090 显存/延迟、fixed-rig 6V 适配、代码/权重 license。**未下载权重/数据、未跑 CARLA/GPU**。
+- 详见 `WZPLANNER_NOTE.md`、`MCLVLA_NOTE.md`、`experiments/ad_models/README.md` 7dr/7ds。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF/HTML + GitHub/HF 搜索 + CPU 契约校验。
+
+### Round 154（本轮新增：ActionTTT / UNIVERSE）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增两篇 2026 论文检查：
+  - **ActionTTT**（arXiv 2612.11112，Bosch Research/Tongji 等）：几何约束 test-time training；冻结 backbone + 单步 TTT head + DepthTTT/PointAhead；B2D 220 用 BridgeDrive backbone **97.07/89.6**，256.2 ms/frame（B300）；NAVSIM 94.8/94.2 PDMS；5 个 backbone；**无 code/weights**。
+  - **UNIVERSE**（NeurIPS 2026，arXiv 2607.05133）：单 mask-modulated DiT 视频-动作模型；code **Apache-2.0**，HF checkpoint **9.33 GiB** + Wan2.2 基座；B2D 是 **front-camera zero-shot 开环** L2 1.33m / collision 1.19%，不是闭环 DS/SR；输入 480×832、5 history、2Hz、3 步采样。
+- 结论：ActionTTT 是 S7 planner 的“几何安全修正”参考，但无代码；UNIVERSE 是可用 code/weights 的视频-动作参考，但 B2D 只有开环、单前视。两者都不改变 AlignDrive primary。
+- 新增 `repos/ad_models/actionttt/`、`repos/ad_models/universe/`、`ACTIONTTT_NOTE.md`、`UNIVERSE_NOTE.md`、两个 CPU-only 契约测试。
+- 未证明：本地复现、3090 显存/延迟、fixed-rig 6V 适配、闭环 DS/SR、权重/基座 license。**未下载权重/数据、未跑 CARLA/GPU**。
+- 详见 `ACTIONTTT_NOTE.md`、`UNIVERSE_NOTE.md`、`experiments/ad_models/README.md` 7dt/7du。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF + repo/config/HF 元数据 + CPU 契约校验。
+
+### Round 155（本轮新增：FIVE-VLA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **FIVE-VLA**（NeurIPS 2026，arXiv 2609.18623）代码/权重检查。
+- 事实：
+  - Bosch/Five AI；**641M** 参数；FastViTHD 把 **448×896 → 98 tokens**；RAM 17M 复用上一帧 action tokens；efficient 模式不生成 text/CoT；
+  - B2D **90.95/77.27**（mean ability 78.75）；F2D InDist **86.0/83.7/84.8**、Gen **77.5/67.0/71.9**；
+  - SR 77.27 高于 AlignDrive 73.18、SparseDriveV2 70.00、HiP-AD 69.09；DS 90.95 比 LinkVLA 91.01 低 0.06；
+  - A100 **29.96 fps**、T4 FP16 **14.2 fps**、T4 BF16 **3.89 fps**；8–30× 加速；
+  - 单前视 448×896；支持 1/4 cameras；不是 fixed-rig 6V；
+  - repo `fiveai/five-vla` **只有 README + asset**，无 LICENSE；checkpoint **“Coming soon”**。
+- 结论：FIVE-VLA 是目前最强 1V camera-only 参考之一，SR 高于 AlignDrive/SparseDriveV2；但权重未发布，不能 smoke/复现。若 checkpoint 发布且 3090 ≥10 fps，可能成为 1V fallback 首选；AlignDrive 仍是 6V primary。
+- 新增 `repos/ad_models/fivevla/`、`FIVEVLA_NOTE.md`、`test_fivevla_contract.py`。
+- 未证明：本地复现、3090 显存/延迟、fixed-rig 6V 适配、FOV/标定细节、权重 license。**未下载权重/未跑 CARLA/GPU**。
+- 详见 `FIVEVLA_NOTE.md`、`experiments/ad_models/README.md` 7dv。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF + repo/HF 元数据 + CPU 契约校验。
+
+### Round 156（本轮新增：Safe2Drive）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **Safe2Drive (S2D)**（arXiv 2606.00191，CMU/BITS）安全评测检查。
+- 事实：
+  - **100 条场景 = 75 work-zone + 10 pedestrian-jaywalking + 15 occluded-VRU**；CARLA Town01–Town10；Bench2Drive evaluator path / CARLA Leaderboard 2.0；
+  - 新指标 **SDS = DSsafe × Comfort**，加入 pre-crash braking、work-zone object contact（0.5）、lane-corridor deviation、20 帧 smoothness；
+  - LEAD（3V+2L+4R，TFv6 ResNet-34）B2D **94.70/82.10** → S2D **39.95/37.00**，SDS **11.85**；
+  - SimLingo（vision-only）B2D **85.07/67.27** → S2D **41.00/48.00**，SDS **15.27**；
+  - work-zone 子集：LEAD **39.11/34.67**（36.00% collision）、SimLingo **33.29/40.00**（45.33% collision）；
+  - code/videos **未发布**；S2D 是 Town01–10，不能与 B2D 0.0.4（以 Town12/13 为主）直接横比。
+- 结论：S2D 是 S5 施工区评测的高优先级设计参考，也是 S7 上线前的安全回归；B2D 聚合 DS 会掩盖施工区/行人/遮挡失败。当前无 code，只能按论文复现设计。
+- 新增 `repos/ad_models/safe2drive/`、`SAFE2DRIVE_NOTE.md`、`test_safe2drive_contract.py`。
+- 未证明：本地 CARLA 复现、S7 6V 在 S2D 的表现、与 B2D 0.0.4 的可比性、code/data license。**未下载 code/data/权重、未跑 CARLA/GPU**。
+- 详见 `SAFE2DRIVE_NOTE.md`、`experiments/ad_models/README.md` 7dw。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF + CPU 契约校验。
+
+### Round 157（本轮新增：PACR）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **PACR**（arXiv 2612.03194，University of Macau/Afari）代码/权重/benchmark 检查。
+- 事实：
+  - **Apache-2.0** code（`lensfa-lzd/PACR`）+ benchmark（`lensfa-lzd/Bench2Drive-PACR`）+ HF 权重（`lensfa/PACR`，**4.37GB**，2×2.185GB checkpoints）；
+  - plug-and-play loss：`pacr_loss(xy, vehicle, road, first_t=0.5, dt=0.5)`，输入 `[...,P,2]`、**P≥4**、不含当前 pose、CPU/GPU；DiffAD 用 6 waypoints，weight 1.0；
+  - **Bench2Drive-PACR**：官方 220 routes ×4 车 = **880 episodes/model**；micro/passenger/performance/van；5 天气/摩擦 1.00→0.35；指标 DS/SR + PVR/CSR/PTR；
+  - 环境：Python 3.8.20、torch 2.4.1+cu118、CARLA 0.9.15、**RTX 3090 24GB**；
+  - DiffAD：Van **38.11/8.2 → 43.33/16.4**；Micro **68.09/38.6 → 70.36/42.3**；PVR 最多降 56%；最大 +10.80 DS（VAD Micro）；
+  - Bench2Drive-PACR 是 4 车/摩擦扩展，**不是官方单平台 B2D 220 排行榜**。
+- 结论：PACR 是 S7 高优先级、可落地的 planner 正则化候选；loss 可直接加到 AlignDrive/SparseDriveV2/HiP-AD 微调，参考 3090/CARLA 0.9.15。但未本地跑，fixed-rig 6V 兼容性/权重 license 细节未验证。
+- 新增 `repos/ad_models/pacr/`、`PACR_NOTE.md`、`test_pacr_contract.py`。
+- 未证明：本地 loss 数值/训练、3090 延迟、fixed-rig 6V 适配、与三大候选的接口兼容、与官方 B2D 220 的可比性。**未下载权重/未跑 CARLA/GPU**。
+- 详见 `PACR_NOTE.md`、`experiments/ad_models/README.md` 7dx。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF + repo/HF 元数据 + CPU 契约校验。
+
+### Round 158（本轮新增：DRIFT）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **DRIFT**（arXiv 2611.24719，TUM/BMW）代码/权重检查。
+- 事实：
+  - **255M with LM / 120M without LM**；LM 是 **SmolLM2-135M**；surrogate reasoning + 运行时 reasoning rate；
+  - **front camera only**；输出 spatial path + temporal waypoints + target speed；不是 fixed-rig 6V；
+  - B2D **97.03/89.39**（w/ LM，RR=2）、**95.97/86.52**（w/o LM）；比 LinkVLA 91.01/74.55 +6.0 DS/+14.8 SR，参数少 4×；比 BridgeDrive 96.34/89.25 +0.7 DS（run variance 内）；SR 仍低于 LEAD/PDM-Lite；
+  - Jetson AGX Orin：w/o LM **35.07 ms / 28.52 FPS**、0.48 GiB；w/ LM RR=1 **172.03 ms / 5.81 FPS**、1.69 GiB；
+  - repo `drift-e2e/DRIFT` **只有 153-byte README**，无 LICENSE、无 code/weights。
+- 结论：DRIFT 是当前最强 1V fallback 候选之一（无 LM 95.97/86.52、28.5 FPS），若发布且 3090 ≥10 FPS，可能取代 FIVE-VLA 成为 1V fallback 首选；但当前不能 smoke/复现。AlignDrive 仍是 6V primary。
+- 新增 `repos/ad_models/drift/`、`DRIFT_NOTE.md`、`test_drift_contract.py`。
+- 未证明：本地复现、3090 显存/延迟、fixed-rig 6V 适配、RR=2 精确延迟、code/weights license。**未下载权重/未跑 CARLA/GPU**。
+- 详见 `DRIFT_NOTE.md`、`experiments/ad_models/README.md` 7dy。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF + repo/项目页 + CPU 契约校验。
+
+### Round 159（本轮新增：TD-SRFT）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **TD-SRFT**（AAAI 2027，arXiv 2612.17955）post-training 方法检查。
+- 事实：
+  - takeover-driven single-stage post-training：takeover collector + expert-anchored SFT + pseudo-simulation RL + **CODA**（RL gate + adaptive sampling）+ 迭代课程；
+  - SimLingo **86.06/68.52 → 91.41/77.78**；TFv5 **79.04/67.58 → 85.01/68.98**；Longest6 v2 **29/65 → 36/76**；
+  - 多轮 DS 86.06→89.94→90.80→91.21→91.41；SR 第 3 轮 78.70、第 4 轮 77.78；
+  - CODA 单轮 ablation 87.54/71.30 → 89.94/75.00；
+  - 计算：**8×H20，146.93 GPU-hours/轮**；多轮更高；
+  - **无 code/weights**；不是新模型，是 post-training 方法。
+- 结论：TD-SRFT 是 S7 “用 takeover 数据持续改进”的方法参考，尤其适合 AlignDrive/SparseDriveV2/HiP-AD 的失败恢复；但无 code、单卡 3090 成本未知，当前不能接入。B2D 91.41/77.78 低于 DRIFT 97.03/89.39，略高于 FIVE-VLA 90.95/77.27（不同 base/protocol）。
+- 新增 `repos/ad_models/tdsrft/`、`TDSRFT_NOTE.md`、`test_tdsrft_contract.py`。
+- 未证明：本地复现、3090 单卡时间、fixed-rig 6V 适配、与三大候选的接口、多轮完整成本、code/weights license。**未下载权重/未跑 CARLA/GPU**。
+- 详见 `TDSRFT_NOTE.md`、`experiments/ad_models/README.md` 7dz。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF + CPU 契约校验。
+
+### Round 160（本轮补检：PACR loss CPU smoke on S7 6×2）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，对 Round 157 的 **PACR** 做真实代码级 CPU smoke；不是新论文。
+- 环境：`vla-adapter` env，torch **2.7.1+cu128**，`CUDA_VISIBLE_DEVICES=""`，`device=cpu`，`torch.cuda.is_available()=False`；未占 GPU。
+- 结果：
+  - S7 风格 `[1,6,2]` straight **loss=0.0**；6×2 形状/0.5s 时间契约兼容；
+  - aggressive turn 对 passenger/dry 仍 **0.0**；对 **van/snow loss=0.15651825**、grad abs sum **5.41398**；
+  - batch/time `[2,3,6,2]` → `[2,3]`；P=4/6/30、float32/float64 全部 finite；
+  - 4 vehicles ×3 roads 全部 finite；P<4、last dim≠2、int dtype、dt=0 都抛 `ValueError`。
+- 结论：PACR released loss 可直接吃 S7 6×2，shape/grad/数值 smoke 通过；但还没用真实 S7 轨迹/车辆参数、没训练/闭环，不能声称 IVFC 有效。
+- 新增 `repos/ad_models/pacr/src/pacr/`（released loss 快照）、`test_pacr_cpu_smoke.py`、`PACR_CPU_SMOKE.md`；更新 `PACR/FACTS.json`。
+- **CPU-only**；未下载权重/未跑 CARLA/GPU。
+- 详见 `PACR_CPU_SMOKE.md`、`experiments/ad_models/README.md` 7ea。
+
+### Round 161（本轮新增：Longest6 v2）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **Longest6 v2** 路线/schema 检查（`carla_garage` `leaderboard_2`）。
+- 事实：
+  - **36 routes**，id 0–35；**Town01–06 各 6 条**；
+  - 14–75 waypoints，median 41；长度 **0.686–2.842 km，median 1.556 km，total 55.618 km**；
+  - 36/36 split 文件都有 `<weathers>`、`<waypoints><position>`、`<scenarios>`；
+  - **schema 坑**：combined `longest6.xml` 是旧格式（直接 `<waypoint>`、单数 `<weather>`、无 scenarios）；`carla_garage` parser 读 `<position>`；必须用 `longest6_split/*.xml`；
+  - split 实测 **6 种 scenario type**，README 说 7 种；第 7 种未观察到；
+  - 与 B2D 0.0.4 val 比：36 vs 220 routes，55.618 vs 24.061 km，median 1556 vs 129 m；长程补充，不能直接横比；
+  - 训练 Town01–06 允许 → **不是 held-out 泛化集**；
+  - CARLA 0.9.15 + Leaderboard 2.0 logic；code MIT；route data 来自 Leaderboard 1.0。
+- 结论：Longest6 v2 是 S7 的长程累积误差补充评测；36 条 split 文件可直接用标准 parser；combined XML 不能直接用；与 B2D/F2D/S2D 互补。
+- 新增 `repos/ad_models/longest6/`（36 split XML + combined + FACTS/route_index/LICENSE）、`LONGEST6_NOTE.md`、`test_longest6_contract.py`。
+- 未证明：S7 fixed-rig 6V 在 Longest6 的表现、与 B2D 0.0.4 可比性、第 7 种 scenario、route data 再分发 license、CARLA 运行时。**未跑 CARLA/GPU**。
+- 详见 `LONGEST6_NOTE.md`、`experiments/ad_models/README.md` 7eb。
+- 本轮未跑 CARLA/GPU；只读 repo/route XML + CPU 契约校验。
+
+### Round 162（本轮新增：Patronus）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **Patronus**（arXiv 2611.38400，Texas A&M）架构/audit 检查。
+- 事实：
+  - hybrid neuro-symbolic：**IRONMAN** = **TONY** 确定性 planner/safety（20Hz）+ **JARVIS** 异步 **Alpamayo 1.5 10B** VLA；Dr. STRANGE offline under development；
+  - 10B VLA **4-bit NF4 + 16-bit autocast**，~7.6GB，与 CARLA 共用 **RTX 5080 16GB**；
+  - JARVIS **8.4–24.0s/call，median 10.9s**，远超 6.4s horizon；只能异步；
+  - CARLA 0.9.15 Town01 audit：**36 episodes / 39,207 ticks / 32.7min / RTF 0.49**；4 collision episodes；MAINTAIN 90.8%；8 escalations/3 executed；22.9% ticks REQUESTING；veto 0；
+  - ground-truth perception、单 town、无 Bench2Drive DS/SR；**无 code/weights**。
+- 结论：Patronus 是 S7 “慢 VLA + 快安全层”的架构参考，也是 S5“长尾/死锁不 freeze”的设计参考；但不是可部署模型，也没有 B2D 分数。
+- 新增 `repos/ad_models/patronus/`、`PATRONUS_NOTE.md`、`test_patronus_contract.py`。
+- 未证明：真实传感器、多 town、B2D 220、3090 latency、S7 6V 接口、code/weights license。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `PATRONUS_NOTE.md`、`experiments/ad_models/README.md` 7ec。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF + CPU 契约校验。
+
+### Round 163（本轮新增：AnchorVLA）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **AnchorVLA**（arXiv 2607.03182v2，Tsinghua/Southeast/Meituan/Dongfeng）检查。
+- 事实：
+  - **InternVL2-1B**（InternViT-300M + Qwen2-0.5B-Instruct）；**DAAR K=100 anchors / M=6 candidates**；**DARF 2 Euler steps**；
+  - 输出 **20 direction waypoints @1m + 10 velocity waypoints @2.5s**；front-view camera only；不是 fixed-rig 6V；
+  - B2D **DS 89.92 / SR 77.28 / efficiency 251.14 / comfort 28.94**；SR 高于 LinkVLA 74.55、BridgeDrive 74.99；DS 略低于 LinkVLA 91.01；
+  - latency **74 ms**（Table 6，完整轨迹生成、无 shared CoT）；SimLingo 38ms、SimLingo-AR 361ms；Table 1 的 251.14 是 efficiency，不是 latency；
+  - 训练：DAAR 15 epochs 8×A100 batch16；DARF 15 epochs 4×A100 batch32；
+  - **无 code/weights**。
+- 结论：AnchorVLA 是 1V latency/架构参考；74ms + 77.28 SR 有吸引力，但输出 20+10 不是 6×2、无权重、非 6V，当前不能 smoke/复现。
+- 新增 `repos/ad_models/anchorvla/`、`ANCHORVLA_NOTE.md`、`test_anchorvla_contract.py`。
+- 未证明：本地复现、3090 latency/显存、fixed-rig 6V 适配、20+10→6×2 转换、code/weights license。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `ANCHORVLA_NOTE.md`、`experiments/ad_models/README.md` 7ed。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF + CPU 契约校验。
+
+### Round 164（本轮新增：SteerVLA / Bench2Drive-LongTail）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **SteerVLA**（arXiv 2602.08440v2，Stanford/UC Berkeley）检查。
+- 事实：
+  - hierarchical **VLM → language → VLA**：高层 InternVL2-1B VLM 出 reasoning + meta-action；低层 InternVL2-1B VLA + 2 MLP waypoint heads；
+  - B2D **90.71/73.64** vs SimLingo 85.94/66.82（+4.77 DS）；
+  - **Bench2Drive-LongTail** 11 类/**80 路由**：SteerVLA **91.91** vs SimLingo **83.87**（+8.04）；
+  - Construction Zone **96.50 vs 62.66**；Traffic Accident **86.33 vs 68.91**；Blocked Intersection **100 vs 76.86**；Jaywalking 95 vs 100；
+  - latency **2.51s on L40**，论文同时称 20Hz closed-loop；high/low 拆分未写清；
+  - 单前视，不是 fixed-rig 6V；**无 code/weights**。
+- 结论：SteerVLA 是 S5 施工区长尾的强参考（+33.84），也是 S7“慢高层 VLM + 快低层 VLA”的架构参考；但无 code/weights，2.51s 只能异步，非 6V。
+- 新增 `repos/ad_models/steervla/`、`STEERVLA_NOTE.md`、`test_steervla_contract.py`。
+- 未证明：本地复现、high/low latency 拆分、3090 latency、fixed-rig 6V、80 路由具体 ID、code/weights license。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `STEERVLA_NOTE.md`、`experiments/ad_models/README.md` 7ee。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF + CPU 契约校验。
+
+### Round 165（本轮新增：SWIFT）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **SWIFT**（arXiv 2611.23813，Hello Robotaxi/Zhejiang/Tongji）异步 world-action 系统检查。
+- 事实：
+  - 双 GPU 架构：后台 **2B Video DiT**（Cosmos-Predict2.5 init）更新世界 K/V；前台 **0.3B Action DiT** + freshness carrier（16.97–19.23ms）+ 可选 5.2M scorer；相对同步 **4.7×**；
+  - B2D **6 cameras 288×512**：**DS 80.30±0.32 / SR 56.36±0.79**，Emergency Brake 88.33、Give Way 60.00；前景延迟 **109.9ms**；camera-only world-action 里 DS 最高；
+  - NAVSIM **94.2 PDMS** at 198.4ms；Waymo hidden **8.0050 RFS**；nuScenes 0.54m/0.03%；
+  - 2× H20；6 相机 B2D 协议不是 IVFC fixed-rig；无 LiDAR；**无 code/weights**。
+- 结论：SWIFT 是 S7 **6V 异步 world-action 架构参考**；前景 109.9ms 有价值，但 DS 低于 AlignDrive/SparseDriveV2/HiP-AD，且双 H20/无 code/weights，单 3090 未测。
+- 新增 `repos/ad_models/swift/`、`SWIFT_NOTE.md`、`test_swift_contract.py`。
+- 未证明：本地复现、单 3090 可行性、fixed-rig 6V 适配、CARLA 运行时、code/weights license、S5 效果。**未跑 CARLA/GPU、未下载权重**。
+- 详见 `SWIFT_NOTE.md`、`experiments/ad_models/README.md` 7ef。
+- 本轮未跑 CARLA/GPU；只读 arXiv PDF/HTML + CPU 契约校验。
+
+## 3. 关键发现（滚动）
+
+1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
+2. **LEAD 是新的 S5 教师首选**：MIT、0.9.16、显式 ConstructionObstacle/ParkedObstacle/two-way overtaking；控制主体用特权 route/actor/scenario，fixed-rig 主要做记录（部分可见性/弱势参与者逻辑需确认）。
+3. **CaRL 是第二选择**：真正不同的 RL planner，权重开源；但无 sensor、0.9.15，只能教师。
+4. **SimLingo 是低成本候选，但 adapter 不是只 resize**：1B、camera-only、Apache-2.0、3090 可 LoRA；硬编码 FOV110/外参 + 底部裁剪 + dynamic preprocess；输出 20 route + 10 speed wps（2D）+ language；旧“11 speed wps”已由第 49 轮源码校验修正。
+5. **ORION 输出最对齐，且相机布局接近 fixed-rig**：6×2 trajectory、Apache-2.0、HF 权重；FP16 约 17GB，3090 可推理；主要改 `lidar2img/lidar2cam` + `bev` + 依赖。
+6. **LEAD/TFv6 传感器最匹配但最重**：6V+2L+4R、0.9.16、Bench2Drive DS 95.59；全量训练 4×H100，单 3090 只做推理/小规模微调。
+7. **许可证红线**：Bench2Drive 数据官方 GitHub LICENSE 是 CC BY-NC-ND（HF 卡写 Apache-2.0，冲突未解，保守按 CC BY-NC-ND，禁衍生）；Roach CC-BY-NC；CaRL Civil-M；LMDrive 数据 CC BY-NC。
+8. **S7 顺序修正**：SafeDriveVLA 先做单帧 smoke（单前视、Apache-2.0、B2D 87.29/68.18，但 1B VLM + world model 延迟未知）；Orion-Lite 次选（0.1B/267ms/8GB，但 license 未声明）；MindDrive 3B/ORION 7B 6V 对照；SimLingo 低成本对照；LEAD/TFv6 强基线。
+9. **MindDrive 是 ORION 的“更小更强”替代**：3B DS 80.59 vs ORION 7B 77.74；相机/输出骨架同源，适配工作量相近；但新模型，权重/延迟未实测。**Orion-Lite 进一步把 reasoning 压到 0.1B，DS 80.6/SR55.5、267ms/8GB，成为更轻的 S7 候选（license 未确认）。**
+10. **S5 场景语义不能混版本**：LEAD 用 `ActiveScenario` 对象，PDM-Lite 用 carla_garage tuple；官方 v0.9.16 两者都没有。必须按 expert 选择对应的 scenario_runner。
+11. **PlanT 不是 S5 教师**：object-level 输入只过滤 `class == 'Car'`，施工锥桶/静态物没有 token；需改 tokenization 并重训才能用于 S5。
+12. **PDM-Lite 若走 `active_scenarios` 才需要 carla_garage tuple**：其 `autopilot.py` 直接解包 `(scenario_type, scenario_data)`，ConstructionObstacle/InvadingTurn 取前几个字段；用 LEAD `ActiveScenario` 会格式不匹配。项目内已有 cone sidecar + `shift_route_for_invading_turn()` 路径可绕过 `active_scenarios`。
+13. **没有统一 Bench2Drive sensor suite**：LB2 只规定 0–8 RGB / 0–2 LiDAR / 0–4 radar 预算；fixed-rig 的 5 radar 是自定义超预算配置。适配必须按模型的实际 `sensors()` 逐项对齐。
+14. **S5 runtime 不是 `ConstructionObstacle`**：现有 S5 runtime route 是 `S5BatchTemporaryLaneShift`，自带锥桶/护栏；它更像 `InvadingTurn`。LEAD/PDM-Lite 都支持 `InvadingTurn` 和 `ConstructionObstacle`，但必须运行时注册场景语义，否则不会绕行。
+15. **`obstacle_direction` ≠ `temporary_shift_direction`**：LEAD/PDM-Lite 的 `direction` 表示障碍侧（right → ego 左移）；S5 的 `temporary_shift_direction` 表示 ego 临时车道方向。bridge 必须用实际 barrier/cone 的 route 横向符号计算，不能盲传。
+16. **first/last actor 的 extent 会改变 shift 范围**：LEAD/PDM-Lite 用 `bounding_box.extent.x`；S5 bridge 应优先选上游第一个 cone / 下游最后一个 cone，不要直接拿大 barrier。
+17. **S5 obstacle side 逐 case 不同**：离线计算 7 条 S5，多数 obstacle=left（ego 右移），S5-0007/0023 为 right（ego 左移）；不能写死 `temporary_shift_direction`。`plan_s5_bridge.py` 可作为预计算工具。
+18. **ScenarioRunner route XML 的 ConstructionObstacle 参数格式已确认**：`<distance value=.../>`、`<speed value=.../>`、`<direction value=right|left/>`；trigger 必须在 route 附近。方案 B 模板见 `S5_ROUTE_XML_SCHEMA.md`。
+19. **TFv6 本地代码输出确认**：8 waypoints @4Hz（2s）+ 10 route + target speed；默认 steer 用 route、纵向用 target speed。fixed-rig 需 6V 384²/FOV60→64.5、2L→1L、4R→5 选 4；高改造。
+20. **PlanT 2.0 仍忽略 static bbox**：`parse_bounding_boxes()` 只保留 car/walker/traffic_light/stop_sign；施工锥桶/护栏不在 object tokens，不能做 S5 教师，除非改 tokenization 并重训。
+21. **PCLA `tt` 是 ThinkTwice，不是 Think2Drive**：4V 1600×900 FOV150 + LiDAR，31 帧 queue，输出 4 个 waypoint/action；B2D DS 52.84，低于 MindDrive/SimLingo；不作为 S7 首选/S5 教师。
+22. **PCLA HF 权重清单已确认**：`MasoudJTehrani/PCLA` 含 ORION/MindDrive/SimLingo/TFv6/ThinkTwice/CaRL/PlanT 等预训练目录；脚本按 agent 映射到 `pcla_agents/*_pretrained`。本轮未下载。
+23. **PCLA ORION/MindDrive 端口已修 0.9.16 两个坑**：`bev` 伪相机改为可选；MindDrive 有 `_gnss_guard` 修正 GNSS latitude 符号翻转。优先用 PCLA 端口，仍需替换 fixed-rig 标定。
+24. **PCLA agent key/权重/pack 已对齐**：`minddrive_3b`、`orion_base`、`simlingo_simlingo`、`tfv6_4cameras` 等，config 与 sensor pack 已记录；S7 smoke 直接按 registry 选，不要猜名字。
+25. **DriveTransformer 不是当前优先路线**：ICLR 2025，6V+IMU/GPS/SPEED + B2D `bev` 伪相机（`tick()` 无条件读取），30 fix-time + 20 fix-dist 轨迹，B2D DS 63.46 / SR 35.01 / 211.7ms；CARLA 0.9.15、无 PCLA 端口/权重；低于 MindDrive/ORION/SimLingo，且无 S5 场景语义。
+26. **PDM-Lite 在 S5 已有绕障实现**：项目内 `pdm_cone_bridge.py` sidecar + `pdm_lite_backend.py` 的 `shift_route_for_invading_turn()` 已经跑通并产生非零 `route_y`；但它**固定右移**，只能覆盖 obstacle=left（ego 右移）；S5-0007/0023（obstacle=right）不能用，需 `ConstructionObstacle` tuple 或自定义左移。若只需 PDM-Lite 的 obstacle=left 数据，优先复用它，不要重复实现 tuple bridge。
+27. **LEAD 也原生支持 `InvadingTurn`，但它只能右移**：`expert.py` 的 `_solve_obstacle_scenarios()` 第一分支就是 `InvadingTurn`，memory 用 `first_cone`/`last_cone`/`offset`/`obstacles`；`shift_route_for_invading_turn()` 的横向法向固定指向 ego 右，且用 `abs(offset)`，符号不决定方向。因此只适用于 obstacle=left（ego 右移）；obstacle=right（S5-0007/0023）必须用 `ConstructionObstacle` 的 `shift_route_around_actors(..., obstacle_direction="right")`。该分支不写 `changed_route`。
+28. **LEAD `ActiveScenario`/`InvadingTurn` 源码已确认**：`ActiveScenario` 的 `extra_meta` 是场景字段来源；`InvadingTurn` 默认 meta 只有 `id/obstacles`，必须补 `first_cone`/`last_cone`/`offset`。LEAD 自己用 `other_actors[-1]/[0]` 选 cone；S5 bridge 应按 route arc 选 upstream/downstream，不要照抄索引。`get_current_scenario_memory()` 返回 `active_scenarios[0].meta`。
+29. **PDM-Lite 也支持 `InvadingTurn` tuple**：`("InvadingTurn", [first_cone, last_cone, offset])`，PDM-Lite `autopilot.py` 直接调用 `shift_route_for_invading_turn()`；仍只适用于 obstacle=left。`ConstructionObstacle` tuple 是 7 元素 `[first_actor,last_actor,direction,changed_route,from,to,path_clear]`，obstacle=right 用它。项目内 cone sidecar 是第三条路径，同样只覆盖 left。
+30. **S5 props 类型不匹配 LEAD ConstructionObstacle 的 distance 逻辑**：S5 全部是 `static.prop.trafficcone01` + `static.prop.streetbarrier`；LEAD `distance_to_construction_site` 只统计 `constructioncone` + `trafficwarning`，对 S5 返回 `inf`。因此 `ConstructionObstacle` bridge 能 route shift，但 25–50m 减速/one-way adversarial 逻辑不触发；obstacle=right 正式采集前需 teacher-side patch 或语义 proxy。
+31. **S5 语义标签也受同一类型集限制**：`constants.CONSTRUCTION_MESHES` 只有 `constructioncone`/`trafficwarning`，S5 `trafficcone01`/`streetbarrier` 不会进入 `ConeAndTrafficWarning` 语义增强；但 `expert_py123d.py` 的 3D box 映射已包含 S5 类型。结论：3D bbox 有标签、BEV 语义可能缺；teacher fork 需扩展 `CONSTRUCTION_MESHES`。
+32. **DriveAdapter 不是当前路线**：ICCV 2023 ThinkTwice 系，CARLA 0.9.10.1/py3.7，4V FOV150 + LiDAR，4 wp + action 双分支；无 PCLA 端口，非 B2D。唯一可借鉴的是不同 FOV 相机标定/去畸变流程；fixed-rig FOV64.5 畸变较小，但 FOV 不一致时仍需确认 lens 参数。
+33. **S5 gate actors 都是 cone，但 50m 阈值很紧**：7 条 S5 的 first/last gate 全部是 `static.prop.trafficcone01`；first arc 29.1–49.7m，LEAD/PDM 阈值 50m；S5-0017 margin 0.31m、S5-0003 0.88m。gate 选择正确（无大 barrier extent 问题），但运行时需打印 `first_cone.distance(ego)` 确认触发。
+34. **fixed-rig vs ORION/MindDrive 相机差异已量化**：side/rear 相机差 ≤0.14m、yaw ≤1.4°，但 front x −0.493m/FOV −5.44°、back x +0.635m/FOV −20.66°；`lidar2img` 不能只换标定，zero-shot front/back 会掉视野。脚本 `test_fixed_rig_vs_orion_cameras.py` 已通过 6V/1600×900/K-FOV 一致性检查。
+35. **fixed-rig `lidar2img` 已可构建**：用 rig JSON 的 `T_actor_from_sensor_carla` + OpenCV 基变换，6 路 3×4 矩阵已生成；光轴/ego 前后点投影自检通过。产物 `fixed_rig_lidar2img.json`；模型若要 4×4 需补底行。未跑模型/CARLA。
+36. **ORION/MindDrive 的 fixed-rig 4×4 标定字典已生成**：`orion_fixed_rig_calibration.json` 含 6 相机 `lidar2img`/`lidar2cam`/`cam_intrinsic` 4×4；左上 3×3 = rig K，前后 10m 投影自检通过。可直接替换 agent 的 `self.lidar2img`/`self.lidar2cam`；但 resize/crop/JPEG/`final_dim` 仍需对齐。
+37. **ORION/MindDrive 的 320×640 预处理已对齐**：test-time `resize=0.4`、`resize_dims=(640,360)`、`crop=(0,40,640,360)`；`fx'=0.4*fx`、`cx'=320`、`cy'=140`。新增 `orion_fixed_rig_calibration_320x640.json`；front/back 10m 投影落在 640×320 内。注意 agent pipeline 会自己跑该变换，不要重复施加。
+38. **S7 必须先做 RGB→BGR**：fixed-rig SDK 输出 RGB；ORION/MindDrive/SimLingo 都按 CARLA BGR 处理。直接喂 RGB 会 R/B 互换；适配层需 `img_rgb[..., ::-1]`。`bev` 只用于 save 调试，不进模型，fixed-rig 可省略。JPEG quality 20 也应复现。
+39. **S7 的 GPS/route 契约不匹配**：fixed-rig `ModelInput` 没有 GPS/IMU compass，只有 `route_ego`/`route_world`/`ego_pose`；ORION/MindDrive 需要 `input_data['GPS']`/`IMU`/`SPEED` 并用 GPS 计划求 `lat_ref/lon_ref`。PCLA bridge `set_route()` 也要 WGS84，且其 world plan 是相对第一个 GPS 点的局部米制。S7 正式路径优先走 AutoMoT `route_ego`；standalone PCLA 需合成 GPS 并做静止点验证。
+40. **ORION/MindDrive 输出可映射到 AutoMoT**：ORION `ego_fut_preds` 6×2 cumulative + `route_ego` 20×2；MindDrive 额外 `pw_ego_fut_pred` ~21×2 path，可重采样到 20×2 route。两者都已 cumsum，不要重复；CPU-only adapter 测试通过。
+41. **ORION/MindDrive 输出间隔确认为 0.5s**：`frame_rate=10` + `sample_interval=5`；PID `*2` 与 AutoMoT `TrajectoryController` 的 0.5s 假设一致。合成 4 m/s 轨迹按 0.5s 估计得到 4.003 m/s。若改 sample_interval/frame_rate 必须重算。
+42. **Bench2Drive-Robust 证明 clean DS 不等于鲁棒**：B2D 220 routes 注入 camera burst/occlusion、GPS/speed 噪声、100/200/500ms latency；SimLingo clean 85.94 在 occlusion0.8/latency500ms 下掉到 ~15，TCP GPS15m DS 21.12/SR0.45。IVFC S7 应做类似延迟/传感器噪声测试；协议 CC BY-NC-ND，只借设计不混数据。
+43. **部署扰动 CPU-only 工具已落地**：`deployment_perturbations.py` 提供 burst drop/occlusion/GPS+speed noise/FIFO delay/RD，自检通过。S7 可先离线回归，再上 CARLA/GPU 闭环；不改主 agent/SDK。
+44. **AutoMoT controller 延迟 smoke 通过**：官方 `TrajectoryController` + 简单 bicycle，20m 圆、4m/s、300 步；0/100/200/500ms FIFO delay 下 max cross-track 1.300/1.314/1.333/1.461m，final ~1.14m。温和场景稳定；仅 controller-level，不代表模型/CARLA 鲁棒性。
+45. **DriveMoE/Drive-π0 不是当前路线**：CVPR 2026，PaliGemma-3B + MoE，CARLA 0.9.15/B2D，6V FOV70/110，10×2 trajectory；B2D DS 74.22/SR 48.64，低于 MindDrive/ORION/SimLingo。`bev` 无条件读取、RGB/BGR 同样有坑、License 未确认；只参考 MoE 架构。
+46. **S5 bridge plan 字段校验通过**：7 条 S5 route 全部按 obstacle side 分流；first/last 都是 cone、margin>0；LEAD InvadingTurn/ConstructionObstacle 字段与 PDM-Lite 3/7 元素 tuple 均符合源码契约。下一步只剩 CARLA 运行时验证。
+47. **LEAD ActiveScenario runtime stub 校验通过**：用 stub CARLA/beartype 直接 import 下载的 `carla_data_provider.py`；InvadingTurn meta 含 first_cone/last_cone/offset/obstacles，ConstructionObstacle 含 first_actor/last_actor/direction/changed_route；队列/clean 行为符合源码。S5 bridge 字段契约已在源码运行层验证。
+48. **AutoMoT AsyncPolicy 有 1s 预测年龄红线**：`prediction.ego_pose` 必须是推理时 pose；`prediction.timestamp` 用于 age；`max_prediction_age=1.0s`，超过会 `prediction_stale` 刹车。ORION 7B/SimLingo 若单帧 >1s 会被安全层拒绝；适配层必须绑定 inference-time pose/timestamp，不能写当前 pose。
+49. **Fail2Drive 是 paired-route 闭环泛化基准**：IROS 2026，CARLA 0.9.15，MIT；200 routes/100 对、17 类未见场景 + 30 新资产；平均 SR 降 22.8%，禁止在 Fail2Drive 训练。可借鉴 S5 锥桶/护栏布局泛化评测；不是 S5 教师，不能混数据。
+50. **Fail2Drive Toolbox 有 S5 相关布局变体**：`PermutedConstructionObstacle`（替换 cones/debris/warning signs）、`CustomObstacle`（任意 props/vehicles）、`ConstructionObstacleOppositeLane/Pedestrian/RightLane`；paired in-distribution 对照自动生成。可借 paired-route 思路做 S5 布局泛化评测；仍是 CARLA 0.9.15，不是 fixed-rig/0.9.16。
+51. **S7 横向符号是 `+y = CARLA 右侧`，不是 `left`**：`contracts.py` 的 `[forward, left]` 是误导注释；`world_to_ego`/`TrajectoryController` 实际 +y 右、positive steer 右。按 B2D raw + ORION/MindDrive 代码推断其输出也是左手系 y 右，适配 **不要翻转 y**（上 CARLA 前做单帧符号 smoke）；但它们的 `pid_controller.py` 有 `aim[1] <= 0.02` 非对称阈值，会置零左转，S7 应绕过其 PID，统一用 AutoMoT `TrajectoryController`。
+52. **S7 command 映射已修正：`LANEFOLLOW=4`，不是 1**：CARLA `RoadOption` 为 `LEFT=1, RIGHT=2, STRAIGHT=3, LANEFOLLOW=4, CHANGELANELEFT=5, CHANGELANERIGHT=6`；`command2hot()` 取 `command-1` 为 one-hot 索引。旧映射会让 `LANEFOLLOW` 静默变成 LEFT；直接传字符串会 `TypeError`。适配层必须先转 int，见 `S7_COMMAND_MAPPING_CONTRACT.md`。
+53. **fixed-rig 14 个传感器外参与官方矩阵一致，但 nested spec 有 identity 陷阱**：`bev._spec_pose + _carla_rotation_matrix` 与 `T_actor_from_sensor_carla` 最大误差 5.2e-16；`geometry.sensor_to_ego` 只认扁平 `x/y/z/roll/pitch/yaw`，把 rig JSON 的 `actor_location_m`/`carla_rotation_deg` 直接传入会静默 identity，`bev.sensor_xyz_to_ego` 同样中招。runtime Reset spec 是扁平的，正常路径没问题；离线脚本必须先 flatten。
+54. **safety layer 前雷达有约 2.02m 保守距离偏差**：`_radar_front()` 只做球坐标→传感器 XYZ，未应用 `RADAR_FRONT` 的 `x=+2.0184m`/`yaw=-0.2°`，却把结果当 ego 系；10m 前目标被看成 7.98m。偏差方向保守（更早刹车），不是漏刹车；但影响 TTC/误触发。`radar_to_ego()` 的 BEV 路径正确；雷达-only AEB 需在自定义 wrapper 里应用外参。
+55. **CARLA 雷达速度符号是 positive=远离、negative=接近**：官方 release note/Talks 的蓝/红语义如此；SDK `closing = max(0, -raw)` 正确，不要因 Sensors reference 的 "velocity towards the sensor" 措辞翻转。`+azimuth -> +y` 也正确；上一轮 2.02m 距离偏差是外参问题，不是速度符号问题。
+56. **SimLingo `pred_speed_wps` 是 10×2，不是 11×2**：`future_speed_waypoints=10`，`pred_route=20×2`；`control_pid` 用 `wp[0]`/`wp[2]`（0.25s×2=0.5s）估计 desired speed。旧 adapter 的 11 点假设需改为 10 点；AutoMoT 6×2 由 route+desired speed 重采样/外推，不能直接截 10 点。
+57. **SimLingo 输入只吃单个 `target_point`，20×2 route 是输出**：`DrivingInput` 无 `route`/`command` 字段；默认 `eval_route_as='target_point'`，prompt 用两个 `<TARGET_POINT>`（near/far）；`result['command']` one-hot 被计算但不进入模型。S7 adapter 应喂 AutoMoT `target_point`/`next_target_point` + speed + camera，不要塞 20×2 route；target point 模式不需要 command。
+58. **SimLingo 模型前向实际只读 `camera_images` + prompt**：AST 扫描 `simlingo_training/models` 得到 `['camera_images','prompt','prompt_inference']`；`target_point`/`vehicle_speed`/`camera_intrinsics`/`camera_extrinsics`/`image_sizes` 都未被模型读取。目标点和速度必须写进 prompt 文本/占位符。另：agent 的 intrinsics 用 448×448（fx≈156.8），训练用原始 1024（fx≈358.5），当前不影响规划但投影/未来版本会中招。
+59. **S7 6 相机接口缺口**：`Observation.cameras` 有 6 路，但 `ModelInput` 只有 `rgb_sequence`（前视历史）+ `bev_rgb`（前视），`AsyncPolicy` 只传 `ModelInput` 给 backend，`remote_backend` 也只发前视。ORION/MindDrive 缺 5 路一等公民相机载荷；需新增 `ModelInput.cameras` + 协议扩展，或隔离的 `rgb_sequence`+task workaround。
+60. **S7 6 相机传输体积：JPEG20 才可行**：1600×900 样本、6 路合计，`task` 嵌套 list 约 **99 MB/帧**、PNG 约 **7.3 MB/帧**、JPEG20 约 **0.34 MB/帧**。`_json_safe` 对 ndarray 用 `tolist()`，无压缩/base64；不要用 task 传图像。正式方案用专用 `cameras` 字段 + JPEG20/二进制，并避免 ORION/MindDrive pipeline 的二次 JPEG20。
+61. **Orion-Lite 是新的 S7 轻量候选**：CVPRW 2026，0.1B 视觉-only，ORION encoder/QT-Former/VAE + 6 层 decoder；B2D DS 80.6/SR 55.5、267ms、8GB 推理显存，比 ORION 7B 更快且分数更高。6 相机/JPEG20/`bev`/PID/command 与 ORION 同源；fixed-rig 需换标定、optional-bev patch、绕过其 PID。**License 未确认**（无 root LICENSE；setup.py Apache classifier；Xiaomi header），澄清前不能作为提交资产；不是 S5 教师。
+62. **Orion-Lite 标定形状兼容，但 license 未声明**：6 相机 `lidar2img`/`lidar2cam` 都是 4×4，与 `orion_fixed_rig_calibration.json` 的 key/形状一致，`cam_intrinsic` 仍 4×4；fixed-rig 可直接替换。GitHub API `license: null`、`/license` 404，setup.py 的 Apache classifier 不等于 LICENSE；未澄清前只做本地研究，不进提交镜像。
+63. **SafeDriveVLA 是 S7 新首选**：CoRL 2026，单前视 1024×512 FOV110，InternVL3-1B + V-JEPA2 world model，B2D DS 87.29/SR 68.18（CMD）、88.16/68.64（WP），Apache-2.0。单前视绕过 S7 6V 接口缺口；但输出是 20 path + 10@4Hz 轨迹（0.25–2.5s），AutoMoT 6×2@0.5s 需重采样/外推；1B VLM + world model + 128-token 生成的延迟/显存必须实测。不是 S5 教师。
+64. **SafeDriveVLA 输出只有 5 个 0.5s 采样**：10@4Hz 覆盖 0.25–2.5s，index 1/3/5/7/9 是 0.5/1.0/1.5/2.0/2.5s；3.0s 需要外推。6×2 应由 20 path + desired speed 按弧长采样，并对短 path 做末端方向外推；直接截 10 点或 clamp 会得到重复点。
+65. **SafeDriveVLA 模型输入不依赖相机标定**：`tick()` 只把 1 张图 + prompt 喂给 InternVL3 processor；`lidar2img/lidar2cam/camera_intrinsics/camera_extrinsics` 都不在模型输入里，`get_camera_intrinsics()` 只用于 `_save_image()` 可视化。fixed-rig 不需要替换标定矩阵；主要风险是 FOV110 vs fixed-rig 64.56 的视觉分布差异。
+66. **本地 Bench2Drive comfort 指标有三处实现问题**：`time_interval=0.1` vs 20Hz 日志（jerk 低估 ~2×）；`_z_yaw_acc` 没有 `deriv=1`（实际是 yaw rate）；`_phase_unwrap` 作用在 angular_velocity 上（不是 heading）。论文 `Comfortably Stuck` 还指出 comfort 奖励静止（r=0.97）、controller 可能覆盖模型 steering、target point 分布不一致。S7/S5 不要直接用本地 B2D smoothness/comfort 排序。
+67. **AutoVLA 不是 S7 首选**：NeurIPS 2025，Qwen2.5-VL-3B + action codebook/CoT/RFT；B2D 78.84/57.73，低于 SafeDriveVLA/Orion-Lite/MindDrive。**UCLA Academic Software License**（仅学术/非营利、禁止转让/再分发），且当前仓库快照无 CARLA/team_code/B2D eval 代码。只作 action tokenization/CoT/RFT 参考，不能进提交镜像。
+68. **SafeDriveVLA target point 不是 AutoMoT 的 10/20m**：`RoutePlanner(7.5,50)` 弹点后取 `route[1]`/`route[2]` 相邻剩余路线点（合成 1m/2m 路线约 8/9m、8/10m）。AutoMoT 默认 near=10m/far=20m；不能只按字段名映射，否则 prompt 分布与训练不一致。S7 adapter 要复现 SafeDriveVLA planner 或显式对齐距离。
+69. **SafeDriveVLA 附带 CARLA-F/B2D-C/B2D-Adv 评测**：CARLA-F 210 routes（命令跟随 NCR+speed error）、B2D-C 150 routes（语言-场景冲突）、B2D-Adv 15 routes（对抗指令）。CARLA-F 暴露 SimLingo lane-change NCR=0、SafeDriveVLA lane-change 63.6/72.4；B2D-C/Adv SafeDriveVLA 85.9/67.3、83.9。`bench2drive_metrics.py` 复用 buggy comfort 脚本，comfort 数字不可信；数据 CC BY-NC-ND，只做 held-out 评测。
+70. **UniDriveVLA 不是 S7 首选**：Qwen3-VL-2B + MoT 三专家（understanding/perception/planning），B2D DS 78.37/SR 51.82/Efficiency 198.86/Comfort 11.78，低于 SafeDriveVLA/Orion-Lite/MindDrive。6V 1600×900 + `bev` + 硬编码 `lidar2img/lidar2cam`，`target_point removed`、PID 用轨迹端点；Apache-2.0。可参考 MoT/稀疏感知/三阶段训练。
+71. **open-loop L2 不能预测 B2D DS**：arXiv 2605.00066 显示传统 L2 与 B2D DS 无稳定相关性；NAVSIM PDMS 较强但仍有 ranking inversion；EP 最强（ρ≈0.83），NC 较弱（ρ≈0.45）。S7 不能用 nuScenes L2 选模型；open-loop 只做预筛，最终必须 CARLA/B2D/CARLA-F 闭环。
+72. **Bench2Drive-VL 是 VLM4AD 闭环评测环境，不是部署后端**：CARLA 0.9.15 + web/base64 解耦（CARLA Python 3.7/3.8，VLM 3.9+），支持 6V/BEV、graph CoT、DriveCommenter。License **CC BY-NC-ND 4.0**：只能评测/研究，禁止衍生/商用/混训练/再分发。可参考其解耦协议，但不能作为提交资产/S5 教师。
+73. **SafeDriveVLA padding bug：缺失 action token 被补成前进**：action codebook 的 zero action 是 **index 1089**，但 `agent_safedrive.py` 用 index 0 补齐；`codebook[0]` 是 ~2m/step 前进动作，10 个缺失生成约 **20.04m** 前向轨迹、速度目标约 **8.02m/s**，不是停车。`rollout_xy()` 非法 index 也映射到 0。S7 adapter 必须用 1089 补齐，或缺失/异常时停止/后备；不要直接用其默认 rollout。
+74. **SafeDriveVLA 全量 checkpoint 依赖三份资产，且 world model 强制 FP32**：全量 `safedrive_vla` 需要 InternVL3-1B-HF（固定 revision）+ V-JEPA2 ViT-L + predictor；`baseline_mode`/`baseline` 可降级。训练配置 predictor 在 `work_dirs/...`，发布文档在 `ckpts/safedrive-vla/...`，必须核对 released `config.yaml`；`predictor_ckpt=None` 会静默使用随机 predictor。VLM bf16，但 world model 始终 FP32，不能按 bf16 估显存。
+75. **CaRL 训练栈不能直接换 CARLA 0.9.16**：训练 `env_agent.py` 依赖只有 CaRL 自定义 leaderboard 才有的 `NextRoute`、3 参数 `setup()` 和 `--gym_port`；官方 0.9.16 都没有。eval `eval_agent.py` 用 MAP track、无传感器，`get_hero_actor/get_map/get_all_actors` 在 0.9.16 存在，但官方 evaluator 只传 `setup(path)`，`route_index=None` 会使 debug/录像路径拼接失败。S5 教师采集优先隔离 0.9.15 栈，不做全量 port。
+76. **SparseDriveV2 是 6V 接口完成后的 S7 强候选**：B2D DS 89.15/SR 70.00，ResNet-50，代码/权重已公开；6 相机 1600×900×0.44=704×396、FOV70/110 + `bev` 512×512 + LiDAR transform；输出 `lat_reg_final` 15×2 + `lon_reg_final` 6，可重采样到 6×2 @0.5s。仍需 fixed-rig 标定/6V 接口；`bench2drive` MIT vs `main` Apache-2.0 license 不一致。
+77. **LinkVLA 是 paper-only watchlist**：B2D DS 91.01/SR 74.55，单前视 InternVL2-1B，C2F 48ms（不含 CoT），理论上很适合 S7；但截至 2026-12-12 未找到官方代码/权重，license 未知，不能替代 SafeDriveVLA 做 smoke。
+78. **Bench2Drive 0.0.4 的 220 val 不是旧 220 routes**：两者各 220 条，但 route id 只有 **2/220** 重叠（`4183`、`26990`）；旧集 44 场景×5、Town12/13=104/47，新集 42 场景、1–12 条、Town12/13=130/41。旧表 SafeDriveVLA 87.29/SparseDriveV2 89.15/LinkVLA 91.01 与 0.0.4 表 SimLingo 86.55/LEAD 95.59 **不能直接横比**；S7 必须固定 route XML，同集重跑。
+79. **SimLingo `pred_speed_wps` 本身就是 0.25s 轨迹，不是纯速度**：10×2 覆盖 2.5s；取 `[1,3,5,7,9]` 得 0.5–2.5s，再外推 3.0s 即 6×2。`pred_route` 是 20×2 转向参考，不能直接截成 6×2；`control_pid` 用 speed wps[0]/[2] 估 desired speed。横向符号保持 raw y，上 CARLA 前做 sign smoke。
+80. **SparseDriveV2 与 fixed-rig 相机名匹配但 FOV/K 不匹配**：6/6 名称可重排；fixed-rig 前/侧 FOV≈64.3–65.0 vs SDV2 70，后视≈89.3 vs 110；fx 前/侧≈1256–1273 vs 1142.5，后视≈809 vs 560.2（差约 44%）。`bev` 仅可视化（第 88 轮修正），不需要合成；`lidar2ego/lidar2cam` 仍要替换。不是 6V drop-in。
+81. **SafeDriveVLA/SimLingo 的 110° 前视比 fixed-rig 宽 2.26×**：fixed-rig 前/侧 FOV 64.31–64.96°、后视 89.34°；20m 处 110° 覆盖 57.13m vs fixed 25.27m（2.26×），70° 覆盖 28.01m（1.11×），后视 110° vs 89.34° 为 1.44×。resize/crop 不能加宽 FOV；“单前视绕过 6V 缺口”仍有一个很大的前视分布差；SparseDriveV2/ORION 的 front/side 70° 更接近 fixed-rig。
+82. **SparseDriveV2 的 `bev` 不能复用 SDK BEV（第 88 轮修正：仅可视化）**：它请求 512×512 RGB FOV50 俯视相机；fixed-rig 没有；SDK `ivfc_bev` 是 (6,256,256) float32 occupancy/depth/valid，`bev.py` 是 256×256 1ch LiDAR histogram。**但模型/数据集/配置 0 引用 `bev_img`；关闭 `bevcam_pred` + agent guard 即可，不需要新增渲染器或改模型。**
+83. **SparseDriveV2 `lat_reg_final` 是 [lateral, forward]，不是 [forward, lateral]**：`get_future_waypoints(mode="ego")` 生成 `[-right, forward]`；`control_pid` 的 `angle=90-atan2(aim[1],aim[0])` 也证明 `aim[0]=lateral, aim[1]=forward`。AutoMoT 需要 `[forward, lateral]=[lat[:,1], -lat[:,0]]`；直接使用 raw 15×2 会旋转 90°。左/右符号仍需单帧 CARLA smoke。
+84. **SparseDriveV2 `lon_reg_final` 是 m/s，不是位移**：`get_vel_seq()` 用 `vel = dist / (end-start)`，`end-start=0.5s`；6 个值积分时乘 0.5s。`control_pid` 也把它直接当 m/s 目标。不要当累计距离；5m/s×6 → 15m，不是 30m。
+85. **SimLingo 输入形状兼容，FOV 不兼容**：fixed 1600×900 裁 30%→1600×630，training 1024×512→1024×359，两者都选 (2,1) dynamic tile → 2 张 896×448（`use_global_img=False` 无 thumbnail）。形状可适配，但 fixed-rig FOV 64.56° vs SimLingo 110° 不能靠 resize/crop 解决；SimLingo 仍只是 baseline。
+86. **LEAD/TFv6 不是 S7 drop-in**：它期望 **2 LiDAR**（同一位置，yaw -90/-270）+ **4 radar**（x=±2.6, z=0.60, yaw -45/45/135/225）；fixed-rig 是 **1 LiDAR**（LIDAR_TOP x≈-0.45, z≈1.81, yaw≈-0.12）+ **5 radar**（x≈2.018/1.028/-1.956，位置/yaw 不同）。S7 需复制/拆分 LiDAR + radar 重排 + 微调；S5 教师不受影响。
+87. **SparseDriveV2 `lidar2ego` 硬编码与 fixed-rig 差 90°**：硬编码平移 `(-0.39,0,1.84)`、yaw -90°；fixed-rig LIDAR_TOP 是 `(-0.4499,0,1.8068)`、yaw -0.12°；dx≈0.060m、dz≈0.033m、dyaw≈89.9°。必须用 `T_actor_from_sensor_carla`，否则 ego2global/route 方向错 90°，并与 `fixed_rig_lidar2img.json` 不一致。
+88. **Bench2Drive-Speed 是速度可控性评测，不是训练数据源**：2,100 scenarios，target speed（km/h）+ overtake/follow；`get_planned_speed()`/`set_overtake()`；route speed_config 的 start/end 是归一化路线比例，默认 30km/h。License **CC-BY-NC-ND**，只能评测/研究。S7 `ModelInput` 只有当前 speed（m/s），没有 target_speed/overtake，接入需扩展接口。
+89. **BLUE 是强单前视 watchlist，但代码/权重未发布**：SimLingo 系 VLA + 0.11M MLP gate，按帧决定是否生成语言；B2D DS 90.58/SR 76.18（leaderboard），Longest6 v2 DS 36，2.54× 加速。项目页写 code/checkpoint/data/logs “will be fully released”，截至 2026-12-12 未发布；不能替代 SafeDriveVLA smoke。FOV 很可能仍是 110°，fixed-rig 64.56° 风险仍在。
+90. **LEAD/TFv6 全量训练不适合 3090**：CARLA 配置 batch 64、31 epochs、bf16、compile、channel_last；4×H100 80GB=320GB，3090 24GB 的 memory-only batch proxy≈4.8；31×8,930=276,830 route-epochs。3090 只适合推理/小规模子集微调；LEAD 仍优先 S5 教师。
+91. **Bench2Drive Dev10 全部属于旧 220**：10 条 route 在旧 `bench2drive220.xml` 中 10/10，在 0.0.4 val 中 0/10。Dev10 只能做旧 220 快速 ablation；若 S7 固定 0.0.4，必须另选 10 条子集或跑完整 220。
+92. **SparseDriveV2 的 `bev` 在 ModelInput/remote 里没有字段（第 88 轮修正：不需要字段）**：`bev_rgb` 是前视 RGB [384,1024,3]，`lidar_bev` 是 (1,256,256)，`ivfc_bev_grid` 是 (6,256,256) occupancy；没有 512×512 RGB top-down 字段。但 `bev` 仅 `BEVCamRender` 可视化，模型不消费；关闭 `bevcam_pred` + agent guard 即可，**不需要新增 `bev_image` 字段 + remote 协议**。
+93. **GraphPilot 是训练时场景图增强，不是推理后端**：WACV 2027，Apache-2.0；训练注入 CARLA scene graph（SG10），测试用未修改 SimLingo agent，零测试时开销；B2D DS 87.4→88.9 / SR 0.72→0.73。需要 SimLingo fine-tune + CARLA scene graph，**无预训练 SG10 checkpoint**；FOV 仍 110°。
+94. **SparseDriveV2 fixed-rig 标定包已生成**：`sparsedrivev2_fixed_rig_calib.json` 含 6 相机 `cam_intrinsic` 3×3 / `lidar2cam` 4×4 / `lidar2img` 3×4 + `lidar2ego`；`K4@lidar2cam==lidar2img` 误差 0，`lidar2ego` 与 rig 一致。**不含 512×512 RGB bev**；FOV/6V/换轴仍需处理。
+95. **S5 construction 类型代理可用**：把 `trafficcone01` 计入 cone、`streetbarrier` 计入 warning 后，35m 触发 25–50m 减速（speed_limit 50→10）；只有 cone/warning 或 20/60m 不触发。teacher fork 只需改 `distance_to_construction_site` 类型集合，不要改 prop 名/123D 标签；仍需 CARLA 运行时验证。
+96. **SparseDriveV2 的 512×512 `bev` 只是可视化**：完整源码只有 agent 写入 + `BEVCamRender` 读取两处；模型/数据集/配置 0 引用。关闭 `bevcam_pred` 并给 agent 加 `use_bev_cam` guard 后，**不需要 `ModelInput.bev_image`、不需要 512×512 相机、不需要改模型**。剩余适配：6V 接口、FOV/K、`lidar2ego`、输出换轴/速度/6×2、license。
+97. **SparseDriveV2 no-BEV patch 已通过 CPU/AST 校验**：`use_bev_cam=False` 时 `sensors()` 不请求 `bev`，`tick()` 不读 `input_data['bev']`，`run_step()` 不写四个 `bev*` key；patch 干净应用，行数 +8，其余逻辑不变。fixed-rig 不再需要 512×512 FOV50 相机；运行时 CARLA smoke 仍待做。
+98. **SpaceDrive 的 B2D 78.02 是论文数字，公开仓库没有 B2D agent**：CVPR 2026、MIT、7B VLM；公开代码只有 nuScenes 开环训练/评测（`projects/mmdet3d_plugin/datasets/nuscenes_dataset.py`、`scripts/evaluation/eval_planning*.py`），tree 无 `leaderboard/team_code/bench2drive/carla`。不能直接跑 IVFC/S7，只进 watchlist。
+99. **BEVDriver 是旧 CARLA 的 LangAuto 模型，不是 B2D/fixed-rig 候选**：IROS 2025、Apache-2.0、CARLA 0.9.10.1、Llama-7B；4 相机 FOV100（front 1200×900，side/rear 400×300）+ 1 LiDAR，无 radar。fixed-rig 是 6V 1600×900 FOV64.3–65.0；4V→6V、FOV100→64.5、0.9.10.1→0.9.16 多重差异，只参考 BEV+LLM 思路。
+100. **SparseDriveV2 的 `lat_reg_final` 是 1m 空间路径，不是 15 个时间点**：配置 `lat_fut_ts=15` + `interval=1` + `path_1m_pts_15`；`lon_reg_final` 是 6 个 0.5s 速度。正确 6×2 转换 = 换轴/符号 → 前置原点 → `cumsum(v*0.5)` → 路径插值（超出 15m 线性外插）。直接 15→6 降采样是错的。参考实现 `sparsedrivev2_output_adapter.py` 已通过 CPU 校验。
+101. **MemoryDrivoR 有 B2D agent/权重，但只是审计基线**：NeurIPS 2026、AGPL-3.0；B2D **DS 34.7 / SR 9.5**（base DrivoR* 61.0/30.5）；4 相机 FOV70/110、无 LiDAR/radar/map；checkpoint 310MB + memory bank 22.2GB。用历史记忆而非当前场景，论文目的是审计 benchmark；AGPL + 低分 + 大记忆库，不做 S7/S5。
+102. **S7 6V 相机包原型已通过 CPU 校验**：`Observation.cameras` 已存在，但 `ModelInput`/remote 没有 6V 字段；二进制容器（magic + header + meta JSON + 长度前缀 JPEG20）可打包 6 路相机 + K 3×3 + lidar2img 3×4，无 base64。随机噪声 6 路 1.68MB、metadata 2448B；真实图像通常更小。采集侧不需改，缺口只在 `ModelInput.cameras` + remote 协议。
+103. **AlignDrive 是新的 S7 强候选**：NeurIPS 2026、MIT；B2D **DS 89.07/SR 73.18**；6V 1600×900 FOV70/110 + LiDAR pose；输出 **15×2 @2m/5Hz**，控制前 6 个，**不是 6×2 @0.5s**。fixed-rig 6V 名字匹配但 FOV/K/位置不同；checkpoint/VRAM/延迟未实测。需要输出 adapter + 6V 接口 + FOV/K/`lidar2ego`。
+104. **AlignDrive 输出是 5Hz 时间序列，不是 2m 空间路径**：`waypoints_timestep=0.2s`，15 点=3s，closed-loop 下差分后 `np.cumsum` 成绝对位置。转 6×2 @0.5s 只需换轴/符号 + 时间插值，**不需要** SparseDriveV2 的速度积分；参考实现 `aligndrive_output_adapter.py` 已通过 CPU 校验。
+105. **AlignDrive 需要独立环境**：Python3.8 + torch **1.13.0+cu116** + torchvision **0.14.0+cu116** + mmcv-full1.7.1 + mmdet2.28.2 + flash-attn **2.3.2**（cu116/torch1.13/abiFALSE）+ CUDA11.6 + CARLA0.9.15。SparseDriveV2 是 torch2.0.1+cu118/torchvision0.15.2；不能 co-install，必须独立 conda env，并重新编译 CUDA ops/FlashAttention。
+106. **HiP-AD 是 AlignDrive 的 Apache-2.0 备用候选**：ICCV 2025、Apache-2.0；B2D **DS 86.77/SR 69.09**；6V 1600×900 FOV70/110，**无 LiDAR/radar 传感器**；输出 `plan_speed_5hz` **6×2 @5Hz（1.2s）** + `plan_spat_2m`，不是 6×2 @0.5s；checkpoint 是 GitHub release 直链。环境 torch1.13+cu117/flash-attn2.7，与 AlignDrive/SparseDriveV2 都不同。
+107. **HiP-AD 输出只有 1.2s，后 1.8s 需外推**：`plan_speed_5hz` 是 6×2 绝对位置 @5Hz；转 6×2 @0.5s 时前 1.2s 插值、后 1.8s 用最后一段常速度外推。参考实现 `hipad_output_adapter.py` 已通过 CPU 校验；它是备用方案，不能替代 AlignDrive 的真实 3s 输出。
+108. **S7 三个 6V 模型需要三套环境**：共同 Python3.8/CARLA0.9.15/mmcv1.7.1/mmdet2.28.2/numpy1.23.5；SparseDriveV2=torch2.0.1+cu118，AlignDrive=torch1.13+cu116+flash-attn2.3.2，HiP-AD=torch1.13+cu117+flash-attn2.7。不能共用 conda env；必须各自编译 CUDA ops，镜像体积/构建时间会增加。
+109. **Hydra-NeXt 是 CC BY-NC-ND 4.0，不能进提交镜像**：ICCV 2025、B2D DS 73.9/SR 50.0；6V 1600×900 FOV70/110，无 LiDAR/radar；输出 6×2 `ego_fut_pred` + 15×2 `ctrl_waypoints` + 控制类/DP。分数低于 6V 第一梯队，license 非商业/禁衍生；只做 benchmark/reference。
+110. **LEAD S5 construction patch 已通过 CPU/AST/行为校验**：`trafficcone01/02` 计入 cone、`streetbarrier` 计入 warning；S5 cone+barrier 30/40m → 35m，原生类型仍 35m，只有一类 → `inf`，`InvadingTurn` → `inf`。patch +7 行，干净应用；只改 teacher fork，不改主 agent/SDK/route XML/123D。仍需 CARLA 打印距离/target speed 确认 25–50m 触发。
+111. **LEAD S5 城市限速下目标速度是 6.75，不是 10.0**：`speed_limit` 是 m/s；>25 m/s 才走 25–50m→10.0，>20 m/s 走 25–45m→7.5，城市 30/50 km/h（8.33/13.89 m/s）走 else 25–40m→6.75。S5-0017 初始 49.7m 在 50 km/h 下不在窗口，接近到 <40m 才触发；运行时必须打印 speed_limit/distance/target speed。
+112. **LEAD S5 CONSTRUCTION_MESHES patch 已通过 CPU/AST 校验**：`CONSTRUCTION_MESHES` 从 2 类扩到 5 类（原生 + `trafficcone01/02` + `streetbarrier`），+6 行；`EMERGENCY_MESHES`/`BIKER_MESHES` 不变；`expert_data.py` 仍消费该集合。S5 props 可进入 `ConeAndTrafficWarning` 语义增强；与 distance patch 独立，仍需 CARLA 可视化确认。
+113. **DriveSuprim 的 B2D 83.02/60.00 是 paper-only**：AAAI 2026、Apache-2.0；NAVSIM v1 PDMS 93.5/v2 EPDMS 87.1；论文报告 B2D DS 83.02/SR 60.00，但官方仓库只有 NAVSIM 代码/权重，无 `bench2drive/`、`team_code/`、`carla/`、无 B2D checkpoint。不能复现 B2D；只进 watchlist，可借鉴 coarse-to-fine 轨迹选择。
+114. **S5 teacher 三块 patch 可共存**：distance patch + CONSTRUCTION_MESHES patch 同时应用无冲突；S5 cone+barrier 30/40m → 35m，只有一类 → `inf`；`CONSTRUCTION_MESHES` 5 类；目标速度 50 km/h+35m → 6.75，30 m/s → 10.0，22 m/s → 7.5。三块逻辑兼容，可一起做 CARLA 运行时验证。
+115. **S7 6V ModelInput wrapper 已通过 CPU 校验**：`ModelInputWithCameras` 保留原 `ModelInput` 字段，附加 6 路 `CameraInput`（K 3×3/lidar2img 3×4/BGR 图）；`add_cameras_to_payload` 只追加 `cameras` 二进制 blob（`ivfc_cam1`），不覆盖原 key。fixed-rig 6 路 JPEG20 blob 1.68MB；不改 SDK。正式方案仍需 `ModelInput.cameras` + remote 字段。
+116. **ReCogDrive 的 B2D 71.36/45.45 是 paper-only**：ICLR 2026、Apache-2.0；2B/8B VLM + diffusion planner + DiffGRPO；NAVSIM RL PDMS 90.8/90.4；论文报告 B2D DS 71.36/SR 45.45，但 README 明确 B2D training/closed-loop pipeline **unreleased**，tree 只有 NAVSIM，无 B2D/CARLA agent/checkpoint。不可复现；只进 watchlist。
+117. **S7 6V 数据管线 CPU 烟雾通过**：SDK `ModelInput` → 6 相机 wrapper（K 3×3/lidar2img 3×4/BGR 900×1600）→ mock 6V backend 返回 6×2 @0.5s + 20×2 route → 官方 `TrajectoryController` 输出 finite/in-bounds。证明 6V 数据管线无类型/形状 blocker；不代表模型精度/CARLA 闭环。
+118. **`cameras` 可作为 `ModelInput` 子类字段而不改 SDK**：`ModelInputCameras(ModelInput)` 保持 `isinstance`、旧字段复制、`dataclasses.replace`、`cameras=None` 默认行为；6 路 K/lidar2img/BGR 通过 CPU 校验。6V backend 可用 `ModelInput` 签名接收相机；remote 仍需 `cameras` blob/正式字段。解码后 6×900×1600×3 B = 25.92 MB/帧（算术值，未实测峰值）。
+119. **S7 remote 6V 有三个协议缺口，raw bytes 过不了 `json.dumps`**：官方 `encode_model_input` 只读固定字段，`ModelInputCameras.cameras` 被丢弃；`add_cameras_to_payload` 的原始 bytes blob 让 `json.dumps` 抛 `TypeError`；服务端 `decode_model_input` 静默忽略 `cameras`。base64 envelope（`ivfc_cam1` + `encoding=base64`）已 CPU 往返：6 路 JPEG20 原始 1684.2 KiB → base64 2245.6 KiB → body 2246.5 KiB（128 MiB 的 1.71%），顺序/K/lidar2img/JPEG 一致。需客户端显式编码 + 服务端显式解码。
+120. **SparseDriveV2 fixed-rig 标定不能“直接替换”**：agent `__init__` 已把 K 乘 `resize_scale=0.44`（1600×900→704×396→裁 12px→704×384），constructor 后再赋 native K 会差 1/0.44（前视 u 491→1117）；B2D `lidar2ego`/`lidar2cam` 使用 B2D LiDAR 轴系（x=left, y=forward），CARLA 变换需右乘 `C=[[0,1,0,0],[-1,0,0,0],[0,0,1,0],[0,0,0,1]]`（B2D hardcoded == CARLA pose @ C，diff 0；缺 C 时前视 u 65→1571）；agent 的 `self.lidar2cam` 是标准形式的转置。正确 patch：native K + `lidar2cam_carla @ C` 转置 + `lidar2ego_carla @ C`，在 constructor 前替换；或 constructor 后手动乘 0.44/重算 lidar2img。相机 x 轴左右符号仍需单帧图像 smoke。
+121. **AlignDrive 的预处理与 SparseDriveV2 不同，不能共用 704×384 管线**：AlignDrive `resize_scale=1`（渲染 1600×900，agent K 不缩放），pipeline `resize=0.4`→640×360，再裁 8px→**640×352**；K native×0.4（cx=320,cy=180）→cy=172。若复用 SparseDriveV2 的 0.44 预缩放，会 double-scale 成 0.176，前视 u 446.6→196.5。B2D LiDAR 轴系仍相同（`@ C` + `.T`）。6V 相机包只应携带 raw image + native K/lidar2cam/lidar2ego，resize/crop 按模型 backend 分派。
+122. **HiP-AD 输入契约：4×4 `LIDAR2IMG` + 标准 `lidar2cam`，640×352**：`LIDAR2IMG == CAM2IMG @ LIDAR2CAM`（不转置），与 SparseDriveV2/AlignDrive 的 `.T` 相反；pipeline 0.4→640×360→裁 8→640×352；无 LiDAR 传感器但 `LIDAR2EGO` 仍用 B2D C。当前 K+3×4 `lidar2img` 可反解 `lidar2cam`（<1e-9），不需要新增字段；但 6V backend 必须按模型分派 K 缩放、裁剪和 `lidar2cam` 转置约定。
+123. **S7 6V 相机顺序不能按位置 zip**：SparseDriveV2/AlignDrive `CAMERAS` = FRONT, FRONT_RIGHT, FRONT_LEFT...；HiP-AD `CAMERA` = FRONT, FRONT_LEFT, FRONT_RIGHT...，fixed-rig→HiP-AD index map `[0,2,1,3,4,5]`；按位置 zip 会交换前左/前右。新增 `s7_6v_model_preprocess.py` 按 name 解析，并同时应用模型特定 K 缩放（SparseDriveV2 0.44→704×384；AlignDrive/HiP-AD 0.4→640×352）、`lidar2cam` 转置（前两者转置，HiP-AD 标准）和 `lidar2img` 维度（3×4 vs 4×4）。`CameraInput.name` 已够用，不改 SDK。
+124. **S7 6V checkpoint 盘点（未下载）**：SparseDriveV2 stage2 887,103,732 B（846.0 MiB，sha256 `f15c889b...f7b130`）；HiP-AD 1,173,535,966 B（1119.2 MiB，sha256 `7711b693...613956`）；AlignDrive Google Drive size/哈希当前取不到。加载策略：SparseDriveV2 `strict=True`；AlignDrive inference config `strict=True` 但 agent fallback `False`；HiP-AD 先 `wrap_fp16_model` 再默认 non-strict。权重文件 <24GB，但 3090 VRAM/延迟仍未实测。
+125. **GeRo 是 paper-only watchlist，延迟不适合 S7**：NeurIPS 2026、CC BY-NC-ND 4.0、arXiv 2601.11475；GeRo (ORION) B2D **81.9/60.1**，inference rollout **85.7/63.9**，但 **0.306→0.940 s/frame**（3.1×，约 1.06Hz），远低于 10Hz 的 0.1s/frame；分数低于 SparseDriveV2/AlignDrive/HiP-AD；无公开代码/权重；‡ 87.2/68.8 定义待确认。
+126. **6V cameras HTTP loopback 已跑通（三模型）**：客户端官方 `encode_model_input` + base64 `cameras` envelope；服务端官方 `decode_model_input` + `decode_cameras_json` + 按 name 重排 + 模型预处理；mock backend 返回 6×2/20×2 再经官方 `encode_prediction`。请求 **2246.5 KiB**；SparseDriveV2 704×384/3×4/转置，AlignDrive 640×352/3×4/转置，HiP-AD order `[0,2,1,3,4,5]`/640×352/4×4/标准。正式 service 仍未改；无真实模型/CARLA。
+127. **S7 相机 x 轴符号已澄清：不翻图，B2D ego 用 y=left**：同一物理右点（10m 前、2m 右）在 fixed-rig u=**1070.5**、B2D（y=left）u=**1048.4**，均 > 中心 800；把 CARLA y=+2 直接塞 B2D 才 u=**551.6**（像左侧）。所以不要水平翻图，只转换 target/route/command/未来轨迹的 y 符号；前视几何已验，侧/后视与真实图像 smoke 仍待做。
+128. **DeLL 是 1V+LiDAR 的强效率参考，不是 S7 drop-in**：ECCV 2026、MIT；B2D full-data **86.86/68.63**（multi-ability 68.90），lifelong 74.69/50.73；论文推理 **1.69GB / 26.29ms**；但传感器是 **1 路 1024×512 FOV110 + LiDAR**（`(0,0,2.5)`、yaw -90），fixed-rig 是 **6V 1600×900 FOV64–89 + LiDAR**（`(-0.45,0,1.81)`、yaw≈0），FOV/相机数/位姿都不同；无最终 B2D checkpoint，只有 backbone + 训练脚本（4×L40 约 64h）。只进 watchlist/效率参考。
+129. **S7 6V 原生输出→adapter→官方 controller 已跑通**：SparseDriveV2（15×2 1m path + 6 speeds）、AlignDrive 15×2@5Hz、HiP-AD 6×2@5Hz 经各自 adapter 变 6×2@0.5s；官方 controller 输出 throttle/brake/steer finite/in-bounds；右弯 steer=-0.027、throttle=0.100、brake=0；SparseDriveV2 零速度 → throttle=0、brake=1.0。无 shape/NaN/停车逻辑 blocker；真实模型/CARLA 未跑。
+130. **S7 相机 x 轴符号全 6 路已验**：相机系 ±2m 横向、20m 前向的点，在 fixed-rig 与 B2D（ego y=left）都投到 cx 右/左；B2D 右点 u≈856–914、左点 686–744；fixed 右点 876–935、左点 639–719。6 路全部一致，**不翻图**，只转换 ego-y 符号；真实图像/检测器左右偏好 smoke 仍待做。
+131. **LVDrive 是 camera-only ORION 系 VLA，B2D 80.71/58.26，无公开代码**：arXiv 2605.22089；未来前视 VQGAN code embedding 潜空间监督 + 两阶段轨迹解码；训练 32×H20 96GB；B2D DS 80.71/SR 58.26，Efficiency 155.77/Comfort 14.34/Mean 54.90；高于 ORION/MindDrive，但低于 HiP-AD/AlignDrive/SparseDriveV2；无 code/weights，watchlist。
+132. **SparseDriveV2 license 需细分：B2D 代码 MIT、main Apache、权重无声明**：B2D LICENSE 与 upstream SparseDrive MIT 逐字节相同（c) 2024 swc-17）；main 是 Apache-2.0；HF model card/API/README 均无 weight license。代码 MIT 合理，但**权重 license 未声明**；提交前需作者确认，或优先 AlignDrive/HiP-AD。此前“分支不一致”改为“代码分支不同 + 权重无声明”。
+133. **S7 6V wheel 可用性：AlignDrive/SparseDriveV2 全有，HiP-AD FA2.7 缺 torch1.13 wheel**：torch1.13+cu116/cu117、torch2.0.1+cu118、torchvision、mmcv1.7.1 cp38 均 200；FA2.3.2 cu116/torch1.13 cp38 有 30.6MB wheel；FA2.7.0.post2 release 只有 torch2.1–2.5，**无 torch1.13**。HiP-AD 环境需源码编译/升级 torch；AlignDrive/SparseDriveV2 可直接装 wheel。
+134. **HiP-AD 的 flash-attn 是 import-time 硬依赖**：`attention.py` 顶层 import flash_attn（try/except 两分支都依赖）；`sparse_onedecoder.py` 从 attention import `gen_sineembed_for_position`；config 有 **6× `MultiheadFlashAttention`**、无 `MultiheadAttention` fallback；requirements pin FA2.7.0.post2。结合无 torch1.13 wheel，标准栈连 import 都过不了；需源码编译/升级 torch/改代码，暂不作为 3090 备用首选。
+135. **S7 6V readiness：AlignDrive primary，SparseDriveV2 conditional，HiP-AD hold**：AlignDrive MIT + full wheels + SR 73.18，剩 checkpoint/VRAM/真实图像；SparseDriveV2 代码 MIT + full wheels，但**权重 license 未声明**；HiP-AD FA2.7 无 torch1.13 wheel 且 import-time 硬依赖，暂缓。3090 窗口顺序：AlignDrive → SparseDriveV2（license 后）→ HiP-AD（环境后）；单前视备用 SafeDriveVLA。
+136. **OpenDriveVLA 是 nuScenes 开环 0.5B VLA，无 CARLA/B2D**：AAAI 2026、Apache-2.0；推理代码 + 0.5B checkpoint（`model.safetensors` 1,466,080,342 B，HF gated auto）；训练脚本未发布；repo 只有 nuScenes 数据/评测，无 CARLA/Bench2Drive/team_code；0.5B ST-P3 0.35m/0.09%，UniAD 0.68m/0.26%。不是 S7/S5；watchlist 轻量 VLA 参考。
+137. **B2D 0.9.15 资产预算：CARLA 14.68 GiB + base 311.87 GiB ≈ 326.55 GiB**：CARLA tar 7.81 GiB、AdditionalMaps 6.87 GiB；HF `rethinklab/Bench2Drive` base 1002 files/311.87 GiB；0.0.4 metadata reset unknown；建议 >350 GiB 空闲；Dev10 是旧 220，不能替代 0.0.4。磁盘紧张时先下 CARLA + 选定 route 子集 + 目标权重。
+138. **B2D 0.0.4 资产大小已补齐：1102 files / 386.84 GiB**：base 311.87 GiB；CARLA 14.68 GiB；base+CARLA 326.55 GiB，0.0.4+CARLA 401.52 GiB，两套+CARLA 713.39 GiB；0.0.4 建议 >450 GiB，两套 >750 GiB。0.0.4 比 base 大 75 GiB；Dev10 旧 220 不能替代 0.0.4。
+139. **B2D 0.0.4 训练集是 44×25=1100，命名/解析有两个坑**：文件名 `Scenario_Town_Route_Weather_Timestamp.tar.gz`；6 个 clip 用 `Town10HD`，`Town(\d+)` 会漏；route number 只有 1078 个唯一值（22 个重复），不能单独当 manifest key。训练 1100 与评测 220 是两套，不能混。
+140. **Bench2Drive license surface 冲突：GitHub CC BY-NC-ND vs HF Apache-2.0**：官方 `Thinklab-SJTU/Bench2Drive` LICENSE 是 CC BY-NC-ND 4.0（GitHub API NOASSERTION 只是识别失败）；HF Base/0.0.4 卡声明 Apache-2.0，正文有 “unless specified otherwise”；Bench2Drive-Speed 明确 CC BY-NC-ND 4.0。未拿到书面澄清前继续按 CC BY-NC-ND，不混训练/不衍生/不再分发。
+141. **0.0.4 训练与 0.0.4 val 在 route key 上 0 重叠，但旧 220 有 19 个 key 落进 0.0.4 训练**：key 用 `(town, route id)`；0.0.4 val 220 与训练 1100 无重叠，旧 220 有 19 个（如 Town12 2668、Town13 3514、Town12 23659）。这是元数据重叠，**waypoint/几何未验证**；若几何相同，训练 0.0.4 后旧 220 这 19 条不能再当 held-out。
+142. **0.0.4 val XML 有 4 条 route 缺 `<weathers>`**：4/12/24/28，Town12，InterurbanActorFlow；旧 220 全部有。解析器必须 `route.find("weathers")` 判空，不能链式 `.findall()`，否则这 4 条会崩或静默丢天气。**第 135 轮补查：官方/B2D parser 已判空并返回空列表，不会崩；风险仅限自定义 harness（见 152）。**
+143. **Bench2Drive-Plan 是特权 planner 的新 B2D 基准，不是部署模型**：arXiv 2611.38920；五基线 PLUTO 64.74/35.91、Diffusion 58.78/26.36、InstructDriver 57.16/24.09、BEV-RGB 51.10/21.36、BEV-Mask 41.30/13.64；自定义 50-route v0.0.3 split，与旧 220/0.0.4 val/0.0.4 训练均 0 key 重叠；数字不能与 220 表横比。输入是 ground-truth actor/HD map/navigation，PLUTO agent 只有 IMU/GPS/SPEED + BEV 相机。
+144. **Bench2Drive-Plan 是 CC BY-NC-ND 4.0，且无预训练权重**：repo LICENSE 为 CC BY-NC-ND 4.0（GitHub API NOASSERTION）；无 checkpoint，只有五基线训练配置/入口；不能衍生/再分发，不并入提交镜像，也不作 S5 教师。
+145. **GWMDriveVLA 的 B2D 闭环只覆盖 UniDriveVLA 2B Stage-3，且固定在旧 220**：CARLA 0.9.15、`bench2drive220.xml`、`EXPECTED_ROUTE_COUNT: 220`、0.5s/6 steps；docs 示例 4 workers/4 GPUs。MindDrive 配置明确 “Prediction export only; not an official MindDrive closed-loop reproduction”，且上游 Python 3.8 vs 框架 3.10+。不能把该框架的 B2D 分数与 0.0.4 表混排。
+146. **GWMDriveVLA 不是整仓 Apache-2.0，也不打包权重**：原始框架 Apache-2.0，但 MindDrive 含 NVIDIA 非商用算子、WAM-Flow 含 CC BY-NC，AutoVLA/DriveMoE 已排除；`weights/README.md` 明确无 checkpoint。论文还指出 GT best-trajectory selection 会抬高 PDMS 0.90–1.34，clean 分数不能预测 robustness；S7 评测不能使用未来 GT 选轨迹。
+147. **B2D HD maps 补进预算：base 4.81 GiB / 0.0.4 2.93 GiB，两套 7.74 GiB**：base+CARLA+maps **331.36 GiB**，0.0.4+CARLA+maps **404.45 GiB**，两套+CARLA+maps **721.13 GiB**；0.0.4 maps 比 base 小 1.88 GiB；12 towns 覆盖相同。之前的 route-only 预算偏低 2.9–4.8 GiB。
+148. **B2D map 仓库没有声明 license**：`rethinklab/Bench2Drive-Map` 与 `...-V0.0.4` 都无 cardData license、无 README；不能按 Apache-2.0 放行，保守按限制性条款，不混训练/不再分发。maps 是 B2D/CARLA 与 Bench2Drive-Plan 的必需项，不是可选项。
+149. **SparseDriveV2 全 HF repo 5.85 GiB，但 CARLA 推理只要 0.862 GiB**：stage2 checkpoint 887,103,732 B + 6 个 B2D anchor = 925,228,268 B；`b2d_infos_train.pkl` 3.11 GB、val 186 MB、NAVSIM ckpts 1.08 GB、非 B2D trajectory 67 MB 不是 CARLA agent 依赖。3090 staging 可省约 4.99 GiB。
+150. **SparseDriveV2 CARLA agent 不建 dataset；anchor 路径是硬约束**：agent 只做 Config + build_detector + strict load_checkpoint；不读 `ann_file`/`b2d_infos`。`projects/configs/sparsedrive_stage2.py` 需要 `data/kmeans/` 下 6 个 anchor；`strict=True` 要求 config/checkpoint 同源。训练/离线评分才需要 infos。
+151. **GeoAuto 是 output-level geometry 的 camera-only VLA，B2D 79.69/50.91**：arXiv 2612.15210，Qwen3-VL-2B，surround views 544×960；训练用 point map + class-agnostic occupancy/scene flow，推理移除 geometry heads。B2D official 220（论文未 pin old/0.0.4）DS 79.69/SR 50.91/L2 0.63/Comf 8.97；同表高于 UniDriveVLA/ORION，但低于 AlignDrive 89.07/SparseDriveV2 89.15；无公开 code/weights，watchlist。
+152. **官方/B2D route parser 对缺 `<weathers>` 容错**：`leaderboard_0916` 与 SafeDriveVLA vendored B2D `route_parser.py` 都 `if weathers_elem is None: return weathers`；0.0.4 val 的 4/12/24/28 不会让官方 parser 崩，只是空 weather 列表。第 130 轮的 AttributeError 风险仅限自定义 `find(...).iter(...)`；已在 `test_b2d_train_val_overlap.py` 加两个 parser 的源码断言。
+153. **CurbDrive 是 Orion-Lite 的轻量安全 plug-in，B2D 78.34→82.49**：arXiv 2612.01597，USTB；冻结 decoder 1–4 层、只适配 5–6 层，late-stage bounded reliability fusion + gating + 15% norm cap。B2D official 220（未 pin）：paired Orion-Lite **78.34/50.45** → CurbDrive **82.49/58.18 Strict SR**；DS +4.15、Strict SR +7.73 pp、collisions 104→81、+0.995% params/+2.32% latency/+1.28% peak memory。
+154. **CurbDrive code/weights 未发布，base Orion-Lite license 未声明**：论文只说 publication 后公开；当前无 repo/link。fixed-rig 6V/agent-level cues/execution states 兼容性未知，不能进提交镜像；只作未来安全层参考。
+155. **HiP-AD 有 FA2.3.2 cu117/torch1.13 wheel fallback**：FA2.7 仍无 torch1.13 wheel；但 FA2.3.2 有 `flash_attn-2.3.2+cu117torch1.13cxx11abiFALSE-cp38-cp38-linux_x86_64.whl`（30,408,788 B）。HiP-AD 只用 `flash_attn_varlen_kvpacked_func` + `unpad_input/pad_input/index_first_axis`，FA2.3.2 全部提供且签名匹配；旧 unpadded 名会走 try/except fallback。
+156. **FA2.3.2 fallback 只是 API 级候选，HiP-AD 仍 hold**：requirements pin FA2.7.0.post2；FA2.3.2 更旧，缺少 bugfix，数值/性能/显存未验证；需 3090 单帧 smoke 后才能考虑解除 hold。AlignDrive 仍是 primary。
+157. **B2D HD-map NPZ 只有 `arr.npy` 一个 entry**：抽样 base/0.0.4 Town01/Town13；base Town01 compressed 7,613,505 B / uncompressed 42,543,113 B；0.0.4 Town01 5,124,174 B / 27,842,516 B。Town13 是 **ZIP64**；简单 zip 解析器要处理 ZIP64，`np.load` 支持是预期行为（未本地解压验证）。
+158. **B2D/Plan map loader 都读 `data['arr']` 且需要 `allow_pickle=True`**：DriveTransformer/Orion-Lite 用 `dict(np.load(path, allow_pickle=True)['arr'])`；Bench2Drive-Plan `map_processing.py` 也用 `data['arr']`。zip/entry 级别兼容；`arr` 的 object dtype/字段/几何内容未解压验证，map license 仍未声明。
+159. **B2D map `arr` 是 object (98,2)，key 是 lane ID 0–355**：value keys `-1/1/Trigger_Volumes`；segment keys `Points/Type/Color/Topology`；point 格式 `((x,y,z),(roll,pitch,yaw))`；Town01 base/0.0.4 坐标范围相同。
+160. **0.0.4 Town01 去重显著：segments 563→455（−19.2%），points 587,574→384,477（−34.6%）**：NONE/Center/Broken 各少 36，TrafficLight 36 不变；lane IDs/坐标范围不变。base 应开 `legacy_repairs=True`；0.0.4 大概率不需要，但应由代码按版本决定。
+161. **0.0.4 val 中位 route 长度 +23.9%，总里程 +4.1%**：old 220 总 23.107 km / median 104.328 m；0.0.4 24.061 km / median 129.225 m；max 222.273→246.733 m；0.0.4 最长 `37223/Town13` 246.733 m。
+162. **0.0.4 更集中 Town12/Town15**：Town12 总里程 10.16→13.33 km，Town15 0.797→1.227 km；Town01–07 多数下降。长度是 waypoint 折线近似，不是 CARLA arc/time；选 subset 不能只按 route 数。
+163. **Bench2Drive-Plan MapStore 与 Town01 map `arr` schema 兼容**：item `[road_id, dict]`、lane segment `Points/Type/Topology`、每 lane 有 `Center`、`Trigger_Volumes` 全为 TrafficLight；base/0.0.4 均 98 items/124 lane entries/36 triggers，missing Points/Topology=0。
+164. **MapStore 兼容只是 schema 级**：未执行 shapely/scipy 的 `MapStore.from_npz` 几何组装；只验证 Town01，其他 towns/crosswalk/speed-limit/CARLA 坐标/license 未证明。B2D-Plan 仍是 CC BY-NC-ND，只作研究参考。
+165. **Qwen-Drive-1.0-4B 是 Apache-2.0 强 VLA，但无 B2D/CARLA agent**：Qwen3.5-4B + perception head + planner；NAVSIM 88.2/90.7 PDMS，Waymo RFS 7.78/7.91；HF repo 12.83 GiB（base 9.08 + planner 2.08 + perception 0.50）；README 无 Bench2Drive/CARLA。
+166. **Qwen-Drive 单 planner 权重约 11.66 GB，3090 可行性未测**：base 9.08 + planner 2.08 + perception 0.50；激活/KV/FP16 未计。不是 S7 候选；只作 VLA 参考/未来 B2D 适配对象，watchlist。
+167. **InteractVLA 用 imagined interaction/GRPO，自提升 VLA**：arXiv 2612.14504；B2D official 220（未 pin）**DS 91.13±0.14 / SR 76.27±0.67% / Effi 254.60 / Comf 37.02**（3 runs）；NAVSIM v1 93.2、v2 91.7、NAVHARD 41.2、5s 88.3。DS 仅比 LinkVLA 91.01 高 0.12、SR 仅比 BLUE 76.18 高 0.09。
+168. **InteractVLA code/weights 未发布，训练 32×A100**：不是 S7 候选/S5 教师；imagined interaction 训练范式可借鉴，但单 3090 不可复现；只作 paper-only watchlist。
+169. **Town02/Town10HD schema 与 Town01 一致，0.0.4 去重继续**：Town02 68 items/88 lanes/24 TrafficLight，segments 421→348（−17.3%）、points 247,494→175,306（−29.2%）；Town10HD 88 items/168 lanes（keys -2/-1/1/2/4/5），859→758（−11.8%）、414,884→357,313（−13.9%）；三 town 都无 missing Center/Points/Topology。
+170. **Town10HD 有 3 个 StopSign Trigger_Volumes，B2D-Plan 会当 crosswalk**：parser 的 `if Type != 'TrafficLight'` 把 StopSign 建进 `crs_info`，语义上很可能是错的；不是崩溃，而是伪 crosswalk。需 patch `Type == 'StopSign'` 或实际 MapStore/raster 验证；其他 towns 可能也有 StopSign。
+171. **StopSign 不是 Town10HD 特例：Town03 20 个、Town07 19 个**：0.0.4 Town03 248 items/400 lanes、38 TrafficLight+20 StopSign；Town07 228 items/280 lanes、17 TrafficLight+19 StopSign；都无 missing Center/Points/Topology。B2D-Plan 会把这些 StopSign 全部当 crosswalk。
+172. **Town05 下载截断，未采样**：期望 25,761,230 B，实际 13.3/18.4 MB；其他 7 个 towns 仍未扫 Trigger_Volumes。StopSign 伪 crosswalk 的实际 raster/规划影响未验证。
+173. **Town04/Town06 也有 StopSign：8/1 个**：0.0.4 Town04 242 items/463 lanes、43 TrafficLight+8 StopSign、1,886 segments/2,017,612 points；Town06 160 items/438 lanes、19 TrafficLight+1 StopSign、1,907 segments/1,571,812 points；都无 missing Center/Points/Topology。
+174. **抽样的 7 个 town 中 5 个有 StopSign**：Town03 20、Town07 19、Town04 8、Town10HD 3、Town06 1；Town01/02 只有 TrafficLight。B2D-Plan 的 StopSign→crosswalk 误分类是普遍风险；未抽样 05/11/12/13/15。
+175. **Town05/Town15 补齐：StopSign 达 7/9 抽样 towns**：0.0.4 Town05 259 items/486 lanes、54 TrafficLight+33 StopSign、2,219 segments/1,436,254 points；Town15 549 items/744 lanes、25 TrafficLight+7 StopSign、3,475 segments/3,260,005 points；都无 missing Center/Points/Topology。
+176. **只剩 Town11/12/13 未采样**：大 map 未下载；B2D-Plan StopSign→伪 crosswalk 风险覆盖 7/9 抽样 towns，需 patch `Type == 'StopSign'` 或实际 MapStore/raster 验证。
+177. **B2D-Plan StopSign skip patch 建议**：把 `if Type != 'TrafficLight'` 改为 `if Type not in ('TrafficLight','StopSign')`；TrafficLight/StopSign 跳过，Crosswalk/其他非 traffic 类型仍建 `crs_info`。patch 文件未 apply 到上游。
+178. **Patch 只做静态/布尔校验**：未跑 shapely/scipy MapStore；StopSign 位置信息被丢弃，若下游需要 stop sign 应另建层；真正 crosswalk 类型分布/Town11/12/13/license 未证明。
+179. **AgentMoT 是 agentic MoT，B2D v0.0.3 94.48/85.45、v0.0.4 92.33/82.73**：Qwen3-VL-2B + world/action experts；Router 选 direct/VLA/WAM；输入 front RGB+LiDAR+optional rear RGB；输出 6 XY/3s + 20 route。
+180. **AgentMoT 无 code/weights，103.57 ms/tick 是 RTX 5090 估计**：不是 3090 实测；v0.0.4 LEAD 95.59/87.28 更高；paper-only watchlist，不是 S7 候选/S5 教师。
+181. **AutoMoT 代码/13.44 GB 权重已发布，官方 B2D 87.34/70.00**：ICML 2026，arXiv 2603.14851；异步 MoT（4B understanding + 1.6B action）；输入 1× front RGB 1024×512 FOV110 + LiDAR + IMU/GPS/SPEED；不是 fixed-rig 6V。
+182. **AutoMoT 的 89.42/74.09 是 AutoMoT+，不是官方 AutoMoT**：官方 README 87.34/70.00；HF 权重 Apache-2.0，但 GitHub release 无 root LICENSE，NuSync 数据集 license 未声明；3090 推理/显存未测。
+183. **BridgeDrive 是 ICLR 2026 diffusion bridge，B2D LEAD 96.34/89.25**：code/weights 已发布；PDM-Lite 87.99/74.99；LEAD 适配是 3 相机+LiDAR+4 radar，不是 fixed-rig 6V；220 routes 未 pin old/0.0.4。
+184. **BridgeDrive 2×628MB checkpoint、HF 1.17GiB，但 license 缺失**：GitHub root LICENSE 缺失、HF 权重无 license card；上游 MIT 不自动覆盖；3090 推理/显存未测；只作 planner reference/watchlist。
+185. **Fail2Drive 代码级补检确认 200 条全部 Town13、每条 2 keypoint**（第 42 轮已引入基准）：100 对 Base/Generalization、17 族、31 类型；与 B2D val 交集 13、F2D-only 18；施工相关 20 对/split。
+186. **Fail2Drive plugin 可接 B2D，但 simulator 12.78GB 且 HF 资产无 license**：repo MIT；定制 CARLA 0.9.15 simulator 无 license card；B2D-only agent 需处理 `get_metric_info()`；plugin 示例 `_185` 实际应为 `_1085`；baseline 1V FOV110+LiDAR；未跑 CARLA/GPU。
+187. **Fail2Drive 已暴露 S7 候选的长尾缺口**：BridgeDrive README 的 F2D Gen DS/SR — HiP-AD 67.1/56.7、SimLingo 71.7/55.0、TFv6 79.5/70.7、BridgeDrive 81.9/75.0（3 seeds，非本地实测）；长尾 SR 明显低于 B2D 220。
+188. **WZPlanner 提供 228 条 work-zone B2D-format 路线，但代码/数据链接 404**：arXiv 2609.19393；WorkZonePlan 149,478 synthetic + 5,178 real；76 场景×3 天气；211 条共同对比；BF++ 63.0/64.4 DS vs SimLingo 59.3、TF++ 26.1。
+189. **WZPlanner BF++ 紧凑但 SR 低于 SimLingo**：33.5/34.77M、9.6/11.3 ms（RTX 5070 Ti）；DS 63.0/64.4 高于 SimLingo 59.3，但 SR 31.3/34.3 低于 37.4；碰撞更少；1V 窄前视 25.3°×17.3°，不是 fixed-rig 6V。
+190. **MCL-VLA 论文称 image-only B2D SOTA，B2D 92.59/80.76、F2D Gen 78.5/67.0**：arXiv 2612.17896；FastVLM-0.5B 644M/150M；K=3 多假设；单前视 1024×512 FOV110；code/checkpoints 未发布。
+191. **MCL-VLA 1.58–1.64 s/tick，超过 S7 1s 预测年龄上限**：K=3 仅比单假设多 4%，但绝对延迟太高；训练 8×H100；3090 未测；不能当实时 6V 方案。
+192. **ActionTTT 用单步 TTT head 把 B2D 220 推到 97.07/89.6**：BridgeDrive backbone、camera+LiDAR；高于 reproduced BridgeDrive 95.83/87.9、TFv6 95.70/87.4，但仍低于 privileged LEAD/PDM-Lite 的 SR。
+193. **ActionTTT 是通用 plug-in，但 256.2 ms/frame（B300）且无 code/weights**：5 个 backbone（DiffusionDrive/DrivoR/Qwen-Drive/SimWAM-RL/BridgeDrive）；DepthTTT/PointAhead；3090 延迟未测。
+194. **UNIVERSE code+9.33 GiB checkpoint 已发布，但 B2D 只是开环 zero-shot**：NeurIPS 2026；Apache-2.0 code；B2D front-camera L2 1.33m / collision 1.19%，不是闭环 DS/SR；另需 Wan2.2 基座。
+195. **UNIVERSE 输入是 480×832/5 history/2Hz/3 steps 单前视，不是 fixed-rig 6V**：HF 权重无 license card；10GB+ 基座，3090 未测；只作视频-动作参考，不是 S7 drop-in。
+196. **FIVE-VLA 是 641M 单前视 VLA，B2D 90.95/77.27、F2D Gen 77.5/67.0**：NeurIPS 2026；FastViTHD 448×896→98 tokens；RAM 17M；SR 77.27 高于 AlignDrive 73.18/SparseDriveV2 70.00；DS 90.95 比 LinkVLA 91.01 低 0.06。
+197. **FIVE-VLA 效率强但 checkpoint 未发布**：A100 29.96 fps、T4 FP16 14.2 fps、T4 BF16 3.89 fps；repo 只有 README/无 LICENSE；checkpoint “Coming soon”；3090 未测；S7 1V fallback 候选，不是 6V drop-in。
+198. **Safe2Drive 用 75 条施工区 + 10 条乱穿 + 15 条遮挡 VRU 暴露 B2D 安全缺口**：LEAD 94.70/82.10 → 39.95/37.00，SimLingo 85.07/67.27 → 41.00/48.00；SDS 11.85/15.27；work-zone 碰撞率 36%/45.33%。
+199. **Safe2Drive 是 S5/S7 安全回归，但 code/videos 未发布**：Town01–10，B2D evaluator path；不能与 B2D 0.0.4（Town12/13 为主）直接横比；无固定 6V 契约；本地未跑。
+200. **PACR 是 Apache-2.0 的 plug-and-play 物理约束 loss + 4.37GB 权重**：`pacr_loss([...,P,2])`、P≥4、DiffAD 6 waypoints；参考环境 CARLA 0.9.15/torch 2.4.1+cu118/RTX 3090；可直接加到 S7 planner 微调。
+201. **Bench2Drive-PACR 是 220×4=880 episodes 的车/摩擦扩展，不是官方 B2D 220 排行榜**：4 车 ×5 天气、friction 1.00→0.35；DiffAD Van 38.11/8.2→43.33/16.4；PVR 最多降 56%；本地未跑。
+202. **DRIFT 是 255M/120M 单前视 runtime-flexible 模型，B2D 97.03/89.39（LM）、95.97/86.52（无 LM）**：SmolLM2-135M + surrogate reasoning；比 LinkVLA +6.0 DS/+14.8 SR；SR 仍低于 LEAD/PDM-Lite。
+203. **DRIFT 无 LM 在 Jetson 28.52 FPS，但 repo 只有 README、无 code/weights/LICENSE**：35.07ms/0.48GiB；w/ LM RR=1 172.03ms/5.81FPS；3090 未测；S7 1V fallback 首选候选，非 6V。
+204. **TD-SRFT 用 takeover 单阶段 post-training 把 SimLingo 提到 91.41/77.78**：AAAI 2027；TFv5 79.04/67.58→85.01/68.98；Longest6 29/65→36/76；CODA RL gate + adaptive sampling。
+205. **TD-SRFT 无 code/weights，8×H20 单轮 146.93 GPU-hours**：多轮收益递减（+0.86/+0.41/+0.20 DS）；3090 未测；S7 takeover 改进方法参考，不是 6V 模型。
+206. **PACR released loss 在 S7 6×2 上 CPU smoke 通过**：torch 2.7.1 CPU、`CUDA_VISIBLE_DEVICES=""`；`[1,6,2]` straight=0；batch `[2,3,6,2]→[2,3]`；P=4/6/30、float32/float64 finite；非法 shape/dtype/dt 抛 ValueError。
+207. **PACR loss 能区分可行/激进 van/snow 转弯**：passenger/dry turn=0，van/snow turn=0.1565、grad=5.414；但真实 IVFC 车辆参数/训练/闭环未验证。
+208. **Longest6 v2 是 36 条 Town01–06 长路线，median 1.556 km、total 55.618 km**：比 B2D 0.0.4 val（220 条/24.061 km/median 129 m）长 ~12× median；适合长程累积误差补充评测。
+209. **Longest6 combined `longest6.xml` 是旧 schema，必须用 split 文件**：combined 直接 `<waypoint>`、单数 `<weather>`、无 scenarios；parser 读 `<position>`；split 36/36 是标准 schema；实测 6 种 scenario type，README 说 7。
+210. **Patronus 用 TONY 确定性安全层 + 异步 10B Alpamayo 1.5，10B 4-bit 进 16GB**：JARVIS 8.4–24.0s/call、median 10.9s；CARLA audit 36 episodes/39,207 ticks；4 collisions；MAINTAIN 90.8%。
+211. **Patronus 是架构参考，不是可部署模型**：ground-truth perception、单 Town01、无 Bench2Drive DS/SR、无 code/weights；8 escalations 只有 3 执行；veto 0。
+212. **AnchorVLA 是 1V latency/架构参考，B2D 89.92/77.28、74ms**：InternVL2-1B；DAAR K=100/M=6；DARF 2 steps；SR 高于 LinkVLA/BridgeDrive；DS 略低于 LinkVLA；输出 20 direction + 10 velocity。
+213. **AnchorVLA 无 code/weights，且不是 6×2**：74ms 是 Table 6 完整轨迹生成；Table 1 的 251.14 是 efficiency；固定 rig 6V 不匹配；3090 未测。
+214. **SteerVLA 用 VLM→语言→VLA 分层，B2D 90.71/73.64、long-tail 91.91 vs 83.87**：Stanford/UC Berkeley；InternVL2-1B high/low；Construction Zone 96.50 vs 62.66；Traffic Accident 86.33 vs 68.91；Blocked Intersection 100 vs 76.86。
+215. **SteerVLA 无 code/weights，2.51s L40 与 20Hz 控制关系未拆清**：单前视非6V；80 路由/11 类 long-tail 子集无 route ID；S5 强参考、S7 异步架构参考。
+216. **SWIFT 是双 GPU 异步 world-action，6V B2D 80.30/56.36，前景 109.9ms**：2B Video DiT 后台 + 0.3B Action DiT 前台 + freshness carrier；B2D 6 cameras 288×512；camera-only world-action DS 最高。
+217. **SWIFT 需要 2×H20、无 code/weights、DS 低于 AlignDrive/SparseDriveV2**：6V 但非 fixed-rig；单 3090 未测；S7 异步架构参考，不是 drop-in。
+
+## 4. 未做 / 待办
+
+| 优先级 | 事项 | 说明 | 需要 GPU/CARLA？ |
+|---|---|---|---|
+| P0 | S5 场景语义验证 | **按 obstacle side 分流**：obstacle=left 注册 name=`InvadingTurn` 的 `ActiveScenario`（`extra_meta` 必带 `first_cone`/`last_cone`/`offset`/`obstacles`，固定右移）；obstacle=right（S5-0007/0023）用 `ConstructionObstacle` + `direction="right"`；S5 props 类型 patch（distance + CONSTRUCTION_MESHES）与目标速度分支已做 CPU 集成校验；**城市限速目标速度是 6.75（25–40m），不是 10.0**；运行时打印 speed_limit/distance/target speed | 是，需与主训练串行 |
+| P0 | LEAD expert 最小 harness | fixed-rig 记录、expert.jsonl；`InvadingTurn` 看 memory/route 几何，`ConstructionObstacle` 看 `changed_route`；`ActiveScenario` 构造已按源码核对 | 是 |
+| P0 | PDM-Lite sanity check | PDM-Lite 支持 `InvadingTurn` tuple（left）/ `ConstructionObstacle` tuple（right）；项目内已有 cone sidecar + `shift_route_for_invading_turn()`（left）；若走 tuple 用 carla_garage `scenario_runner_autopilot` | 是 |
+| P0 | S5 scenario type bridge | **S5 runtime 是 `S5BatchTemporaryLaneShift`**；LEAD：left 注册 `InvadingTurn`，right 用 `ConstructionObstacle`；PDM-Lite：left 用 `InvadingTurn` tuple 或 cone sidecar，right 用 `ConstructionObstacle` tuple | 是 |
+| P1 | SimLingo-Base adapter 草案 | **输出/输入形状均已 CPU 检查**：10×2 speed wps→6×2；底部 30% 裁剪 + dynamic preprocess → 2 张 896×448。硬 blocker 是 FOV 64.56 vs 110，resize 无法解决；需 fine-tune/换相机 | 否（先 CPU；fine-tune 需 GPU） |
+| P1 | ORION 兼容性清单 | **静态已完成**：相机布局接近、标定矩阵/`bev`/依赖已列；下一步 FP16 单帧显存/延迟 smoke | 是（3090） |
+| P1 | MindDrive 3B 兼容性/推理 | **静态已完成**；下一步 3B 权重加载 + FP16 单帧显存/延迟/标定替换 smoke | 是（3090） |
+| P1 | SparseDriveV2 6V 适配 | **静态已完成 / readiness conditional**：B2D 89.15/70.00；**license surface 已审计**：B2D 代码 MIT（=upstream SparseDrive MIT）、main Apache、HF 权重无声明；标定包 `sparsedrivev2_fixed_rig_calib.json` 已生成；`bev` 仅可视化，no-BEV patch 已通过 CPU/AST 校验；输出适配、6V 相机包、`ModelInputWithCameras` wrapper、`ModelInputCameras` 子类字段、6V pipeline smoke、remote base64 `cameras` envelope、fixed-rig 预处理/轴系、按 name 分派/相机顺序、checkpoint 846 MiB/sha 盘点、6V cameras HTTP loopback、相机 x 轴几何（全 6 路，不翻图）、输出→controller 集成、B2D 磁盘预算（0.0.4 386.84 GiB routes + 2.93 GiB maps）、0.0.4 训练/val route key 重叠（0.0.4 val 0，旧 220 19）、SparseDriveV2 CARLA 推理资产子集（0.862 GiB，非全 repo 5.85 GiB）均已通过 CPU 校验；剩余权重 license 确认、正式 service `cameras` 解码接线、真实图像 sign smoke、FOV 分布、真实投影/CARLA smoke | 是（3090/CARLA） |
+| P1 | AlignDrive 6V 适配 | **静态已完成 / readiness primary**：B2D 89.07/73.18，MIT；6V 1600×900 FOV70/110 + LiDAR pose；输出 15×2 @5Hz，adapter 已通过 CPU 校验；环境需独立 Python3.8/torch1.13+cu116/flash-attn2.3.2（wheel 已核）；**预处理已核对**：`resize_scale=1` → pipeline 0.4 → 640×352，K×0.4+crop8，不能复用 SparseDriveV2 的 0.44/704×384；**按 name 分派/相机顺序**、**HTTP loopback**、**输出→controller 集成** 已通过 CPU 校验；fixed-rig FOV/K/位置不同；checkpoint Google Drive size/哈希当前取不到；VRAM/延迟未实测 | 是（3090/CARLA） |
+| P2 | HiP-AD 6V 备用 | **静态已完成 / readiness hold**：B2D 86.77/69.09，Apache-2.0；6V FOV70/110，无 LiDAR/radar；**预处理已核对**：4×4 `LIDAR2IMG = CAM2IMG @ LIDAR2CAM`（标准不转置）→ 640×352（pipeline 0.4+crop8）；当前 K+3×4 bundle 可反解 lidar2cam；**相机顺序**是 `FRONT, FRONT_LEFT, FRONT_RIGHT, ...`，与 fixed-rig 相反，必须按 name 重排；**HTTP loopback**、**输出→controller 集成** 已通过 CPU 校验；输出 6×2 @5Hz（1.2s）+ 2m spatial；adapter 已通过 CPU 校验（前 1.2s 插值 + 后 1.8s 外推）；checkpoint 1119.2 MiB/sha 已盘点；**环境：FA2.7 无 torch1.13 wheel + FA 是 import-time 硬依赖；FA2.3.2 cu117/torch1.13 wheel 是 API 级 fallback，需 smoke** | 是（3090/CARLA） |
+| P1 | S7 6V 环境矩阵 | SparseDriveV2 / AlignDrive / HiP-AD 三套 torch/CUDA/FlashAttention 不兼容；共同 Python3.8/CARLA0.9.15/mmcv1.7.1/mmdet2.28.2；必须一模型一 env | 是（部署） |
+| P3 | Hydra-NeXt watchlist | ICCV 2025，B2D 73.9/50.0；6V 无 LiDAR/radar；输出 6×2+15×2+控制类；**CC BY-NC-ND 4.0**，非商业/禁衍生 | 否（license/低分） |
+| P3 | DriveSuprim watchlist | AAAI 2026，Apache-2.0；NAVSIM PDMS 93.5/EPDMS 87.1；论文 B2D 83.02/60.00，但仓库只有 NAVSIM，无 B2D agent/checkpoint | 否（无 B2D 代码） |
+| P3 | ReCogDrive watchlist | ICLR 2026，Apache-2.0；2B/8B VLM + diffusion + DiffGRPO；NAVSIM 90.8/90.4；论文 B2D 71.36/45.45，但 B2D 管线 **unreleased** | 否（无 B2D 管线） |
+| P1 | B2D 0.0.4 路线固定 | **静态已完成**：0.0.4 val 与旧 220 仅 2/220 重叠；Dev10 全部属于旧 220（0/10 在 0.0.4）；所有 S7 对比必须固定 XML，Dev10 不能替代 0.0.4；maps 已补预算（331.36/404.45/721.13 GiB）且 NPZ 抽样为单 `arr.npy`/Town13 ZIP64；Town01 `arr` object (98,2)，0.0.4 去重 −19.2% segments/−34.6% points；0.0.4 median route 长度 +23.9%，总里程 +4.1% | 否（先静态/评测协议） |
+| P2 | Bench2Drive-Speed 接入 | **静态已完成**：target speed/overtake 接口、route speed plan、CC-BY-NC-ND；S7 `ModelInput` 缺 target_speed/overtake，需扩展 | 否（接口扩展先 CPU） |
+| P1 | S7 FOV 分布 | **静态已完成**：SafeDriveVLA/SimLingo 110° vs fixed-rig 64.56°（2.26×）；SparseDriveV2/ORION 70°（1.11×）；后视 110° vs 89.34°（1.44×）；resize 不能加宽 | 否（先静态；fine-tune 需 GPU） |
+| P2 | CaRL 0.9.16 移植清单 | **静态已完成**：训练栈依赖 `NextRoute`/3 参数 setup/`--gym_port`，官方 0.9.16 不兼容；eval-only 可试，需 patch `route_index`；建议隔离 0.9.15 采集 | 否（静态完成） |
+| P2 | LEAD/TFv6 微调可行性 | **静态已完成**：sensor gap 2L/4R vs 1L/5R；训练 batch64/31 epochs/bf16/compile，4×H100；3090 batch proxy≈4.8，31×8,930 route-epochs，不适合全量微调；S5 教师不受影响 | 否（静态完成；全量训练需 H100） |
+| P3 | InterFuser/TransFuser++ 旧栈移植 | 仅 baseline，不优先 | 否 |
+| P3 | LinkVLA watchlist | B2D 91.01/74.55，单前视，C2F 48ms（不含 CoT）；**无官方代码/权重**，等发布 | 否（等发布） |
+| P3 | BLUE watchlist | B2D 90.58/76.18，单前视 SimLingo + 0.11M gate，2.54× 加速；**代码/权重未发布**，等发布 | 否（等发布） |
+| P3 | GraphPilot watchlist | SimLingo SG10 训练时 scene graph，测试零开销；B2D 87.4→88.9；Apache-2.0；需 fine-tune + CARLA scene graph | 否（训练增强，需 GPU） |
+| P3 | SpaceDrive watchlist | CVPR 2026，MIT，7B VLM；B2D **论文 DS 78.02**；公开仓库只有 nuScenes 开环，无 B2D agent | 否（等 B2D agent） |
+| P3 | BEVDriver watchlist | IROS 2025，Apache-2.0；CARLA 0.9.10.1 + LangAuto；4V FOV100 + 1 LiDAR；Llama-7B | 否（旧 CARLA/非 B2D） |
+| P3 | MemoryDrivoR watchlist | NeurIPS 2026，AGPL-3.0；B2D DS 34.7/SR 9.5；4V FOV70/110；310MB ckpt + 22.2GB memory bank；审计基线 | 否（license/低分/记忆库） |
+| P3 | GeRo watchlist | NeurIPS 2026，**CC BY-NC-ND 4.0**；GeRo (ORION) B2D 81.9/60.1，rollout 85.7/63.9；延迟 0.306→0.940 s/frame（3.1×）；无公开代码/权重 | 否（paper-only/延迟/license） |
+| P3 | DeLL watchlist | ECCV 2026，MIT；B2D full-data 86.86/68.63；1V 1024×512 FOV110 + LiDAR（0,0,2.5,yaw -90）；论文 1.69GB/26.29ms；无最终 checkpoint | 否（1V+LiDAR/无权重/需重训） |
+| P3 | LVDrive watchlist | arXiv 2605.22089；camera-only VLA，ORION stage-1；B2D 80.71/58.26；训练 32×H20；无公开代码/权重 | 否（paper-only/低分/无权重） |
+| P3 | OpenDriveVLA watchlist | AAAI 2026，Apache-2.0；0.5B checkpoint 1.466GB；nuScenes 开环，无 CARLA/B2D；训练脚本未发布 | 否（仅 nuScenes 开环） |
+| P3 | Bench2Drive-Plan reference | arXiv 2611.38920；CC BY-NC-ND 4.0；五特权 planner 基线；自定义 50-route v0.0.3 split；无权重；结果不可与 220 横比；MapStore 与 Town01 map `arr` schema 兼容（未跑几何组装） | 否（license/特权输入/非部署） |
+| P3 | GWMDriveVLA reference | arXiv 2611.40897；框架 Apache-2.0；B2D 闭环仅 UniDriveVLA 2B Stage-3 + 旧 220 + CARLA 0.9.15；MindDrive 仅离线；无权重；组件 license 混合 | 否（非单模型/旧 220/license 混合） |
+| P3 | GeoAuto watchlist | arXiv 2612.15210；Qwen3-VL-2B；544×960 surround views；output-level geometry；B2D 79.69/50.91（official 220，未 pin）；无 code/weights | 否（无权重/低于 primary） |
+| P3 | CurbDrive reference | arXiv 2612.01597；Orion-Lite 安全 plug-in；B2D 78.34→82.49；+0.995% params/+2.32% latency；code/weights 未发布；base license 未声明 | 否（无 code/weights/license） |
+| P3 | Qwen-Drive watchlist | Apache-2.0；Qwen3.5-4B VLA；NAVSIM 88.2/90.7；HF 12.83 GiB；无 B2D/CARLA agent | 否（无 B2D/CARLA/未测 3090） |
+| P3 | InteractVLA watchlist | arXiv 2612.14504；imagined interaction+GRPO；B2D 91.13/76.27；无 code/weights；32×A100 | 否（无权重/训练成本） |
+| P3 | B2D map StopSign caveat | 7/9 抽样 towns 有 StopSign；B2D-Plan 当 crosswalk；已给 skip patch 建议（未 apply） | 否（B2D-Plan 研究参考） |
+| P3 | AgentMoT watchlist | arXiv 2611.30389；agentic MoT；B2D v0.0.3 94.48/85.45、v0.0.4 92.33/82.73；无 code/weights；5090 103.57ms | 否（无权重/非6V） |
+| P3 | AutoMoT reference | ICML 2026；B2D 87.34/70.00；1V 1024×512 FOV110 + LiDAR；13.44GB 权重；code+HF Apache-2.0；GitHub LICENSE 缺失 | 否（1V+LiDAR/非6V/3090未测） |
+| P3 | BridgeDrive reference | ICLR 2026；B2D PDM-Lite 87.99/74.99、LEAD 96.34/89.25；3V+LiDAR+4R；2×628MB；license 缺失 | 否（3V/非6V/license） |
+| P3 | Fail2Drive code check | 第 42/43 轮已引入；本轮补 200 条 route/B2D schema/plugin/license；全 Town13；simulator 12.78GB；HiP-AD/SimLingo F2D Gen SR 56.7/55.0 | 评测环境（非模型；未跑） |
+| P3 | WZPlanner / WorkZonePlan | arXiv 2609.19393；149,478 synthetic + 5,178 real；228 B2D-format work-zone routes；BF++ 63.0/64.4 DS；code/dataset 404 | 否（1V窄视/无代码） |
+| P3 | MCL-VLA reference | arXiv 2612.17896；B2D 92.59/80.76；F2D Gen 78.5/67.0；1V FOV110；1.58–1.64s/tick；无 code/weights | 否（非6V/未发布/慢） |
+| P3 | ActionTTT watchlist | arXiv 2612.11112；B2D 97.07/89.6（BridgeDrive backbone）；256.2ms B300；5 backbones；无 code/weights | 否（无代码/非6V） |
+| P3 | UNIVERSE reference | NeurIPS 2026；Apache-2.0 code；9.33GiB ckpt+Wan2.2；B2D 开环 zero-shot L2 1.33/碰撞 1.19%；前视480×832；非闭环 | 否（开环/非6V/重） |
+| P3 | FIVE-VLA 1V candidate | NeurIPS 2026；641M；B2D 90.95/77.27；F2D Gen 77.5/67.0；A100 29.96fps；仅单前视；checkpoint Coming soon | 1V fallback（待权重/6V不匹配） |
+| P3 | Safe2Drive eval env | arXiv 2606.00191；100=75 work-zone+10 jaywalking+15 occluded-VRU；B2D evaluator；LEAD 94.70→39.95，SimLingo 85.07→41.00；SDS 11.85/15.27；code 未发布 | 评测环境（非模型；未跑） |
+| P1 | PACR regularizer | arXiv 2612.03194；Apache-2.0 loss+weights；P≥4；880 episodes；CARLA0.9.15/3090；**CPU smoke pass on S7 6×2**；DiffAD Van +5.2 DS/+8.2 SR | 高优先级（待真实轨迹/3090 训练） |
+| P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；用 split XML；combined 旧 schema；training allowed | 长程补充（非 held-out） |
+| P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
+| P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
+| P2 | SteerVLA / B2D-LongTail | arXiv 2602.08440；B2D 90.71/73.64；long-tail 91.91 vs 83.87；construction 96.50 vs 62.66；2.51s L40；无 code | S5 长尾参考（非6V） |
+| P2 | SWIFT async 6V | arXiv 2611.23813；2B+0.3B；B2D 80.30/56.36；109.9ms；2×H20；无 code/weights | 6V 异步架构参考（非fixed-rig） |
+| P1 | DRIFT 1V candidate | arXiv 2611.24719；255M/120M；B2D 97.03/89.39（LM）、95.97/86.52（无 LM）；Jetson 28.52 FPS；repo 只有 README | 1V fallback（待 code/weights） |
+| P3 | TD-SRFT method | AAAI 2027；SimLingo 86.06/68.52→91.41/77.78；TFv5 +5.97 DS；Longest6 29/65→36/76；8×H20 146.93 GPUh/轮；无 code | 方法参考（非6V/成本高） |
+| P4 | PlanT 非 S5 对照 | object-level token 无施工物；不做 S5 教师；仅记录 | 否 |
+
+## 5. 环境 / 命令记录
+
+- 只读检查：
+  - `git ls-remote` 获取 commit；
+  - `curl`/jsDelivr 读取 README/关键源码；
+  - `nvidia-smi` 记录本机 GPU：RTX 5070 Laptop 8GB，显存占用约 0.6GB，利用率 10%。
+- 浅克隆目录：`repos/ad_models/{roach,gym-carla,sparsedrive,hydra-mdp,vad,interfuser}`。
+  - commit：roach `00d6f552`、gym-carla `c01ae77d`、sparsedrive `fbadea69`、hydra-mdp `16f195c2`、vad `1688c4b1`、interfuser `f0be8ea2`。
+- 未成功 clone：SimLingo / LEAD / ORION（网络代理/超时）；已用 README/raw 文件完成信息核验，未记录为“已 clone”。CaRL、carla_garage 为部分/sparse clone。
+- 第 3 轮只读源码：`team_code/orion_b2d_agent.py`、`team_code/agent_simlingo.py`、`team_code/simlingo_utils.py`、`simlingo_training/models/driving.py`（部分）。
+- 第 4 轮只读源码：`team_code/minddrive_b2d_agent.py`、`team_code/pid_controller_de.py`、`adzoo/minddrive/configs/minddrive_qwen25_3B_infer.py`。
+- 第 5 轮浅克隆/只读：
+  - `repos/ad_models/scenario_runner_0916/`（官方 v0.9.16，`94ff3b8a`，52M）；
+  - `repos/ad_models/carla_garage/`（`leaderboard_2`，`48e6a6d`，sparse 37M）；
+  - LEAD `3rd_party/leaderboard/expert/scenario_runner` 源码（只读）。
+- 第 6 轮只读源码：`autonomousvision/plant` 的 `carla_agent_files/PlanT_agent.py`、`data_agent_boxes.py`、`setup_carla.sh`。
+- 第 7 轮只读源码：`carla_garage/team_code/autopilot.py`（PDM-Lite tuple 消费）；`carla-simulator/leaderboard` ue58-dev 分支。
+- 第 8 轮核对：Leaderboard 2.0 传感器预算、fixed-rig、ORION/MindDrive/TFv6/SimLingo/PDM-Lite/PlanT 的传感器契约（文档/源码）。
+- 第 9 轮只读：现有 S5 runtime_route.xml（S5-0003/0004/0006/0007/0017/0020/0023）与 case/manifest；未跑 CARLA。
+- 第 10 轮只读：LEAD `privileged_route_planner.py`、carla_garage `team_code/privileged_route_planner.py`（`shift_route_around_actors`）。
+- 第 11 轮只读：官方/LEAD `construction_crash_vehicle.py`（`other_actors` 顺序、`extent.x` 影响）。
+- 第 12 轮 CPU-only：`experiments/ad_models/plan_s5_bridge.py` 解析 7 条 S5 runtime_route，输出 bridge 预计算；未跑 CARLA/GPU。
+- 第 13 轮只读：官方 `scenario_runner` v0.9.16 `RouteParser` / `routes_training.xml` / `construction_crash_vehicle.py`。
+- 第 14 轮只读：`PCLA/pcla_agents/transfuserv6` 代码与 `pcla_bridge/samples/sensor_packs/tfv6_*` manifest。
+- 第 15 轮只读：`PCLA/pcla_agents/plant2`（PlanT 2.0）的 `data.py`/`model.py`/`plant_agent.py`。
+- 第 16 轮只读：`PCLA/pcla_agents/tt`（ThinkTwice）的 `thinktwice_agent.py`/`README_PCLA.md`/config。
+- 第 17 轮只读：`PCLA/pcla_functions/download_weights.py`、HF dataset `MasoudJTehrani/PCLA` 文件列表；未下载。
+- 第 18 轮只读：`PCLA/pcla_agents/orion/orion_agent.py`、`pcla_agents/minddrive/minddrive_agent.py`、PCLA configs。
+- 第 19 轮只读：`PCLA/agents.json`、`pcla_bridge/samples/sensor_packs/README.md` / `index.json`。
+- 第 20 轮只读：`repos/ad_models/drivetransformer`（main tarball）、`review_code/official_host_pattern/pdm_lite_backend.py`、`s5_expert_sidecar.py`、`Open_Docker/sdk/examples/pdm_cone_bridge.py`、`docs/pdm_fix_log.md`。
+- 第 21 轮只读：`kesai-labs/lead` 的 `carla_data_provider.py` / `invading_turn.py` / `construction_crash_vehicle.py`（raw 快照到 `repos/ad_models/lead_scenario_runner_src/`）、官方 v0.9.16 `route_parser.py` / `route_scenario.py`。
+- 第 22 轮只读：`repos/ad_models/carla_garage/scenario_runner_autopilot/srunner/scenarios/{invading_turn,construction_crash_vehicle}.py`、`PCLA/pcla_agents/simlingo/autopilot.py`。
+- 第 23 轮只读：7 条 S5 `runtime_route.xml` 的 `other_actor model`、`PCLA/pcla_agents/transfuserv6/lead/expert/{expert_base,expert,expert_py123d}.py`。
+- 第 24 轮只读：`PCLA/pcla_agents/transfuserv6/lead/common/constants.py`、`expert_data.py` 的 `CONSTRUCTION_MESHES` / 语义增强逻辑。
+- 第 25 轮只读：`OpenDriveLab/DriveAdapter` 的 README / `docs/INSTALL.md` / `camera_calibration/README.md` / `leaderboard/team_code/driveadapter_agent.py`（raw）。
+- 第 26 轮只读：7 条 S5 `runtime_route.xml` 的 `s5b_gate_*` actors、`PCLA/pcla_agents/transfuserv6/lead/expert/config_expert.py` / `PCLA/pcla_agents/simlingo/config.py` 的 50m 阈值。
+- 第 27 轮只读：`Open_Docker/sdk/ivfc_mkz_scene0061_rig.json`、`PCLA/pcla_agents/{orion,minddrive}` 的 `sensors()`；新增 CPU-only `test_fixed_rig_vs_orion_cameras.py`。
+- 第 28 轮只读：同一 rig JSON 的 `T_actor_from_sensor_carla`（6 相机 + LiDAR）；新增 CPU-only `build_fixed_rig_lidar2img.py`。
+- 第 29 轮只读：`PCLA/pcla_agents/{orion,minddrive}` 的 `self.lidar2img`/`self.lidar2cam` 4×4 结构；新增 CPU-only `build_orion_fixed_rig_calibration.py`。
+- 第 30 轮只读：ORION/MindDrive configs 的 `ida_aug_conf` / `ResizeCropFlipRotImage`；新增 CPU-only `build_orion_preprocessed_calibration.py`。
+- 第 31 轮只读：`sdk/examples/ivfc_agent/{sensors,contracts}.py`、`PCLA/pcla_agents/{orion,minddrive,simlingo}` 的图像 decode/convert；新增 CPU-only `test_rgb_bgr_agents.py`。
+- 第 32 轮只读：`PCLA/pcla_bridge/pcla_bridge.py` 的 `set_route`/`step`、ORION/MindDrive `_init`/`gps_to_location`；新增 CPU-only `test_s7_gps_contract.py`。
+- 第 33 轮只读：ORION/MindDrive `run_step` 输出、`pid_controller(.de).py`、MindDrive `get_ego_path_traj`；新增 CPU-only `test_orion_minddrive_output_adapter.py`。
+- 第 34 轮只读：ORION/MindDrive `mmcv/runner/iter_based_runner.py`（`frame_rate=10`）、dataset `sample_interval`、AutoMoT `TrajectoryController._target_speed`；补充 CPU 测试。
+- 第 35 轮只读：Bench2Drive-Robust 论文/README（arXiv 2605.18059，CC BY-NC-ND）；未 clone、未跑 CARLA。
+- 第 36 轮新增 CPU-only `deployment_perturbations.py`（burst drop/occlusion/GPS/speed/FIFO/RD）；未跑 CARLA/GPU。
+- 第 37 轮新增 CPU-only `test_delay_control_stability.py`（官方 SDK controller + 简单 bicycle + FIFO delay）；未跑 CARLA/GPU。
+- 第 38 轮只读：`repos/ad_models/drivemoe/`（本地 tarball）README/docs/`src/agent/team_code/drivemoe_carla_agent.py`/`src/utils/pid.py`；未下载权重。
+- 第 39 轮新增 CPU-only `test_s5_bridge_plan.py`（7 条 S5 bridge plan 字段/几何校验）；未跑 CARLA。
+- 第 40 轮新增 CPU-only `test_lead_active_scenario_runtime.py`（stub CARLA/beartype 运行 LEAD `carla_data_provider.py`）；未跑 CARLA/GPU。
+- 第 41 轮只读：`sdk/examples/ivfc_agent/{policy,contracts,config,safety_layer,geometry}.py`；新增 CPU-only `test_prediction_transform.py`。
+- 第 42 轮只读：Fail2Drive 论文/README/LICENSE（arXiv 2604.08535，MIT）；未下载 simulator 数据、未跑 CARLA。
+- 第 44 轮只读：`sdk/examples/ivfc_agent/{geometry,controller,contracts,expert_avoidance,route}.py`、`PCLA/pcla_agents/{orion,minddrive}` dataset/PID、Drivetransformer B2D 预处理；新增 CPU-only `test_lateral_sign_contract.py`。
+- 第 45 轮只读：`scenario_runner_0916/.../local_planner.py` 的 `RoadOption`、`PCLA/pcla_agents/{orion,minddrive}` 的 `command2hot`、`VADv2_head.py` 的 command 顺序注释；新增 CPU-only `test_command_mapping.py`。
+- 第 46 轮只读：`sdk/ivfc_mkz_scene0061_rig.json`、`sdk/examples/ivfc_agent/{bev,geometry,ivfc_bev,safety_layer,runtime}.py`、`report.json` 扁平 Reset spec；新增 CPU-only `test_fixed_rig_sensor_extrinsics.py`。
+- 第 47 轮只读：`sdk/examples/ivfc_agent/{safety_layer,radar,geometry}.py`、`RADAR_FRONT` 外参；新增 CPU-only `test_fixed_rig_radar_safety.py`。
+- 第 48 轮只读：CARLA 0.9.7 release note、CARLA Talks 2020、Sensors reference、`safety_layer.py` / `radar.py`；新增 CPU-only `test_radar_velocity_sign.py`。
+- 第 49 轮只读：`PCLA/pcla_agents/simlingo/{simlingo_training/models/adaptors/adaptors.py,simlingo_training/dataloader/dataset_base.py,agent_simlingo.py}`；新增 CPU-only `test_simlingo_speed_wps_contract.py`。
+- 第 50 轮只读：`PCLA/pcla_agents/simlingo/{agent_simlingo.py,config_simlingo_base.py,simlingo_training/utils/custom_types.py,transfuser_utils.py}`；新增 CPU-only `test_simlingo_input_contract.py`。
+- 第 51 轮只读：`PCLA/pcla_agents/simlingo/simlingo_training/models/`、`agent_simlingo.py`、`datamodule.py`；新增 CPU-only `test_simlingo_actual_input.py`。
+- 第 52 轮只读：`sdk/examples/ivfc_agent/{contracts,policy,runtime}.py`、`models/remote_backend.py`、fixed-rig `report.json`；新增 CPU-only `test_s7_multicam_interface.py`。
+- 第 53 轮只读：`models/remote_backend.py`、`PCLA` 样本图、ORION/MindDrive JPEG20 路径；新增 CPU-only `test_s7_camera_payload.py`。
+- 第 54 轮只读：Orion-Lite arXiv 2604.08266 / README / `team_code` / `configs` / eval JSON；main tarball 快照到 `repos/ad_models/orion_lite/`；新增 CPU-only `test_orion_lite_contract.py`。
+- 第 55 轮只读：Orion-Lite `team_code/orion_b2d_agent.py`、`setup.py`、GitHub API `/repos` `/license`；新增 CPU-only `test_orion_lite_calibration_license.py`。
+- 第 56 轮只读：SafeDriveVLA arXiv 2610.20609 / README / `team_code` / `safedrive_vla` configs；main tarball 快照到 `repos/ad_models/safedrive_vla/`；新增 CPU-only `test_safedrivevla_contract.py`。
+- 第 57 轮只读：`team_code/agent_safedrive.py`、`safedrive_vla/action_tokenizer.py`；新增 CPU-only `test_safedrivevla_output_adapter.py`。
+- 第 58 轮只读：`team_code/agent_safedrive.py`、`team_code/config.py`、`safedrive_vla/models/safedrive_vla.py`；新增 CPU-only `test_safedrivevla_input_contract.py`。
+- 第 59 轮只读：论文 arXiv 2610.21741、`third_party/AutoMoT-release/tools/efficiency_smoothness_benchmark.py`、`leaderboard/autoagents/autonomous_agent.py`；新增 CPU-only `test_b2d_comfort_metric.py`。
+- 第 60 轮只读：AutoVLA arXiv 2506.13757 / README / LICENSE；只保留 README/LICENSE 快照到 `repos/ad_models/autovla/`；新增 CPU-only `test_autovla_contract.py`。
+- 第 61 轮只读：`safedrive_vla/team_code/nav_planner.py`、`agent_safedrive.py`；新增 CPU-only `test_safedrivevla_target_point.py`。
+- 第 62 轮只读：`safedrive_vla/benchmark/{README.md,generation/README.md,metrics/bench2drive_metrics.py,data/*}`；新增 CPU-only `test_safedrivevla_benchmarks.py`。
+- 第 63 轮只读：UniDriveVLA README/LICENSE/`unidrivevla_b2d_agent.py`/PID；本地快照 `repos/ad_models/unidrivevla/`；新增 CPU-only `test_unidrivevla_contract.py`。
+- 第 64 轮只读：论文 arXiv 2605.00066（NAVSIM/B2D 相关性）；未添加代码。
+- 第 65 轮只读：Bench2Drive-VL arXiv 2604.01259 / README / LICENSE / `infer_configure.py` / config；本地快照 `repos/ad_models/bench2drive_vl/`；新增 CPU-only `test_bench2drive_vl_contract.py`。
+- 第 66 轮只读：SafeDriveVLA `action_codebook.pkl` / `action_anchors.npz` / `agent_safedrive.py` / `action_tokenizer.py`；扩展 CPU-only `test_safedrivevla_assets.py`。
+- 第 67 轮只读：SafeDriveVLA `configs/experiment/*.yaml` / `team_code/{agent_safedrive.py,config.py}` / `safedrive_vla/models/{dreaming.py,backbone.py}` / `docs/{install.md,getting_started.md}`；新增 CPU-only `test_safedrivevla_checkpoint_deps.py`。
+- 第 68 轮只读：CaRL `CARLA/{README.md,setup_carla.sh,team_code/*,custom_leaderboard/*,original_leaderboard/*}`（本地快照 `repos/ad_models/carl_carla_src/`）、官方 `leaderboard_0916` / `scenario_runner_0916`；新增 CPU-only `test_carl_carla_0916_port.py`。
+- 第 69 轮只读：SparseDriveV2 `bench2drive` 分支 README/LICENSE/quick_start/requirement/`sparsedrive_b2d_agent.py`/`pid_controller.py`/stage2 config（本地快照 `repos/ad_models/sparsedrivev2/`）；LinkVLA arXiv 2603.01441 / CVPR 2026；新增 CPU-only `test_sparsedrivev2_contract.py`。
+- 第 70 轮只读：Bench2Drive 0.0.4 `README.md` / `docs/v004_update.md` / `bench2drive220.xml` / `bench2drive_0.0.4_val.xml`（本地快照 `repos/ad_models/bench2drive_004/`）；新增 CPU-only `test_b2d_004_val_overlap.py`。
+- 第 71 轮只读：`PCLA/pcla_agents/simlingo/{agent_simlingo.py,config_simlingo_base.py,simlingo_training/models/adaptors/adaptors.py}`；新增 CPU-only `test_simlingo_output_adapter.py`。
+- 第 72 轮只读：`sdk/ivfc_mkz_scene0061_rig.json`、`experiments/ad_models/fixed_rig_lidar2img.json`、`repos/ad_models/sparsedrivev2/team_code/sparsedrive_b2d_agent.py`；新增 CPU-only `test_sparsedrivev2_fixed_rig_calib.py`。
+- 第 73 轮只读：`sdk/ivfc_mkz_scene0061_rig.json`、SafeDriveVLA `team_code/config.py`、SimLingo `config_simlingo_base.py`、SparseDriveV2/ORION/MindDrive/Orion-Lite agent；新增 CPU-only `test_s7_fov_mismatch.py`。
+- 第 74 轮只读：`sdk/ivfc_mkz_scene0061_rig.json`、`sdk/examples/ivfc_agent/{bev.py,ivfc_bev.py,contracts.py}`、`sparsedrivev2/team_code/sparsedrive_b2d_agent.py`；新增 CPU-only `test_sparsedrivev2_bev_gap.py`。
+- 第 75 轮只读：SparseDriveV2 `agent/pid_controller.py`、`projects/mmdet3d_plugin/datasets/b2d_3d_dataset.py`、`stage2` config；新增 CPU-only `test_sparsedrivev2_output_frame.py`，并修正 `test_sparsedrivev2_contract.py`。
+- 第 76 轮只读：SparseDriveV2 `b2d_3d_dataset.py::get_vel_seq`、`pid_controller.py`、`stage2` config；新增 CPU-only `test_sparsedrivev2_speed_units.py`。
+- 第 77 轮只读：SimLingo `agent_simlingo.py` / `internvl2_utils.py` / `dataset_base.py` / `config.py`、fixed-rig JSON；新增 CPU-only `test_simlingo_input_preprocess.py`。
+- 第 78 轮只读：LEAD `common/{config_base.py,sensor_setup.py}` / `training/config_training.py`、fixed-rig JSON；新增 CPU-only `test_lead_tfv6_sensor_gap.py`。
+- 第 79 轮只读：SparseDriveV2 `team_code/sparsedrive_b2d_agent.py`、fixed-rig JSON；新增 CPU-only `test_sparsedrivev2_lidar2ego.py`。
+- 第 80 轮只读：Bench2Drive-Speed README/`autonomous_agent.py`/`route_speed.py`/`tcp_b2d_speed_agent.py`/`speed_metric_new.py`（本地快照 `repos/ad_models/bench2drive_speed/`）；新增 CPU-only `test_b2d_speed_contract.py`。
+- 第 81 轮只读：BLUE arXiv 2606.08684 / EMNLP 2026 / 项目页；未下载代码/权重。
+- 第 82 轮只读：LEAD `training/config_training.py` / `training/train.py`；新增 CPU-only `test_lead_tfv6_train_feasibility.py`。
+- 第 83 轮只读：Bench2Drive `drivetransformer_bench2drive_dev10.xml` / `bench2drive220.xml` / `bench2drive_0.0.4_val.xml`；新增 CPU-only `test_b2d_dev10_overlap.py`。
+- 第 84 轮只读：`sdk/examples/ivfc_agent/{contracts.py,models/remote_backend.py}`、SparseDriveV2 agent；新增 CPU-only `test_sparsedrivev2_bev_interface.py`。
+- 第 85 轮只读：GraphPilot README/LICENSE/SimLingo README/training.patch/`graphpilot/__init__.py`（本地快照 `repos/ad_models/graphpilot/`）；新增 CPU-only `test_graphpilot_contract.py`。
+- 第 86 轮只读/生成：`sdk/ivfc_mkz_scene0061_rig.json`、`fixed_rig_lidar2img.json`；生成 `sparsedrivev2_fixed_rig_calib.json`，新增 `build_sparsedrivev2_fixed_rig_calib.py` + `test_sparsedrivev2_calib_package.py`。
+- 第 87 轮只读：`PCLA/.../lead/expert/{expert_base.py,expert.py}`、S5 runtime props；新增 CPU-only `test_s5_construction_proxy.py`。
+- 第 88 轮只读：SparseDriveV2 `bench2drive` 完整源码（`team_code/sparsedrive_b2d_agent.py`、`projects/mmdet3d_plugin/{models,datasets,configs}`、`tools/visualization/{bevcam_render.py,visualize.py}`）；新增 CPU-only `test_sparsedrivev2_bev_vis_only.py`，本地快照补 `model/`、`visualization/`。
+- 第 89 轮只读/生成：`team_code/sparsedrive_b2d_agent.py`；新增 `sparsedrivev2_nobev.patch` + CPU/AST `test_sparsedrivev2_nobev_patch.py`。
+- 第 90 轮只读：SpaceDrive README/LICENSE/docs/tree、BEVDriver README/LICENSE/`bevdriver_agent.py`/`setup_carla.sh`（本地快照 `repos/ad_models/{spacedrive,bevdriver}/`）；新增 CPU-only `test_spacedrive_bevdriver_contract.py`。
+- 第 91 轮只读：SparseDriveV2 `projects/configs/sparsedrive_stage2.py`、`projects/mmdet3d_plugin/models/motion/decoder.py`、`tools/kmeans/interp_traj.py`、`team_code/pid_controller.py`；新增 `sparsedrivev2_output_adapter.py` + CPU `test_sparsedrivev2_output_adapter.py`。
+- 第 92 轮只读：MemoryDrivoR README/LICENSE/`bench2drive/scripts/b2d/{drivor_b2d_agent.py,drivor_b2d_config.py}`/docs/bench2drive；新增 CPU-only `test_memorydrivor_contract.py`。
+- 第 93 轮只读：`sdk/examples/ivfc_agent/{contracts.py,models/remote_backend.py}`、`sparsedrivev2_fixed_rig_calib.json`；新增 `sparsedrivev2_camera_bundle.py` + CPU `test_sparsedrivev2_camera_bundle.py`。
+- 第 94 轮只读：AlignDrive README/LICENSE/`leaderboard/team_code/aligndrive_b2d_agent.py`/`projects_sp/configs/{_base_/bench2drive.py,inference/aligndrive_inference.py}`/`doc/{INSTALL,EVALUATION}.md`；新增 CPU-only `test_aligndrive_contract.py`。
+- 第 95 轮只读：AlignDrive `projects_sp/mmdet3d_plugin/models/longitudinal_planning/longitudinal_planning_module.py`、`inference_config.py`、`b2d_agent.py`；新增 `aligndrive_output_adapter.py` + CPU `test_aligndrive_output_adapter.py`。
+- 第 96 轮只读：AlignDrive `requirements/reference-environment.json`、`doc/INSTALL.md`、SparseDriveV2 `docs/quick_start.md`/`requirement.txt`；新增 CPU-only `test_aligndrive_env.py`。
+- 第 97 轮只读：HiP-AD README/LICENSE/`bench2drive/leaderboard/team_code/hipad_b2d_agent.py`/`projects/configs/hipad_b2d_stage2.py`/`requirements.txt`；新增 CPU-only `test_hipad_contract.py`。
+- 第 98 轮只读：HiP-AD `b2d_agent.py`、`stage2_config.py`、`pid_controller.py`；新增 `hipad_output_adapter.py` + CPU `test_hipad_output_adapter.py`。
+- 第 99 轮只读：SparseDriveV2 `docs/quick_start.md`/`requirement.txt`、AlignDrive `reference-environment.json`/`docs/INSTALL.md`、HiP-AD `README.md`/`requirements.txt`；新增 CPU-only `test_s7_6v_env_matrix.py`。
+- 第 100 轮只读：Hydra-NeXt README/LICENSE/`team_code/hydra_next_agent.py`/`adzoo/vad/configs/hydra_next/hydra_next_eval.py`；新增 CPU-only `test_hydra_next_contract.py`。
+- 第 101 轮只读/生成：`PCLA/.../lead/expert/expert_base.py`；新增 `lead_construction_proxy.patch` + CPU/AST `test_lead_construction_patch.py`。
+- 第 102 轮只读：`PCLA/.../lead/expert/{expert.py,expert_base.py,config_expert.py}`；新增 CPU-only `test_lead_target_speed_branch.py`。
+- 第 103 轮只读/生成：`PCLA/.../lead/common/constants.py`、`expert/expert_data.py`；新增 `lead_construction_meshes.patch` + CPU/AST `test_lead_construction_meshes_patch.py`。
+- 第 104 轮只读：DriveSuprim README/LICENSE/tree；新增 CPU-only `test_drivesuprim_contract.py`。
+- 第 105 轮只读/生成：临时 PCLA 副本应用 `lead_construction_proxy.patch` + `lead_construction_meshes.patch`；新增 CPU-only `test_s5_teacher_patch_integration.py`。
+- 第 106 轮只读/生成：`sdk/examples/ivfc_agent/contracts.py`、`sparsedrivev2_camera_bundle.py`、fixed-rig 标定；新增 `s7_camera_model_input.py` + CPU `test_s7_camera_model_input.py`。
+- 第 107 轮只读：ReCogDrive README/LICENSE/tree；新增 CPU-only `test_recogdrive_contract.py`。
+- 第 108 轮只读/生成：`sdk/examples/ivfc_agent/{contracts.py,controller.py,config.py}`、`s7_camera_model_input.py`；新增 CPU-only `test_s7_6v_pipeline_smoke.py`。
+- 第 109 轮只读/生成：`sdk/examples/ivfc_agent/contracts.py`、`s7_camera_model_input.py`；新增 `s7_model_input_cameras_field.py` + CPU-only `test_s7_model_input_cameras_field.py`。
+- 第 110 轮只读/生成：`sdk/examples/ivfc_agent/models/remote_backend.py`、`sdk/examples/remote_model_service.py`、`s7_camera_model_input.py`；新增 `s7_remote_cameras_payload.py` + CPU-only `test_s7_remote_cameras_payload.py`。
+- 第 111 轮只读/生成：`repos/ad_models/sparsedrivev2/{team_code/sparsedrive_b2d_agent.py,projects/configs/sparsedrive_stage2.py,projects/mmdet3d_plugin/datasets/b2d_3d_dataset.py}`、`sparsedrivev2_fixed_rig_calib.json`；新增 `sparsedrivev2_fixed_rig_preprocess.py` + CPU-only `test_sparsedrivev2_preprocess.py`。
+- 第 112 轮只读/生成：`repos/ad_models/aligndrive/{b2d_agent.py,bench2drive_config.py}`、`sparsedrivev2_fixed_rig_calib.json`；新增 `aligndrive_fixed_rig_preprocess.py` + CPU-only `test_aligndrive_preprocess.py`。
+- 第 113 轮只读/生成：`repos/ad_models/hipad/{b2d_agent.py,stage2_config.py}`、`sparsedrivev2_fixed_rig_calib.json`；新增 `hipad_fixed_rig_preprocess.py` + CPU-only `test_hipad_preprocess.py`。
+- 第 114 轮只读/生成：三个 6V agent 的 camera order + 既有 preprocess 模块；新增 `s7_6v_model_preprocess.py` + CPU-only `test_s7_6v_model_preprocess.py`。
+- 第 115 轮只读/生成：HF mirror API、GitHub Releases API、三个 agent 的 `load_checkpoint`；新增 `s7_6v_checkpoint_metadata.json` + CPU-only `test_s7_6v_checkpoint_inventory.py`。
+- 第 116 轮只读/生成：arXiv 2601.11475、NeurIPS 2026 slides、GitHub 搜索；新增 `repos/ad_models/gero/{SOURCE.md,FACTS.json}` + CPU-only `test_gero_contract.py`。
+- 第 117 轮只读/生成：`s7_remote_cameras_payload.py`、`s7_6v_model_preprocess.py`、官方 `remote_backend`；新增 `s7_camera_http_service.py` + CPU-only `test_s7_camera_http_loopback.py`（127.0.0.1）。
+- 第 118 轮只读/生成：`sparsedrivev2_fixed_rig_calib.json`、B2D/`HiP-AD` 硬编码矩阵；新增 `s7_camera_sign_geometry.py` + CPU-only `test_s7_camera_sign_geometry.py`。
+- 第 119 轮只读/生成：`Mooncakebro/DeLL` README/LICENSE/config/sensor_agent/agent；新增 `repos/ad_models/dell/` 快照 + CPU-only `test_dell_contract.py`。
+- 第 120 轮只读/生成：三个 output adapter + 官方 `ivfc_agent.controller`；新增 CPU-only `test_s7_6v_control_integration.py`。
+- 第 121 轮只读/生成：HiP-AD 硬编码矩阵 AST + fixed-rig 标定；更新 `s7_camera_sign_geometry.py` / `test_s7_camera_sign_geometry.py` 为全 6 路。
+- 第 122 轮只读/生成：arXiv 2605.22089 HTML/abs、GitHub 搜索；新增 `repos/ad_models/lvdrive/{SOURCE.md,FACTS.json}` + CPU-only `test_lvdrive_contract.py`。
+- 第 123 轮只读/生成：SparseDriveV2 B2D/main LICENSE/README、HF model card/API、upstream SparseDrive LICENSE；新增 `SPARSEDRIVEV2_LICENSE_AUDIT.md` + CPU-only `test_sparsedrivev2_license_audit.py`。
+- 第 124 轮只读/生成：download.pytorch.org / openmmlab / flash-attention release metadata；新增 `s7_6v_wheel_metadata.json` + CPU-only `test_s7_6v_wheels.py`。
+- 第 125 轮只读/生成：HiP-AD `attention.py`/`sparse_onedecoder.py`/`stage2_config.py`/`requirements.txt`；新增 `HIPAD_FLASH_DEPENDENCY.md` + CPU-only `test_hipad_flash_dependency.py`。
+- 第 126 轮只读/生成：既有 license/checkpoint/wheel/preprocess/controller 结果；新增 `s7_6v_readiness.json` + CPU-only `test_s7_6v_readiness.py`。
+- 第 127 轮只读/生成：`DriveVLA/OpenDriveVLA` README/LICENSE/tree、HF 0.5B 元数据；新增 `repos/ad_models/opendrivevla/` 快照 + CPU-only `test_opendrivevla_contract.py`。
+- 第 128 轮只读/生成：CARLA S3 HEAD、HF B2D dataset API；新增 `b2d_asset_metadata.json` + CPU-only `test_b2d_asset_budget.py`。
+- 第 129 轮只读/生成：HF `Bench2Drive-V0.0.4` 元数据、0.0.4 README/manifest、GitHub/LICENSE + HF Base/0.0.4/Speed license 卡；新增 `b2d004_manifest_summary.json`、`test_b2d_004_manifest.py`、`B2D_LICENSE_SURFACE.md`、`test_b2d_license_surface.py`、`repos/ad_models/bench2drive_license/`；更新 `b2d_asset_metadata.json` / `test_b2d_asset_budget.py` / `B2D_ASSET_BUDGET.md`。
+- 第 130 轮只读/生成：HF 0.0.4 训练文件名 + 本地 `bench2drive_0.0.4_val.xml` / `bench2drive220.xml`；新增 `b2d_train_val_overlap.json` + CPU-only `test_b2d_train_val_overlap.py` + `B2D_TRAIN_VAL_ROUTE_OVERLAP.md`。
+- 第 131 轮只读/生成：arXiv 2611.38920、`chtholly3/Bench2Drive-Plan` README/LICENSE/CSV/split；新增 `repos/ad_models/bench2drive_plan/` + CPU-only `test_bench2drive_plan_contract.py` + `BENCH2DRIVE_PLAN_NOTE.md`。
+- 第 132 轮只读/生成：arXiv 2611.40897、`GWM-Drive-Research/GWMDriveVLA` README/LICENSE/docs/CFG/weights/notices；新增 `repos/ad_models/gwmdrivevla/` + CPU-only `test_gwmdrivevla_contract.py` + `GWMDRIVEVLA_NOTE.md`。
+- 第 133 轮只读/生成：HF `Bench2Drive-Map` / `Bench2Drive-Map-V0.0.4` 元数据；新增 `b2d_map_metadata.json` + CPU-only `test_b2d_map_budget.py`；更新 `B2D_ASSET_BUDGET.md`。
+- 第 134 轮只读/生成：HF `wenchaosun/SparseDriveV2` 元数据 + agent/config 源码；新增 `sparsedrivev2_eval_assets.json` + CPU-only `test_sparsedrivev2_eval_assets.py` + `SPARSEDRIVEV2_EVAL_ASSETS.md`。
+- 第 135 轮只读/生成：arXiv 2612.15210 HTML、本地官方/B2D route_parser 源码；新增 `repos/ad_models/geoauto/` + `test_geoauto_contract.py` + `GEOAUTO_NOTE.md`；扩展 `test_b2d_train_val_overlap.py` 的 parser 容错断言。
+- 第 136 轮只读/生成：arXiv 2612.01597 HTML；新增 `repos/ad_models/curbdrive/` + CPU-only `test_curbdrive_contract.py` + `CURBDRIVE_NOTE.md`。
+- 第 137 轮只读/生成：HiP-AD `attention.py`/requirements、FA2.3.2 release 元数据 + tag 源码；新增 `repos/ad_models/hipad/fa232/` + `hipad_fa232_fallback.json` + CPU-only `test_hipad_fa232_fallback.py` + `HIPAD_FA232_FALLBACK.md`；更新 FA/wheel/readiness 记录。
+- 第 138 轮只读/生成：HF map NPZ 16 KiB range（central directory/local header）、DriveTransformer/Orion-Lite/Bench2Drive-Plan loader 源码；新增 `b2d_map_npz_format.json` + CPU-only `test_b2d_map_npz_format.py` + `B2D_MAP_NPZ_FORMAT.md`；更新 `B2D_ASSET_BUDGET.md`。
+- 第 139 轮只读/生成：Town01 base/0.0.4 map（仅 /tmp）、loader 源码；新增 `b2d_map_arr_schema.json` + CPU-only `test_b2d_map_arr_schema.py` + `B2D_MAP_ARR_SCHEMA.md`；更新 `B2D_MAP_NPZ_FORMAT.md` / `B2D_ASSET_BUDGET.md`。
+- 第 140 轮只读/生成：old 220 / 0.0.4 val XML waypoints；新增 `b2d_route_lengths.json` + CPU-only `test_b2d_route_lengths.py` + `B2D_ROUTE_LENGTHS.md`；更新 `BENCH2DRIVE_004_VAL.md`。
+- 第 141 轮只读/生成：Bench2Drive-Plan `map_processing.py` + Town01 base/0.0.4 `arr`；新增 `b2dplan_mapstore_compat.json` + CPU-only `test_b2dplan_mapstore_compat.py` + `B2DPLAN_MAPSTORE_COMPAT.md`；更新 `BENCH2DRIVE_PLAN_NOTE.md`。
+- 第 142 轮只读/生成：`QwenLM/Qwen-Drive-1.0` README/LICENSE、HF `Qwen-Drive-1.0-4B` 元数据；新增 `repos/ad_models/qwendrive/` + CPU-only `test_qwendrive_contract.py` + `QWENDRIVE_NOTE.md`。
+- 第 143 轮只读/生成：arXiv 2612.14504 HTML + 项目页；新增 `repos/ad_models/interactvla/` + CPU-only `test_interactvla_contract.py` + `INTERACTVLA_NOTE.md`。
+- 第 144 轮只读/生成：Town02/Town10HD base/0.0.4 map（仅 /tmp）、B2D-Plan parser；新增 `b2d_map_town_variants.json` + CPU-only `test_b2d_map_town_variants.py` + `B2D_MAP_TOWN_VARIANTS.md`；更新 map/Plan 记录。
+- 第 145 轮只读/生成：0.0.4 Town03/Town07 map（仅 /tmp）；更新 `b2d_map_town_variants.json` / `test_b2d_map_town_variants.py` / `B2D_MAP_TOWN_VARIANTS.md`，确认 StopSign 不是 Town10HD 特例。
+- 第 146 轮只读/生成：0.0.4 Town04/Town06 map（仅 /tmp）；继续扩展 `b2d_map_town_variants.json` / test / note，确认 StopSign 在 5/7 抽样 towns 中存在。
+- 第 147 轮只读/生成：0.0.4 Town05/Town15 map（仅 /tmp）；扩展 `b2d_map_town_variants.json` / test / note，StopSign 达 7/9 抽样 towns。
+- 第 148 轮只读/生成：B2D-Plan `map_processing.py` + patch 文本；新增 `patches/stopsign_skip.patch` + CPU-only `test_b2dplan_stopsign_patch.py` + `B2DPLAN_STOPSIGN_PATCH.md`。
+- 第 149 轮只读/生成：arXiv 2611.30389 HTML；新增 `repos/ad_models/agentmot/` + CPU-only `test_agentmot_contract.py` + `AGENTMOT_NOTE.md`。
+- 第 150 轮只读/生成：`OscarHuangWind/AutoMoT` release README/agent、HF `Oscar-Huang/AutoMoT` / `NuSync` 元数据；新增 `repos/ad_models/automot/` + CPU-only `test_automot_contract.py` + `AUTOMOT_NOTE.md`。
+- 第 151 轮只读/生成：`ShuLiu-ETHZ/BridgeDrive` README/config、HF `liushu-ethz/BridgeDrive` 元数据；新增 `repos/ad_models/bridgedrive/` + CPU-only `test_bridgedrive_contract.py` + `BRIDGEDRIVE_NOTE.md`。
+- 第 152 轮只读/生成：`autonomousvision/fail2drive` main/plugin README、LICENSE、environment、team_code config、result parser、HF `SimonGer/fail2drive` 元数据、200 条 `fail2drive_split` route XML；新增 `repos/ad_models/fail2drive/` + CPU-only `test_fail2drive_contract.py` + `FAIL2DRIVE_NOTE.md`。
+- 第 153 轮只读/生成：arXiv 2609.19393 PDF/HTML + `Nishad-Sahu/WZPlanner` 404 检查；arXiv 2612.17896 PDF；新增 `repos/ad_models/wzplanner/`、`repos/ad_models/mclvla/` + CPU-only `test_wzplanner_contract.py`、`test_mclvla_contract.py` + `WZPLANNER_NOTE.md`、`MCLVLA_NOTE.md`。
+- 第 154 轮只读/生成：arXiv 2612.11112 PDF；arXiv 2607.05133 PDF + `xiaomi-mlab/UNIVERSE` README/config + HF `mengmengliu1998/UNIVERSE` 元数据；新增 `repos/ad_models/actionttt/`、`repos/ad_models/universe/` + CPU-only `test_actionttt_contract.py`、`test_universe_contract.py` + `ACTIONTTT_NOTE.md`、`UNIVERSE_NOTE.md`。
+- 第 155 轮只读/生成：arXiv 2609.18623 PDF、`fiveai/five-vla` README/API、项目页；新增 `repos/ad_models/fivevla/` + CPU-only `test_fivevla_contract.py` + `FIVEVLA_NOTE.md`。
+- 第 156 轮只读/生成：arXiv 2606.00191 PDF；新增 `repos/ad_models/safe2drive/` + CPU-only `test_safe2drive_contract.py` + `SAFE2DRIVE_NOTE.md`。
+- 第 157 轮只读/生成：arXiv 2612.03194 PDF、`lensfa-lzd/PACR`/`Bench2Drive-PACR` README、HF `lensfa/PACR` 元数据、`src/pacr/loss.py`；新增 `repos/ad_models/pacr/` + CPU-only `test_pacr_contract.py` + `PACR_NOTE.md`。
+- 第 158 轮只读/生成：arXiv 2611.24719 PDF、`drift-e2e/DRIFT` README/API、项目页；新增 `repos/ad_models/drift/` + CPU-only `test_drift_contract.py` + `DRIFT_NOTE.md`。
+- 第 159 轮只读/生成：arXiv 2612.17955 PDF；新增 `repos/ad_models/tdsrft/` + CPU-only `test_tdsrft_contract.py` + `TDSRFT_NOTE.md`。
+- 第 160 轮只读/执行：从 `lensfa-lzd/PACR` 快照 `src/pacr`，在 `vla-adapter` torch 2.7.1 CPU（`CUDA_VISIBLE_DEVICES=""`）跑 `test_pacr_cpu_smoke.py`；新增 `PACR_CPU_SMOKE.md`，更新 `PACR/FACTS.json`。
+- 第 161 轮只读/生成：`autonomousvision/carla_garage` `leaderboard_2` 的 `longest6_split` 36 XML、combined `longest6.xml`、README/LICENSE；新增 `repos/ad_models/longest6/` + CPU-only `test_longest6_contract.py` + `LONGEST6_NOTE.md`。
+- 第 162 轮只读/生成：arXiv 2611.38400 PDF；新增 `repos/ad_models/patronus/` + CPU-only `test_patronus_contract.py` + `PATRONUS_NOTE.md`。
+- 第 163 轮只读/生成：arXiv 2607.03182v2 PDF；新增 `repos/ad_models/anchorvla/` + CPU-only `test_anchorvla_contract.py` + `ANCHORVLA_NOTE.md`。
+- 第 164 轮只读/生成：arXiv 2602.08440v2 PDF、`steervla.github.io`；新增 `repos/ad_models/steervla/` + CPU-only `test_steervla_contract.py` + `STEERVLA_NOTE.md`。
+- 第 165 轮只读/生成：arXiv 2611.23813 PDF/HTML；新增 `repos/ad_models/swift/` + CPU-only `test_swift_contract.py` + `SWIFT_NOTE.md`。
+- **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
+
+## 6. 风险 / 注意事项
+
+- 不要把“公开权重”等同于“可直接商用”；逐个看 license。
+- 不要把 nuScenes 开环指标（VAD/SparseDrive/Senna/Hydra-MDP）当作 CARLA 闭环能力。
+- 不要把 Bench2Drive 数据/模型直接混入 IVFC 训练；官方 LICENSE 是 CC-BY-NC-ND，HF 卡虽写 Apache-2.0 但冲突未解，保守按 CC BY-NC-ND 禁止衍生。
+- LEAD/CaRL 的施工区能力依赖场景元数据；在自建 S5 场景里必须显式注册 `InvadingTurn`（obstacle=left）或 `ConstructionObstacle`（obstacle=right/通用），否则会复现 PCLA 的“停车”现象。
+- 任何 GPU/CARLA smoke 先确认工作站空闲、与主训练串行，并记录命令/结果；不要在 8GB 本机跑 7B/CARLA。
+
+## 7. 下一步执行顺序
+
+1. 与协调方确认工作站 3090/CARLA 空闲窗口；使用 **LEAD 修改版** `3rd_party/leaderboard/expert/scenario_runner`（不要用官方 v0.9.16），并按 `plan_s5_bridge.py` 的 obstacle side 选择 `InvadingTurn`（left）或 `ConstructionObstacle`（right）；`ActiveScenario` 字段已按源码核对。
+2. 先跑 LEAD expert 的 1 条 S5（left 用 S5-0004，right 用 S5-0007），验证 `active_scenarios` 非空、memory 字段正确、route 被平移；right case 先应用 `lead_construction_proxy.patch` + `lead_construction_meshes.patch`（CPU 集成校验已通过，见 `S5_TEACHER_PATCH_INTEGRATION.md`），运行时打印 `speed_limit`/`distance_to_scenario_obstacle`/target speed；城市 30/50 km/h 预期 **6.75**（25–40m），不要只等 10.0。**LEAD 学生全量训练不适合 3090**，只做教师/推理。
+3. 若 LEAD 通过，批量采集 S5 教师数据；若不通过，转 CaRL v1.1 做同样验证。**CaRL 用隔离的 0.9.15 栈跑 eval，不要移植完整训练栈**；若必须 0.9.16，只试 eval-only 并 patch `route_index`。PDM-Lite 对照按 side 选 `InvadingTurn` tuple（left）/ `ConstructionObstacle` tuple（right），或复用既有 cone sidecar（left）。
+4. 优先做 **SafeDriveVLA 单帧 smoke**：先核对 released `config.yaml`、V-JEPA2 `vitl.pt`、predictor `latest.pt`，确认 `predictor_ckpt` 非空；再测单前视 + InternVL3-1B + FP32 V-JEPA2 的 3090 显存/延迟/128-token 生成；输出 20 path + 10@4Hz 需重采样到 6×2。注意 110° 前视 vs fixed-rig 64.56° 是 2.26× 覆盖差，smoke 必须记录 FOV 风险，不能只看能否跑通。全量过重时先用 `baseline_mode` 验证接口，但它不是论文主结果。
+5. **SparseDriveV2** 作为 6V 主候选：**license surface 已审计**——B2D 代码 MIT（=upstream SparseDrive MIT）、main Apache、HF 权重无声明；**权重 license 仍需作者确认**；fixed-rig 6/6 相机名匹配，但 FOV 不同；标定包 `sparsedrivev2_fixed_rig_calib.json` 已生成；**`bev` 只是可视化**，no-BEV patch 已通过 CPU/AST 校验；输出适配、6V 相机包、`ModelInputWithCameras` wrapper、`ModelInputCameras` 子类字段、6V pipeline smoke、remote base64 `cameras` envelope、fixed-rig 预处理/轴系、按 name 分派 dispatcher、checkpoint 846 MiB/sha 盘点、6V cameras HTTP loopback、相机 x 轴几何（全 6 路，不翻图）、输出→controller 集成已通过 CPU 校验；顺序：隔离 fork 应用 patch（native K + `@ C` + `.T`，constructor 前）→ 正式 service `cameras` 解码接线/正式字段 → 真实图像 sign smoke → CARLA。**Orion-Lite** 作为轻量备选（0.1B/8GB/267ms；license 未声明，只做本地研究）；**MindDrive 3B / ORION 7B** 作为 6V 对照。
+5b. **AlignDrive** 作为 6V **primary**：MIT，B2D 89.07/73.18；6V 1600×900 FOV70/110；输出 15×2 @5Hz，adapter 已通过 CPU 校验（时间插值 → 6×2 @0.5s）；环境需独立 Python3.8/torch1.13+cu116/flash-attn2.3.2（wheel 已核）；**预处理已核对**：`resize_scale=1` → pipeline 0.4 → 640×352，K×0.4+crop8；不能复用 SparseDriveV2 的 0.44/704×384。先核对 checkpoint 大小/3090 显存/延迟，再接 6V 接口和 FOV/K/`lidar2ego` 单帧投影 smoke。比 SparseDriveV2 的 license 更干净，SR 更高。
+5c. **HiP-AD** 作为 6V 备用：Apache-2.0，B2D 86.77/69.09；6V FOV70/110，无 LiDAR/radar；输出 6×2 @5Hz（1.2s）+ 2m spatial，adapter 已通过 CPU 校验（前 1.2s 插值 + 后 1.8s 外推）；**预处理已核对**：4×4 `LIDAR2IMG = CAM2IMG @ LIDAR2CAM`（标准不转置）→ 640×352；当前 K+3×4 bundle 可反解 lidar2cam；checkpoint GitHub 直链；**环境：FA2.7 无 torch1.13 wheel，且 FA 是 import-time 硬依赖**，需源码编译/升级 torch/改代码；暂不作为 3090 备用首选。若 AlignDrive checkpoint/VRAM 有问题再评估。
+6. **LinkVLA / SpaceDrive / BEVDriver / MemoryDrivoR / Hydra-NeXt / DriveSuprim / ReCogDrive / GeRo / DeLL / LVDrive / OpenDriveVLA** 只进 watchlist：LinkVLA 等官方代码/权重（48ms 不含 CoT，不能直接与 SafeDriveVLA 比较）；SpaceDrive 等公开 B2D agent（当前只有 nuScenes 开环）；BEVDriver 是旧 CARLA 0.9.10.1 + LangAuto，非 B2D；MemoryDrivoR 是 AGPL 审计基线（B2D 34.7/9.5，22.2GB memory bank）；Hydra-NeXt 是 CC BY-NC-ND 4.0（B2D 73.9/50.0），不能进提交镜像；DriveSuprim 是 NAVSIM-only（B2D 83.02/60.00 论文数字，无 B2D agent）；ReCogDrive 是 NAVSIM-only（B2D 71.36/45.45 论文数字，B2D 管线 unreleased）；GeRo 是 CC BY-NC-ND 4.0 paper-only（B2D 81.9/60.1，rollout 85.7/63.9 @0.94 s/frame，无代码）；DeLL 是 1V+LiDAR 强效率参考（B2D 86.86/68.63，1.69GB/26.29ms，无最终 checkpoint，传感器不匹配）；LVDrive 是 camera-only ORION 系 VLA（B2D 80.71/58.26，32×H20，无代码）；OpenDriveVLA 是 nuScenes 开环 0.5B VLA（无 CARLA/B2D）。
+7. **B2D 0.0.4 路线固定**：S7 对比必须注明 `bench2drive220.xml` 还是 `bench2drive_0.0.4_val.xml`；旧表和新表不能混排。**Dev10 全部属于旧 220，不能替代 0.0.4**；需要时在同一 0.0.4 220 上重跑候选，或另选 0.0.4 子集。**磁盘预算已核**：CARLA 0.9.15 + maps ≈14.68 GiB，base ≈311.87 GiB，0.0.4 ≈386.84 GiB；base+CARLA 326.55 GiB，0.0.4+CARLA 401.52 GiB，两套+CARLA 713.39 GiB；0.0.4 建议 >450 GiB，两套 >750 GiB。
+8. SimLingo **输出/输入形状** 均已完成 CPU 检查（speed wps→6×2；30% crop + 2×896×448 tiles）；FOV 64.56 vs 110 是硬 blocker，下一步若要继续必须 fine-tune 或换更宽前视相机，不能只做 adapter。
+9. 任何用 rig JSON 做 LiDAR/雷达离线变换的脚本，先把嵌套 spec flatten 成 `x/y/z/roll/pitch/yaw`，或直接用 `T_actor_from_sensor_carla`；否则会静默 identity。
+10. 若后续做雷达-only AEB/TTC，先在自定义 safety wrapper 里应用 `RADAR_FRONT` 外参；不要直接改官方 `_radar_front()`。当前偏差是保守的约 2.02m。速度符号已确认 `positive=远离/negative=接近`，不要翻转。
+11. 若 S7 需要目标速度/超车：先扩展 `ModelInput` 的 `target_speed`/`overtake` 和 remote 协议，再用 Bench2Drive-Speed 评测；该 benchmark 是 CC-BY-NC-ND，只评测不训练。
+12. **BLUE** 只进 watchlist：等 code/checkpoint；若发布，单前视 + 0.11M gate 可能成为 S7 强候选，但 FOV110 vs 64.56 仍要验证。
+13. **GraphPilot** 进训练增强 watchlist：SimLingo SG10，测试零开销；需要 fine-tune + CARLA scene graph，无预训练 checkpoint；先不投入。
+14. 每轮更新本文件与 `SUMMARY.md`；不重复已完成资料。

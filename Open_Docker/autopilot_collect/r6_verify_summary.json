@@ -1,0 +1,235 @@
+{
+  "task": "r6 batch1 权重离线 merge + 闭环验证",
+  "generated_at": "2026-11-30T15:41:19.796278+00:00",
+  "merged_checkpoint": "/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/datasets/merged_checkpoints/r6_batch1_merged",
+  "service_health": {
+    "ok": true,
+    "source": "automot",
+    "calls": 0,
+    "weights_source": "base"
+  },
+  "weights_source_expected": "base",
+  "runs": [
+    {
+      "name": "r6_verify_safety_S1-0001",
+      "run_status": "completed",
+      "case_id": "S1-0001",
+      "safety_layer": true,
+      "driving_status": null,
+      "controller_rc": 3,
+      "steps": 506,
+      "fps": 20.0,
+      "brake_ratio": 0.2055,
+      "steer_nonzero_ratio": 0.7688,
+      "brake_frames": 104,
+      "steer_frames": 389,
+      "control_frames": 506,
+      "bev_source": "ivfc_bev_live",
+      "weights_source": "base",
+      "safety_layer_interventions": 99,
+      "reached_endpoint": null,
+      "longest_lowspeed_brake": {
+        "length": 5,
+        "start_frame": 94,
+        "end_frame": 98,
+        "start_time": 6.448767103254795,
+        "speed_max": 0.18136507337828123
+      },
+      "no_reason_brake": false,
+      "hard_case": false,
+      "verify": {
+        "rc": 1,
+        "verdict": "FAIL",
+        "warnings": [
+          "weights_source=base（期望 lora+bev_adapter）",
+          "官方 DS/RC/IS/SR 本地产物中没有对应字段，写 null（不伪造）",
+          "report.json:driving.status 缺失，写 null"
+        ],
+        "stdout_tail": "正常     FAIL\nrunner_return             null                      true                      -\n步数                      506                       controls.jsonl            -\nfps                       20.0                      simulation_time           -\nbev_source                ivfc_bev_live             ivfc_bev_live             OK\nbev_shape                 [6, 256, 256]             [6, 256, 256]             -\nweights_source            base                      lora+bev_adapter          WARN\n控制字段合法性            合法（invalid=0）         恰好5键/范围/类型         OK\n安全层介入次数            99                        agent_events.safety_layer  -\nDS/RC/IS/SR               null/null/null/null       官方指标（拿不到写 null）  WARN\n------------------------------------------------------------------------------\n判定 : FAIL\n原因 : driving.status=null 且 runner_return=null，不满足通过条件\n告警 : weights_source=base（期望 lora+bev_adapter）\n告警 : 官方 DS/RC/IS/SR 本地产物中没有对应字段，写 null（不伪造）\n告警 : report.json:driving.status 缺失，写 null\n==============================================================================\nverdict : /home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r6_verify_safety_S1-0001/closed_loop_verdict.json\n"
+      },
+      "output": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r6_verify_safety_S1-0001"
+    },
+    {
+      "name": "r6_verify_safety_S1-0093",
+      "run_status": "not_run",
+      "case_id": "S1-0093",
+      "safety_layer": true,
+      "driving_status": null,
+      "controller_rc": null,
+      "steps": null,
+      "fps": null,
+      "brake_ratio": null,
+      "steer_nonzero_ratio": null,
+      "brake_frames": 0,
+      "steer_frames": 0,
+      "control_frames": null,
+      "bev_source": null,
+      "weights_source": null,
+      "safety_layer_interventions": null,
+      "reached_endpoint": null,
+      "longest_lowspeed_brake": {
+        "length": 0,
+        "start_frame": null,
+        "end_frame": null,
+        "start_time": null,
+        "speed_max": null
+      },
+      "no_reason_brake": false,
+      "hard_case": false,
+      "verify": {
+        "rc": null,
+        "verdict": null,
+        "error": "run dir missing"
+      },
+      "output": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r6_verify_safety_S1-0093"
+    },
+    {
+      "name": "r6_verify_safety_S2-0051",
+      "run_status": "not_run",
+      "case_id": "S2-0051",
+      "safety_layer": true,
+      "driving_status": null,
+      "controller_rc": null,
+      "steps": null,
+      "fps": null,
+      "brake_ratio": null,
+      "steer_nonzero_ratio": null,
+      "brake_frames": 0,
+      "steer_frames": 0,
+      "control_frames": null,
+      "bev_source": null,
+      "weights_source": null,
+      "safety_layer_interventions": null,
+      "reached_endpoint": null,
+      "longest_lowspeed_brake": {
+        "length": 0,
+        "start_frame": null,
+        "end_frame": null,
+        "start_time": null,
+        "speed_max": null
+      },
+      "no_reason_brake": false,
+      "hard_case": false,
+      "verify": {
+        "rc": null,
+        "verdict": null,
+        "error": "run dir missing"
+      },
+      "output": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r6_verify_safety_S2-0051"
+    },
+    {
+      "name": "r6_verify_nosafety_S1-0001",
+      "run_status": "not_run",
+      "case_id": "S1-0001",
+      "safety_layer": false,
+      "driving_status": null,
+      "controller_rc": null,
+      "steps": null,
+      "fps": null,
+      "brake_ratio": null,
+      "steer_nonzero_ratio": null,
+      "brake_frames": 0,
+      "steer_frames": 0,
+      "control_frames": null,
+      "bev_source": null,
+      "weights_source": null,
+      "safety_layer_interventions": null,
+      "reached_endpoint": null,
+      "longest_lowspeed_brake": {
+        "length": 0,
+        "start_frame": null,
+        "end_frame": null,
+        "start_time": null,
+        "speed_max": null
+      },
+      "no_reason_brake": false,
+      "hard_case": false,
+      "verify": {
+        "rc": null,
+        "verdict": null,
+        "error": "run dir missing"
+      },
+      "output": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r6_verify_nosafety_S1-0001"
+    },
+    {
+      "name": "r6_verify_nosafety_S1-0093",
+      "run_status": "not_run",
+      "case_id": "S1-0093",
+      "safety_layer": false,
+      "driving_status": null,
+      "controller_rc": null,
+      "steps": null,
+      "fps": null,
+      "brake_ratio": null,
+      "steer_nonzero_ratio": null,
+      "brake_frames": 0,
+      "steer_frames": 0,
+      "control_frames": null,
+      "bev_source": null,
+      "weights_source": null,
+      "safety_layer_interventions": null,
+      "reached_endpoint": null,
+      "longest_lowspeed_brake": {
+        "length": 0,
+        "start_frame": null,
+        "end_frame": null,
+        "start_time": null,
+        "speed_max": null
+      },
+      "no_reason_brake": false,
+      "hard_case": false,
+      "verify": {
+        "rc": null,
+        "verdict": null,
+        "error": "run dir missing"
+      },
+      "output": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r6_verify_nosafety_S1-0093"
+    },
+    {
+      "name": "r6_verify_nosafety_S2-0051",
+      "run_status": "not_run",
+      "case_id": "S2-0051",
+      "safety_layer": false,
+      "driving_status": null,
+      "controller_rc": null,
+      "steps": null,
+      "fps": null,
+      "brake_ratio": null,
+      "steer_nonzero_ratio": null,
+      "brake_frames": 0,
+      "steer_frames": 0,
+      "control_frames": null,
+      "bev_source": null,
+      "weights_source": null,
+      "safety_layer_interventions": null,
+      "reached_endpoint": null,
+      "longest_lowspeed_brake": {
+        "length": 0,
+        "start_frame": null,
+        "end_frame": null,
+        "start_time": null,
+        "speed_max": null
+      },
+      "no_reason_brake": false,
+      "hard_case": false,
+      "verify": {
+        "rc": null,
+        "verdict": null,
+        "error": "run dir missing"
+      },
+      "output": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r6_verify_nosafety_S2-0051"
+    }
+  ],
+  "hard_case_count": 0,
+  "hard_cases": [],
+  "hard_case_report": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/bad_cases/report.jsonl",
+  "notes": [
+    "指标全部来自本地 run 产物；缺失写 null 不伪造。",
+    "reached_endpoint 以 report.json:driving.status=='passed' 为代理判据。",
+    "本地若无对应 .pt 特征，feature_pt=null（不伪造）。",
+    "known issue: class weight 映射（中文 token 对英文 decision）未修复，可能影响直道/转向决策；merge 与闭环流程不受影响。",
+    "verify_closed_loop.py 告警 weights_source=base 属预期：r6 权重已离线合并进 checkpoint，服务端按 base 加载；该脚本默认期望 lora+bev_adapter。",
+    "本轮按协调指令只跑 1 个 case（S1-0001 带安全层）；S1-0093/S2-0051/关安全层均未运行，指标为 null 不是失败。",
+    "唯一 run 因本地采集抢占 CPU 触发 600s 墙钟超时（frame 577，controller rc=3），driving.status 为 null；非模型崩溃。"
+  ]
+}

@@ -1,0 +1,21 @@
+Successfully copied 17.1MB to vad-base-v1:/opt/ivfc/
+Successfully copied 2.05kB to vad-base-v1:/opt/ivfc/patch_requirements.py
+Looking in links: /opt/ivfc/wheels
+Processing /opt/ivfc/wheels/numpy-1.23.5-cp38-cp38-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+Installing collected packages: numpy
+  Attempting uninstall: numpy
+    Found existing installation: numpy 1.20.0
+    Uninstalling numpy-1.20.0:
+      Successfully uninstalled numpy-1.20.0
+Successfully installed numpy-1.23.5
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable.It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+running egg_info
+writing mmcv.egg-info/PKG-INFO
+writing dependency_links to mmcv.egg-info/dependency_links.txt
+writing requirements to mmcv.egg-info/requires.txt
+writing top-level names to mmcv.egg-info/top_level.txt
+reading manifest file 'mmcv.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'mmcv.egg-info/SOURCES.txt'
+No broken requirements found.
+NumPy: 1.23.5

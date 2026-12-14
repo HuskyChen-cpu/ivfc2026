@@ -1,0 +1,12 @@
+Successfully copied 49.2kB to vad-base-v1:/opt/ivfc/algorithm/
+原 VAD 六路 lidar2cam 最大误差: 4.288991828360622e-09
+原 VAD 六路 lidar2img 最大误差: 4.6063084937486565e-06
+官方相机校验通过: front
+官方相机校验通过: front_left
+官方相机校验通过: front_right
+官方相机校验通过: rear
+官方相机校验通过: rear_left
+官方相机校验通过: rear_right
+官方位姿矩阵最大误差: 4.440892098500626e-16
+相机顺序: ['front', 'front_left', 'front_right', 'rear', 'rear_left', 'rear_right']
+几何转换校验通过（未运行模型或驾驶场景）

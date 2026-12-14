@@ -1,0 +1,878 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IVFC Safety 逻辑审查 · 2026-12-11</title>
+<style>
+  :root{
+    --bg:#0b1220; --panel:#111c31; --panel2:#16243d; --line:#243552;
+    --text:#e6edf7; --muted:#93a4bd; --accent:#38bdf8; --accent2:#a78bfa;
+    --ok:#34d399; --warn:#fbbf24; --bad:#f87171; --code:#08101d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:linear-gradient(180deg,#08101d,#0b1220 30%,#0b1220);color:var(--text);
+       font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC",sans-serif}
+  a{color:var(--accent);text-decoration:none}
+  code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+  code{background:#0c1728;border:1px solid #1d2d47;border-radius:5px;padding:1px 5px;font-size:.9em}
+  pre{background:var(--code);border:1px solid #1d2d47;border-radius:10px;padding:14px 16px;overflow:auto;font-size:13px;line-height:1.55}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 22px 80px}
+  header{padding:34px 0 16px;border-bottom:1px solid var(--line)}
+  h1{font-size:32px;margin:0 0 10px;letter-spacing:.2px}
+  h2{font-size:23px;margin:42px 0 14px;padding-top:8px}
+  h3{font-size:17px;margin:26px 0 10px;color:#cfe0f5}
+  p{color:#c7d4e6}
+  .sub{color:var(--muted);font-size:14px}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 4px}
+  .badge{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#0f1a2d;
+         color:#cfe0f5;border-radius:999px;padding:5px 11px;font-size:12.5px}
+  .badge b{font-weight:600}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+  .dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)} .dot.info{background:var(--accent)}
+  nav{position:sticky;top:0;z-index:5;background:rgba(8,16,29,.92);backdrop-filter:blur(8px);
+      border-bottom:1px solid var(--line);margin:0 -22px;padding:10px 22px}
+  nav a{display:inline-block;margin:3px 12px 3px 0;font-size:13px;color:#9fb3cf}
+  nav a:hover{color:#fff}
+  .card{background:linear-gradient(180deg,var(--panel),#0f1a2d);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:16px 0}
+  .card.hot{border-color:#5b2a2a;background:linear-gradient(180deg,#20151a,#120f18)}
+  .card.cool{border-color:#1e4d63;background:linear-gradient(180deg,#0e2230,#0d1828)}
+  .card.good{border-color:#1f5c46;background:linear-gradient(180deg,#0e2a22,#0d1828)}
+  .callout{border-left:4px solid var(--accent);background:#0e1b2e;border-radius:0 10px 10px 0;padding:14px 18px;margin:14px 0}
+  .callout.bad{border-left-color:var(--bad);background:#1e1115}
+  .callout.warn{border-left-color:var(--warn);background:#201a0e}
+  .callout.ok{border-left-color:var(--ok);background:#0e211b}
+  .callout b{color:#fff}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px}
+  th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+  th{background:#0f1c31;color:#cfe0f5;font-weight:600;white-space:nowrap}
+  tr:nth-child(even) td{background:rgba(255,255,255,.015)}
+  .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .pill{display:inline-block;border-radius:999px;padding:2px 8px;font-size:12px;border:1px solid}
+  .pill.ok{color:#6ee7b7;border-color:#1f5c46;background:#0b241c}
+  .pill.warn{color:#fcd34d;border-color:#5c4415;background:#231b0a}
+  .pill.bad{color:#fca5a5;border-color:#5c2020;background:#230d0d}
+  .pill.info{color:#7dd3fc;border-color:#1e4d63;background:#0b1e2b}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  @media(max-width:900px){.grid2,.grid3{grid-template-columns:1fr}}
+  .kv{display:grid;grid-template-columns:190px 1fr;gap:6px 14px;font-size:13.5px}
+  .kv dt{color:var(--muted)} .kv dd{margin:0}
+  .flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:14px 0}
+  .flow .box{flex:1 1 150px;min-width:145px;background:#0f1c31;border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:12.5px;position:relative}
+  .flow .box b{display:block;color:#e6edf7;font-size:13.5px;margin-bottom:3px}
+  .flow .box span{color:var(--muted)}
+  .flow .arrow{display:flex;align-items:center;color:#54708f;font-size:18px;padding:0 2px}
+  .flow .box.hot{border-color:#7f1d1d;background:#1d1218}
+  .flow .box.cool{border-color:#155e75;background:#0b2230}
+  .flow .box.good{border-color:#166534;background:#0b2118}
+  .tag{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:1px 7px;color:var(--muted);margin-left:6px;vertical-align:1px}
+  details{margin:10px 0;border:1px solid var(--line);border-radius:10px;background:#0c1728}
+  summary{cursor:pointer;padding:10px 14px;color:#bfd2ea;font-size:13.5px}
+  details pre{margin:0;border:0;border-top:1px solid var(--line);border-radius:0 0 10px 10px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:8px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  .small{font-size:12.5px;color:var(--muted)}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .hr{height:1px;background:var(--line);margin:30px 0}
+  footer{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>IVFC Safety 逻辑审查</h1>
+  <p class="sub">更新：2026-12-11 21:30（Asia/Shanghai） · 代码：<code>Open_Docker/sdk/examples/ivfc_agent</code> · 源码已合并单层；当前运行镜像仍是旧 <code>remote-v4-safetycone</code></p>
+  <div class="badges">
+    <span class="badge"><span class="dot bad"></span><b>不是 AutoMoT 自带</b> · 我们的模块</span>
+    <span class="badge"><span class="dot ok"></span>源码已合并为单层</span>
+    <span class="badge"><span class="dot ok"></span>已删除重复：safety.py / 红灯 / creep / 12m/s</span>
+    <span class="badge"><span class="dot info"></span>新增 safety_trace.jsonl</span>
+    <span class="badge"><span class="dot bad"></span>旧镜像 safetycone 回归：S7 timeout / S8 fail 25.43%</span>
+    <span class="badge"><span class="dot ok"></span>正式结果 3/10</span>
+  </div>
+</header>
+
+<nav>
+  <a href="#answer">先回答</a>
+  <a href="#flow">调用链</a>
+  <a href="#merge">合并单层</a>
+  <a href="#monitor">旧 SafetyMonitor</a>
+  <a href="#layer">统一 SafetyLayer</a>
+  <a href="#cone">碰撞锥</a>
+  <a href="#state">状态机/死锁</a>
+  <a href="#conflict">功能重叠/冲突</a>
+  <a href="#ab">A/B 证据</a>
+  <a href="#brake">异常刹车统计</a>
+  <a href="#config">阈值表</a>
+  <a href="#review">审查清单</a>
+  <a href="#code">代码地图</a>
+</nav>
+
+<!-- ============================================================ -->
+<section id="answer">
+  <h2>先回答：这是 AutoMoT agent 自带的吗？</h2>
+
+  <div class="callout bad">
+    <b>不是。</b> AutoMoT 模型本身只输出轨迹（或移植版的 <code>direct_control</code>），不带控制级安全层；
+    官方 SDK 也只提供协议和一个薄示例 Agent。现在这套 safety 是我们在
+    <code>sdk/examples/ivfc_agent/</code> 里自己写的，跑在 AutoMoT 输出之后。
+  </div>
+
+  <div class="callout ok">
+    <b>源码状态：已合并为单层。</b>
+    <code>SafetyMonitor</code> 不再由 <code>policy.step</code> 调用；GPS/预测/限速/前向障碍/卡死规则
+    已并入 <code>SafetyLayer</code>，只在 <code>runtime.run_step</code> 调用一次。
+    下面表中“旧 SafetyMonitor / 旧 SafetyLayer”用于解释历史镜像和 10-case 数据；
+    当前源码的入口是“统一 SafetyLayer”。
+  </div>
+
+  <table>
+    <thead><tr><th>层</th><th>文件 / 位置</th><th>运行位置</th><th>归谁</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>旧 SafetyMonitor</b><br><span class="pill warn">已停用</span></td>
+        <td><code>sdk/examples/ivfc_agent/safety.py</code><br><code>class SafetyMonitor</code></td>
+        <td>原 <code>policy.step()</code> 内；当前不再调用</td>
+        <td>我们的 <code>ivfc_agent</code> 框架</td>
+        <td>GPS/预测过期、固定 1.6m 走廊、超速、卡死倒车、蠕行（历史逻辑）</td>
+      </tr>
+      <tr>
+        <td><b>统一 SafetyLayer</b><br><span class="pill ok">当前源码</span></td>
+        <td><code>sdk/examples/ivfc_agent/safety_layer.py</code><br><code>class SafetyLayer</code></td>
+        <td><code>runtime.run_step()</code> 内，parking escape 之后、下发 SDK 之前</td>
+        <td>我们的 <code>ivfc_agent</code> 框架</td>
+        <td>GPS/预测、限速、锥形前向障碍、TTC/AEB、紧急刹车、走廊减速、卡死倒车（opt-in）、蠕行、already_braking</td>
+      </tr>
+      <tr>
+        <td><b>统一 trace</b><br><span class="pill info">新增</span></td>
+        <td><code>sdk/examples/ivfc_agent/safety_trace.py</code><br><code>SafetyTraceLogger</code></td>
+        <td><code>/output/safety_trace.jsonl</code>，每帧一条</td>
+        <td>我们的 <code>ivfc_agent</code> 框架</td>
+        <td>输入/决策/shadow 全记录，<b>不影响控制</b>；用 simulation_time/frame_id 对齐录像</td>
+      </tr>
+      <tr>
+        <td>AutoMoT 模型</td>
+        <td><code>remote_model_service</code> / 官方权重</td>
+        <td>远程 GPU 推理</td>
+        <td>官方模型 + 我们的端口</td>
+        <td>只输出未来轨迹/路径；<b>没有</b> safety 覆盖</td>
+      </tr>
+      <tr>
+        <td>官方 SDK</td>
+        <td><code>sdk/examples/agent.py</code>（薄入口）</td>
+        <td>容器入口</td>
+        <td>官方协议</td>
+        <td>只要求 <code>reset/run_step/close</code> 与五字段控制量；官方示例 <code>agent_brake_example.py</code> 甚至只会 <code>brake=1.0</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout warn">
+    <b>历史镜像 <code>safetycone</code> 只改了旧第二层。</b>
+    碰撞锥/自车点过滤只在旧 <code>SafetyLayer</code>；旧 <code>SafetyMonitor</code> 仍是固定
+    <code>±1.6m</code> 走廊和 <code>2.5m</code> emergency。旧第一层先跑，一旦它先输出
+    <code>brake=1.0</code>，旧第二层会看到 <code>base.brake &gt; 0.8</code> 并进入
+    <code>already_braking</code>，跳过自己的锥形判据。这正是旧 A/B 难以解释、S3/S6 出现
+    180s/178s 连续刹死的原因。当前源码已把两层合并，但**运行中的镜像仍是旧结构**。
+  </div>
+
+  <p class="small">证据：<code>grep -R "SafetyLayer\|SafetyMonitor" third_party/AutoMoT-release</code> 无结果；
+  官方 <code>agent_brake_example.py</code> 只返回固定刹车；<code>ivfc_agent/README.md</code> 明确写“本项目只改动算法侧，所有逻辑都在 <code>ivfc_agent/</code> 包内”。</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="flow">
+  <h2>实际调用链（两层在哪里）</h2>
+
+  <div class="flow">
+    <div class="box"><b>Step (gRPC)</b><span>官方 SDK 请求</span></div>
+    <div class="arrow">→</div>
+    <div class="box"><b>decode_observation</b><span>BGRA→RGB · 1ch LiDAR</span></div>
+    <div class="arrow">→</div>
+    <div class="box"><b>Ego / Route</b><span>位姿、路线、target point</span></div>
+    <div class="arrow">→</div>
+    <div class="box"><b>BEV</b><span>lidar_occupancy 256×256</span></div>
+  </div>
+
+  <div class="flow">
+    <div class="box cool"><b>AsyncPolicy.step</b><span>AutoMoT 远程推理 / rule 降级</span></div>
+    <div class="arrow">→</div>
+    <div class="box"><b>TrajectoryController</b><span>或后端 direct_control</span></div>
+    <div class="arrow">→</div>
+    <div class="box"><b>ParkingEscape</b><span>可选 · force_move / 停车脱困</span></div>
+    <div class="arrow">→</div>
+    <div class="box hot"><b>统一 SafetyLayer</b><span>GPS/预测 + 锥形 + TTC + 限速 + 蠕行</span></div>
+    <div class="arrow">→</div>
+    <div class="box"><b>SafetyTraceLogger</b><span>旁路写 safety_trace.jsonl · 不参与控制</span></div>
+    <div class="arrow">→</div>
+    <div class="box good"><b>5 字段控制量</b><span>throttle / brake / steer / reverse / hand_brake</span></div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">旧两层为什么冲突（历史）</h3>
+    <p>旧第二层的 <code>base</code> 是旧第一层/停车脱困之后的控制量。它先看“模型/上游是不是已经在刹车”：</p>
+    <pre>if overrides:
+    if base['brake'] &gt; already_brake_threshold(0.8):
+        # 上游已经在刹车：不叠加，直接放行 base
+        reason = 'already_braking'
+        control = base
+    else:
+        control = 安全层刹车覆盖</pre>
+    <p>所以旧结构里：<b>第一层先刹 → 第二层不生效</b>。safetycone 的锥形走廊只对“第一层没刹、第二层自己看到障碍”的场景有用；
+    旧 S3/S6 的 180s/178s 连续刹死就是第一层固定走廊在刹、第二层无法释放。</p>
+    <p><b>当前源码已合并</b>：只剩一个 <code>base</code>（控制器/模型输出），不再有上游先刹、下游跳过的 split-brain。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="merge">
+  <h2>合并为一层 + 非侵入式 trace（当前源码）</h2>
+
+  <div class="callout ok">
+    <b>一个入口：</b><code>runtime.run_step()</code> 在 parking escape 之后调用
+    <code>SafetyLayer(...)</code> 一次。旧 <code>SafetyMonitor.evaluate</code> 已从
+    <code>policy.step</code> 移除；policy 只返回控制器/模型的控制量。
+  </div>
+
+  <h3>统一规则顺序</h3>
+  <table>
+    <thead><tr><th>顺序</th><th>规则</th><th>条件</th><th>输出</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>GPS 失效</td><td><code>gps_valid=false</code> 且 age &gt; 15s</td><td>brake=1，throttle=0，steer=0</td></tr>
+      <tr><td>2</td><td>预测失效/过期</td><td><code>prediction_valid=false</code> 或 age &gt; 1.0s</td><td>brake=1，throttle=0，steer=0</td></tr>
+      <tr><td>3</td><td>TTC</td><td>TTC &lt; 0.8s（静态 +0.1s；动态要求 closing &gt; 2m/s）</td><td>brake=1，steer=0</td></tr>
+      <tr><td>4</td><td>动态 AEB</td><td>动态障碍、closing &gt; 2m/s、距离 ≤20m</td><td>brake=1，steer=0</td></tr>
+      <tr><td>5</td><td>锥形 emergency</td><td>锥内 <code>distance &lt; 2.5m</code></td><td>brake=1，steer=0</td></tr>
+      <tr><td>6</td><td>前向走廊减速</td><td><code>distance &lt; 5m</code> 且 <code>speed &gt; 1m/s</code></td><td>brake=0.5，保留 steer</td></tr>
+      <tr><td>7</td><td>already_braking</td><td>base.brake &gt; 0.8</td><td>放行 base；trace 记录 would-be</td></tr>
+    </tbody>
+  </table>
+
+  <h3>已删除：官方 MOTAgent 已自带的功能</h3>
+  <table>
+    <thead><tr><th>功能</th><th>官方实现</th><th>我们删除的重复</th><th>状态</th></tr></thead>
+    <tbody>
+      <tr><td>卡死/force_move/parking escape</td><td><code>mot_b2d_agent.py</code> 的 <code>stuck_detector</code>/<code>force_move</code>/<code>parking_escape</code>；我们的 <code>ParkingEscape</code> port</td><td><code>SafetyMonitor.stuck_reverse</code>、<code>SafetyLayer.creep</code></td><td><span class="pill ok">已删除</span>；<code>use_parking_escape=True</code></td></tr>
+      <tr><td>35 km/h 限速</td><td><code>mot_b2d_agent.py:1225-1229</code>：<code>speed*3.6 &gt; 35</code> → throttle=0, brake=1</td><td><code>SafetyLayer.max_speed_hard=12m/s</code></td><td><span class="pill ok">已删除</span>；限速移到 <code>AutomotAgentBackend.apply_official_speed_limit</code></td></tr>
+      <tr><td>红灯</td><td>官方 MOTAgent <b>没有</b> traffic light 逻辑；<code>automot_bev/config.py</code> 的 <code>idm_red_light</code> 属于其他 agent/plant</td><td><code>SafetyLayer</code> 红灯规则、<code>_traffic_signal</code>、相关测试</td><td><span class="pill ok">已删除</span>；运行环境没有 traffic light API</td></tr>
+      <tr><td>旧 SafetyMonitor</td><td>—</td><td><code>sdk/examples/ivfc_agent/safety.py</code> 整个文件</td><td><span class="pill ok">已删除</span></td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout ok">
+    <b>ParkingEscape 与 safety 的交接：</b>
+    官方 <code>parking escape</code>/<code>force_move</code> 激活时，统一 SafetyLayer
+    会丢掉静态 <code>emergency_brake</code>/<code>front_corridor</code>，只保留 GPS/预测和动态 AEB，
+    否则官方刚给油脱困、safety 又把 <code>brake=1</code> 压回去，S1/S8 会永远出不来。
+    trace 的 <code>shadow.parking_active</code> / <code>safety_yielded_to_parking</code> 会记录这次让位。
+  </div>
+
+  <div class="callout ok">
+    <b>保留的自定义功能（官方 MOTAgent 没有，不是重复）：</b>
+    GPS/预测有效性检查、锥形 LiDAR 障碍/TTC、前向走廊减速、already_braking 保护。
+    这些是 remote/异步推理和固定 LiDAR 的适配层，不与官方 control_pid 重复。
+  </div>
+
+  <h3>非侵入式 trace：<code>/output/safety_trace.jsonl</code></h3>
+  <p>每帧一条 JSONL，独立于 <code>agent_events.jsonl</code>；写失败自动降级到
+  <code>/tmp/ivfc_safety_trace.jsonl</code>，绝不改控制。字段包含：</p>
+  <pre>{
+  "schema": "ivfc_safety_trace_v1",
+  "type": "step",
+  "frame_id": 1234,
+  "simulation_time": 61.7,
+  "video_time_s": 61.7,
+  "episode_id": "S1-0032",
+  "input": {
+    "speed": 0.05,
+    "gps_valid": true, "gps_age": 0.02,
+    "prediction_valid": true, "prediction_age": 0.05,
+    "obstacle": {"distance": 1.001, "points": 250,
+                 "lateral": -0.11, "kind": "static", "ttc": null},
+    "fixed_corridor_distance": 1.001,
+    "base_control": {"throttle": 0.0, "brake": 1.0, "steer": 0.0, ...}
+  },
+  "decision": {
+    "applied": false, "reason": "already_braking",
+    "reasons": ["already_braking", "emergency_brake"],
+    "control": {"throttle": 0.0, "brake": 1.0, "steer": 0.0, ...}
+  },
+  "shadow": {
+    "fixed_corridor_would_brake": true,
+    "cone_would_brake": true,
+    "creep_blocked_by": "base_brake"
+  }
+}</pre>
+  <p class="small">对齐录像：用 <code>simulation_time</code> 或 <code>frame_id</code>；
+  <code>video_time_s</code> 与仿真时间相同。关闭：<code>IVFC_SAFETY_TRACE=0</code>。</p>
+
+  <h3>锥形走廊是什么（不是未来轨迹预测）</h3>
+  <div class="callout warn">
+    <b>它只是“当前朝向下的静态扫掠宽度门控”</b>，不是未来碰撞区域预测，也不是
+    occupancy grid。公式：
+    <code>half(x) = min(1.6, 0.95 + 0.10 * x)</code>。
+    它决定“哪些 LiDAR 点算在车前方路径内”：近处只覆盖车宽，远处逐渐放宽。
+    它<b>不预测转弯</b>，也不使用 route curvature；弯道/大转向时需要更宽的走廊或
+    按 route 投影，这是它的已知限制。
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="monitor">
+  <h2>旧第一层：SafetyMonitor（<code>safety.py</code>）<span class="pill warn">已停用</span></h2>
+  <p class="sub"><b>历史说明：</b>它原在 <code>policy.step()</code> 内、控制器输出之后；当前源码已从 policy 移除，规则并入统一 SafetyLayer。下面内容用于解释旧镜像和 10-case 数据。</p>
+
+  <table>
+    <thead><tr><th>优先级</th><th>规则</th><th>触发条件</th><th>输出</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>GPS 失效</b></td><td><code>gps_valid=false</code> 且 GPS 年龄 <code>&gt; 15s</code>（或拿不到时间戳）</td><td>brake=1.0，throttle=0，保留 steer</td></tr>
+      <tr><td>2</td><td><b>预测过期</b></td><td><code>prediction=None</code> 或 <code>now - timestamp &gt; 1.0s</code></td><td>brake=1.0，throttle=0</td></tr>
+      <tr><td>3</td><td><b>前向 LiDAR 障碍</b></td><td>固定走廊：<code>0 &lt; x &lt; 5.0m</code>，<code>|y| &lt; 1.6m</code>，z 高于局部地面 0.5m，至少 5 点</td><td>nearest &lt; <b>2.5m</b> → brake=1.0；否则 speed&gt;1.0 → brake=0.5</td></tr>
+      <tr><td>4</td><td><b>超速</b></td><td><code>speed &gt; 12 m/s</code></td><td>brake=1.0</td></tr>
+      <tr><td>5</td><td><b>卡死倒车</b></td><td>连续 100 步（5s @20Hz）<code>speed &lt; 0.1</code>，且前向不需要全力刹车</td><td>倒车 20 步（1s）：throttle=0.35，reverse=true，steer=0</td></tr>
+      <tr><td>5b</td><td><b>静止蠕行</b></td><td>静止 ≥ <code>2.0s</code>，<code>obstacle_brake &gt; 0</code>，近场 box（x&lt;1.5m，|y|&lt;1.0m）内没有 &lt;0.7m 的贴脸点</td><td>蠕行 1s：throttle=0.22，brake=0，保留 steer</td></tr>
+    </tbody>
+  </table>
+
+  <div class="grid2">
+    <div class="card">
+      <h3 style="margin-top:0">它的几何</h3>
+      <pre>corridor = (x &gt; 0.0) &amp; (x &lt; 5.0)
+         &amp; (|y| &lt; 1.6)
+obstacle = corridor &amp; (z &gt; ground + 0.5)
+         &amp; (z &lt; ground + 2.2)
+nearest  = min(x[obstacle])</pre>
+      <p class="small">固定半宽，不随 x 增长；<b>没有</b> <code>min_forward_distance</code>、<code>ego_half_width</code>、<code>corridor_cone_slope</code> 这些新参数。</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">它的输出语义</h3>
+      <ul>
+        <li><code>brake = max(base.brake, brake)</code>，不会降低已有刹车</li>
+        <li><code>throttle = 0</code></li>
+        <li><b>保留 steer</b>（便于沿路线减速）</li>
+        <li><code>reverse/hand_brake = false</code></li>
+        <li>倒车/蠕行时保留或强制对应控制</li>
+      </ul>
+      <p class="small">这是“硬兜底”，不是“建议”。它一旦返回 <code>ok=False</code>，第二层只能在其基础上再判断。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="layer">
+  <h2>统一 SafetyLayer（<code>safety_layer.py</code>）<span class="pill ok">当前源码</span></h2>
+  <p class="sub">位置：<code>runtime.run_step()</code> 内，parking escape 之后、SDK 下发之前。它现在是<b>唯一</b>的安全决策层；旧 SafetyMonitor 的规则已并入。下面保留旧 safetycone 的规则顺序，便于对照历史 A/B。</p>
+
+  <h3>优先级（从高到低）</h3>
+  <table>
+    <thead><tr><th>优先级</th><th>reason</th><th>条件</th><th>输出</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><code>ttc_brake</code></td><td>TTC &lt; 0.8s（静态障碍 +0.1s）；动态目标还要求 closing &gt; 2 m/s</td><td>brake=1.0，throttle=0，<b>hard 时 steer=0</b></td></tr>
+      <tr><td>2</td><td><code>aeb_brake</code></td><td>动态障碍、closing &gt; 2 m/s、距离 ≤ 20m、TTC ≥ min_ttc</td><td>brake=1.0</td></tr>
+      <tr><td>3</td><td><code>red_light</code></td><td>信号灯为红且停止线距离 ≤ 8m；<b>fixed-rig 不提供信号灯</b></td><td>brake=1.0；当前通常只记 warning，不伪造红灯</td></tr>
+      <tr><td>4</td><td><code>emergency_brake</code></td><td>锥形走廊内 <code>distance &lt; 2.5m</code></td><td>brake=1.0，throttle=0，<b>steer=0</b></td></tr>
+      <tr><td>5</td><td><code>front_corridor</code></td><td><code>distance &lt; 5.0m</code> 且 <code>speed &gt; 1.0</code></td><td>brake=0.5，保留 steer</td></tr>
+      <tr><td>6</td><td><code>already_braking</code></td><td>有 overrides，但 <code>base.brake &gt; 0.8</code></td><td><b>不叠加</b>，直接放行 base（模型/第一层的刹车）</td></tr>
+      <tr><td>7</td><td><code>creep_release</code></td><td>无 overrides、base 未刹车、静止 ≤0.1 m/s、无障碍或距离 &gt;1.5m、本 episode 未触发过</td><td>1s 蠕行：throttle=0.2，brake=0</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout warn">
+    <b>注意：</b> 第 6 条 <code>already_braking</code> 只检查 <code>base.brake &gt; 0.8</code>，不区分“模型自己刹”还是“第一层 SafetyMonitor 刹”。
+    因此第一层的固定走廊误刹会让第二层的锥形走廊完全失效。这是当前最需要审查的交互。
+  </div>
+
+  <div class="grid2">
+    <div class="card cool">
+      <h3 style="margin-top:0">锥形走廊（safetycone 的新增）</h3>
+      <pre>half(x) = min(1.6, 0.95 + 0.10 * x)
+
+corridor = finite
+         &amp; (x &gt; 1.0)          # 自车点过滤
+         &amp; (x &lt; lidar_scan)    # 低速 5m，高速扩展
+         &amp; (|y| &lt; half(x))</pre>
+      <p class="small">目的：并行墙体在 <code>x≈0, |y|=1.5m</code> 时不再被当成“0m 正前方障碍”；自车车顶回波 <code>x≈0</code> 也被丢掉。</p>
+    </div>
+    <div class="card cool">
+      <h3 style="margin-top:0">障碍判定</h3>
+      <ul>
+        <li>局部地面：走廊内 z 的 20 分位</li>
+        <li>障碍：<code>z &gt; ground+0.5</code> 且 <code>z &lt; ground+0.5+2.2</code></li>
+        <li>至少 <b>5 个点</b></li>
+        <li>距离取 <code>min(x)</code>，不是斜距</li>
+        <li>横向取最近 x 点的 y，供诊断/避障 target 使用</li>
+        <li>车辆形状：宽≥1.0m、高≥0.8m、长≤8.0m → dynamic</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cone">
+  <h2>碰撞锥示意（为什么并行墙会被忽略）</h2>
+
+  <div class="card">
+    <svg viewBox="0 0 900 470" width="100%" role="img" aria-label="碰撞锥示意">
+      <defs>
+        <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 z" fill="#54708f"/>
+        </marker>
+      </defs>
+      <rect x="0" y="0" width="900" height="470" fill="#0b1220"/>
+      <!-- grid -->
+      <g stroke="#17253d" stroke-width="1">
+        <line x1="60" y1="400" x2="840" y2="400"/>
+        <line x1="450" y1="70" x2="450" y2="430"/>
+      </g>
+      <!-- scan line 5m -->
+      <line x1="330" y1="240" x2="570" y2="240" stroke="#334155" stroke-dasharray="5 5"/>
+      <text x="578" y="244" fill="#64748b" font-size="12">x = 5.0m（低速扫描上限）</text>
+      <!-- cone polygon -->
+      <polygon points="416,368 399,192 501,192 484,368" fill="rgba(56,189,248,.16)" stroke="#38bdf8" stroke-width="2" stroke-dasharray="7 4"/>
+      <!-- ego body -->
+      <rect x="420" y="322" width="60" height="78" rx="9" fill="#1e293b" stroke="#94a3b8" stroke-width="1.5"/>
+      <text x="450" y="356" text-anchor="middle" fill="#cbd5e1" font-size="12">ego</text>
+      <text x="450" y="374" text-anchor="middle" fill="#64748b" font-size="10">车体</text>
+      <!-- filter line 1.0m -->
+      <line x1="360" y1="368" x2="540" y2="368" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 4"/>
+      <text x="546" y="372" fill="#fbbf24" font-size="12">x = 1.0m 自车点过滤线</text>
+      <!-- emergency line 2.5m -->
+      <line x1="360" y1="320" x2="540" y2="320" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="5 4"/>
+      <text x="60" y="324" fill="#f87171" font-size="12">x = 2.5m emergency ≈ 前保险杠</text>
+      <!-- wall left y=1.5 -->
+      <line x1="402" y1="368" x2="402" y2="150" stroke="#64748b" stroke-width="7" opacity=".75"/>
+      <text x="300" y="166" fill="#94a3b8" font-size="12">并行墙 y = +1.5m</text>
+      <!-- wall right y=-1.5 -->
+      <line x1="498" y1="368" x2="498" y2="150" stroke="#64748b" stroke-width="7" opacity=".45"/>
+      <text x="506" y="166" fill="#94a3b8" font-size="12">并行墙 y = -1.5m</text>
+      <!-- pole at 2.4, -0.9 -->
+      <line x1="592" y1="306" x2="488" y2="321" stroke="#f87171" stroke-width="1.2" stroke-dasharray="3 3"/>
+      <circle cx="479" cy="323" r="7" fill="#ef4444" stroke="#fecaca" stroke-width="2"/>
+      <text x="600" y="302" fill="#fca5a5" font-size="12">杆 (2.4m, y=-0.9m)</text>
+      <text x="600" y="318" fill="#fca5a5" font-size="11">锥内 → emergency</text>
+      <!-- self points -->
+      <g fill="#94a3b8">
+        <circle cx="438" cy="386" r="2.6"/><circle cx="446" cy="380" r="2.6"/>
+        <circle cx="454" cy="390" r="2.6"/><circle cx="462" cy="384" r="2.6"/>
+      </g>
+      <text x="300" y="398" fill="#94a3b8" font-size="12">x &lt; 1.0m 自车点 → 过滤</text>
+      <!-- distance labels on axis -->
+      <g fill="#64748b" font-size="11">
+        <text x="450" y="416" text-anchor="middle">0</text>
+        <text x="450" y="352" text-anchor="middle">1.0</text>
+        <text x="450" y="304" text-anchor="middle">2.5</text>
+        <text x="450" y="224" text-anchor="middle">5.0</text>
+        <text x="450" y="180" text-anchor="middle">6.5</text>
+      </g>
+      <text x="70" y="90" fill="#7dd3fc" font-size="13">锥形走廊 half(x)=min(1.6, 0.95+0.10x)</text>
+      <text x="70" y="112" fill="#64748b" font-size="12">近处只覆盖车宽，远处才放宽；并行墙近处落在锥外</text>
+    </svg>
+    <div class="legend">
+      <span><i style="background:rgba(56,189,248,.35);border:1px solid #38bdf8"></i>碰撞锥</span>
+      <span><i style="background:#ef4444"></i>锥内真障碍（应刹）</span>
+      <span><i style="background:#64748b"></i>并行墙（近处应忽略）</span>
+      <span><i style="background:#f59e0b"></i>自车点过滤线</span>
+      <span><i style="background:#94a3b8"></i>自车/车体</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="state">
+  <h2>状态机与三个死锁点</h2>
+
+  <div class="card">
+    <pre>SafetyLayer.__call__(request, proposed, prediction=None)
+│
+├─ base = sanitize(proposed)
+├─ 计算 overrides：
+│    ttc / aeb / red_light / emergency / front_corridor
+│
+├─ overrides 非空？
+│   ├─ 是 ─ base.brake &gt; 0.8？
+│   │        ├─ 是 → already_braking（放行 base，不叠加）
+│   │        └─ 否 → 应用最大 brake（hard 时 steer=0）
+│   └─ 否 ─ 满足 creep 条件？
+│            ├─ 是 → creep_release（throttle，brake=0）
+│            └─ 否 → base
+│
+└─ return control</pre>
+  </div>
+
+  <div class="grid3">
+    <div class="card hot">
+      <h3 style="margin-top:0">死锁 1 · 模型自己刹死</h3>
+      <p>模型输出 <code>brake=1.0</code> 且没有 overrides 时，第二层直接放行 base；<code>creep_release</code> 又要求 <code>base.brake ≤ 0.8</code>，所以永远不会释放。</p>
+      <p class="small">表现：throttle=0，brake=1，speed=0，长期静止。</p>
+    </div>
+    <div class="card hot">
+      <h3 style="margin-top:0">死锁 2 · 旧两层 split（已消除）</h3>
+      <p>旧第一层固定 1.6m 走廊误判侧墙 → 输出 <code>brake=1.0</code>；旧第二层看到 <code>base.brake &gt; 0.8</code> → <code>already_braking</code>，锥形判据完全不执行。</p>
+      <p class="small">表现：safety_layer 事件很少，但车仍然停；safetycone A/B 看起来“没效果”。<b>合并后只剩一个 base，此 split 已消除。</b></p>
+    </div>
+    <div class="card hot">
+      <h3 style="margin-top:0">死锁 3 · creep 条件互斥</h3>
+      <p><code>creep_release</code> 要求“无 overrides”；但车停住时 <code>emergency_brake</code> 往往一直存在。于是脱困逻辑在最需要时永远不触发。</p>
+      <p class="small">表现：第一层蠕行 0.22 与第二层 emergency 1.0 交替，车一点点蹭到路缘/墙，最后卡死。</p>
+    </div>
+  </div>
+
+  <div class="callout warn">
+    <b>合并后的剩余风险：</b>死锁 1（模型自己 <code>brake=1</code> 时 creep 仍要求 base 未刹车）
+    和死锁 3（creep 要求无 overrides）仍在；死锁 2（旧两层 split）已随合并消失。
+    下一轮需要决定是否允许“静止超时 + 无动态威胁”释放模型刹车，以及是否允许 bounded reverse。
+  </div>
+
+  <div class="callout">
+    <b>2.5m 不是“太保守”：</b> 这个距离是 ego 原点（车体中心）到障碍的纵向距离；MKZ 前保险杠大约在 2.4–2.45m。也就是说 <code>2.5m</code> 实际是“车头快贴上了”。把它降到 2.0m 等于让车头插进障碍，<b>不能作为修复</b>。真正的问题是横向漂移和两层门控不一致。
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="conflict">
+  <h2>功能相同/相似的模块：重叠与冲突</h2>
+
+  <p class="sub">不是只和 safety 文件比，而是按功能对齐：纵向刹车、前向障碍、红灯、卡死/脱困、限速、预测/GPS 有效性、控制量裁剪、路线/目标点。</p>
+
+  <table>
+    <thead><tr><th>功能</th><th>官方 AutoMoT agent / port</th><th>我们的模块</th><th>重叠/冲突</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>纵向停车/刹车</b></td>
+        <td><code>AutomotAgentBackend.control_pid</code>：<code>brake_speed=0.4</code>、
+          <code>brake_ratio=1.1</code>、desired_speed 来自 traj；
+          <code>automot_bev/config.py</code> 也有 <code>brake_speed/brake_ratio</code></td>
+        <td>统一 <code>SafetyLayer</code> emergency/TTC；<code>TrajectoryController</code> 速度环</td>
+        <td><span class="pill bad">三方写 brake</span>：control_pid 可能因 desired_speed≈0 刹；
+          safety 因障碍刹；controller 也可能刹。最后 writer 胜出，日志难归因。</td>
+      </tr>
+      <tr>
+        <td><b>前向障碍/碰撞</b></td>
+        <td><code>automot_bev/config.py</code>：collision check distance、emergency braking distance、
+          safety distance；完整模块未全部 port</td>
+        <td>统一 <code>SafetyLayer</code>：锥形 <code>0.95+0.10x</code>、<code>2.5m</code>；
+          旧的固定 <code>±1.6m</code> monitor 已删除</td>
+        <td><span class="pill warn">官方 config 有 collision/emergency 字段，
+          但 MOTAgent 不用</span>；我们现在只有一套锥形 LiDAR 障碍层，不再有两层几何冲突。</td>
+      </tr>
+      <tr>
+        <td><b>红灯</b></td>
+        <td><code>automot_bev/config.py</code>：<code>idm_red_light_minimum_distance=6.0</code>、
+          <code>idm_red_light_desired_time_headway=0.1</code>；训练 reward 有 red_light 标签</td>
+        <td><b>已删除</b>：<code>red_light</code> 规则、<code>_traffic_signal</code>、相关测试</td>
+        <td><span class="pill ok">已消除</span>：request/public contract 没有 traffic light；
+          官方 MOTAgent 也没有活动红灯逻辑，保留会变成死代码。</td>
+      </tr>
+      <tr>
+        <td><b>卡死/脱困</b></td>
+        <td><code>ParkingEscape</code>（官方 <code>mot_b2d_agent.py</code> port）：
+          <code>stuck_threshold=300</code>、<code>deadlock_window=1500</code>、force_move；
+          官方 config <code>stuck_threshold=1100</code></td>
+        <td><b>已删除</b>：旧 monitor 倒车、SafetyLayer creep；
+          只保留 <code>ParkingEscape</code>，并默认开启（<code>use_parking_escape=True</code>）</td>
+        <td><span class="pill ok">只保留官方一套</span>：stuck_detector / force_move / parking escape 都由
+          <code>ParkingEscape</code> 负责。</td>
+      </tr>
+      <tr>
+        <td><b>限速</b></td>
+        <td><code>control_pid</code> 的 <code>max_speed</code>/<code>target_speed</code>；
+          <code>automot_bev/config max_speed_in_junction=64/3.6</code>、<code>ratio_target_speed_limit=0.72</code></td>
+        <td><b>已删除</b>：<code>SafetyLayer</code> 的 12m/s 限速；
+          官方 35km/h 由 <code>AutomotAgentBackend.apply_official_speed_limit</code> 执行</td>
+        <td><span class="pill ok">已对齐官方</span>：只剩 control_pid 的期望速度 + 官方 35km/h 实际限速；
+          controller 的目标速度是控制目标，不是安全限速。</td>
+      </tr>
+      <tr>
+        <td><b>预测过期/异步缓存</b></td>
+        <td>官方 agent 假设 <code>tick()</code> 有新鲜 prediction；<code>control_pid</code> 本身不查 age</td>
+        <td><code>policy.step</code> 的 <code>prediction is None</code> 早退（输入守卫）；
+          统一 <code>SafetyLayer</code> 的 age&gt;1s（最终停车）</td>
+        <td><span class="pill warn">两处</span>：policy 只保证不用空预测，safety 做最终判定；
+          10-case 中 stale=0。</td>
+      </tr>
+      <tr>
+        <td><b>GPS/IMU 有效性</b></td>
+        <td><code>EgoStateEstimator</code>/RouteTracker 使用 GPS/compass；
+          官方 config 有 GPS 相关字段；无显式 hard-stop 规则</td>
+        <td>统一 <code>SafetyLayer</code>：gps_invalid + age&gt;15s → 刹（旧 monitor 已删除）</td>
+        <td><span class="pill warn">单一硬刹车</span>：位姿估计仍依赖 GPS；10-case 中 gps_invalid=0，
+          但 S9 的 GPS 冻结场景需要明确“谁负责降级”。</td>
+      </tr>
+      <tr>
+        <td><b>控制量裁剪</b></td>
+        <td>官方 SDK <code>public_contract.validate_control</code>；
+          <code>control_pid</code> clip throttle/steer</td>
+        <td><code>controller.sanitize_control</code>；<code>SafetyLayer._brake_override</code></td>
+        <td><span class="pill info">多重 clamp</span>：一般良性，但会掩盖饱和/异常值；
+          trace 里保留 base 和 final 两套控制，便于对照。</td>
+      </tr>
+      <tr>
+        <td><b>路线/目标点</b></td>
+        <td><code>control_pid</code> 用 <code>route_pred</code> 或 global route；
+          官方 RoutePlanner target 约 8.5m/9.5m</td>
+        <td><code>RouteTracker</code> + <code>target_pose_alpha</code>；
+          <code>SafetyLayer._avoid_static_targets</code> 会改 target 横向</td>
+        <td><span class="pill bad">潜在冲突</span>：safety 在控制链后改 target，control_pid/模型 route 可能已按旧 target 生成；
+          S1 的 target 偏移 −0.059→−1.52 仍未解决 42m 卡死，说明改 target 不是充分修复。</td>
+      </tr>
+      <tr>
+        <td><b>LiDAR 感知</b></td>
+        <td>模型 1ch <code>lidar_occupancy</code> BEV</td>
+        <td>safety 直接读 ego 系 LiDAR 做走廊/锥形</td>
+        <td><span class="pill info">同源不同管线</span>：不是控制冲突，但同一帧 LiDAR 被两套逻辑消费；
+          safety 的几何与模型 BEV 的语义可能不一致。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout bad">
+    <b>量化证据：</b>旧 safetyfix 里上游 <code>front_obstacle</code> = 0，下游 <code>emergency_brake</code>
+    3204–3775 次/失败 case；<code>red_light</code> 可用次数 = 0；ParkingEscape active = 0；prediction stale = 0。
+    safetycone 里 S3 上游 <code>front_obstacle</code> 3601 帧、下游 <code>applied</code> 0%；
+    S6 上游 3568 帧、下游 applied 14.1%；两 case 出现 180s/178s 连续刹死。
+  </div>
+
+  <div class="callout ok">
+    <b>结论：</b>确实有不少功能重复，最大的是
+    <b>纵向刹车（control_pid / controller / safety）</b>、
+    <b>前向障碍（固定走廊 / 锥形 / 官方 collision config）</b>、
+    <b>卡死脱困（ParkingEscape / monitor reverse / safety creep）</b>，
+    以及预测/GPS 有效性的重复检查。红灯是“意图重复但无 API”的死代码；
+    路线 target 是更隐蔽的冲突。合并单层先解决“两个 safety 互相打架”；
+    下一轮要用 trace 把 control_pid 的 brake 与 safety 的 brake 分开归因。
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ab">
+  <h2>最新 A/B 证据（2026-12-11）</h2>
+
+  <p class="sub">正式基线：<code>myteam/model:remote-v4-safetyfix</code>，r16 + eval-lean，10-case 结果 <b>3/10</b>（S7、S8、news8 通过）。A/B：<code>myteam/model:remote-v4-safetycone</code>，只改第二层锥形走廊/自车点过滤。</p>
+
+  <table>
+    <thead><tr><th>case</th><th>safetyfix（正式）</th><th>safetycone（A/B）</th><th>结论</th></tr></thead>
+    <tbody>
+      <tr><td>S1-0032</td><td>route 39.28% · safety 3792 · stuck route_s≈42m</td><td>route <b>19.24%</b> · safety 2107 · stuck route_s≈16.3m</td><td><span class="pill bad">更早压路缘，回归</span></td></tr>
+      <tr><td>S2-0012</td><td>route 53.32% · intruder collision=1</td><td><b>infra_error</b> · CARLA 139 · 44s</td><td><span class="pill warn">无效，需重跑</span></td></tr>
+      <tr><td>S3-0002</td><td>route 21.75% · safety 3265</td><td>route 17.7% · safety <b>384</b></td><td><span class="pill warn">介入降了，能力没解</span></td></tr>
+      <tr><td>S4-0002</td><td>road closure outcome 0.0 · safety 2762</td><td>road closure outcome 0.0 · safety 2513</td><td><span class="pill bad">仍不会绕行</span></td></tr>
+      <tr><td>S5-0004</td><td>route 14.53% · safety 3472</td><td>route 13.75% · safety 2331</td><td><span class="pill bad">仍 fail</span></td></tr>
+      <tr><td>S6-0003</td><td>parking 61.5% · safety 3390</td><td>parking 62.0% · safety <b>850</b></td><td><span class="pill warn">介入降了，停车仍 fail</span></td></tr>
+      <tr><td>S7-0057</td><td><b>passed</b> · 19.7min · route 100%</td><td><b>timeout</b> 60.5min (rc=3) · 5521 steps · safety 1368 · last route_s≈48.8m · speed 0.19</td><td><span class="pill bad">明确回归：物理卡死到 timeout</span></td></tr>
+      <tr><td>S8-0032</td><td><b>passed</b> · safety 531</td><td><b>fail</b> · route 25.43% · safety 2112 · steps 6484 · wall 41.6min</td><td><span class="pill bad">明确回归：顶路缘/墙，Duration 失败</span></td></tr>
+      <tr><td>S9-0006</td><td>route 20.62% · parking 0.0</td><td><b>fail</b> · route 13.97% · <code>S9MultiBayParking=0.0</code> · safety 511 · steps 5474 · wall 47.6min</td><td><span class="pill bad">停车能力缺口，仍 fail</span></td></tr>
+      <tr><td>news8-0006</td><td><b>passed</b> · safety 769</td><td>待跑</td><td>—</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout bad">
+    <b>A/B 结论：</b>safetycone 把部分 case 的 <b>第二层</b> safety 介入降下来了（S3 3265→384，S6 3390→850），但通过数没有提升；S1 更早压路缘，S7 从 passed 变成 <b>timeout</b>，S8 从 passed 变成 <b>fail 25.43%</b>，S9 也 fail 13.97%。S1–S9 全部非 pass，整轮最多 <b>1/10</b>（仅 news8 可能通过）。原因是旧第一层仍是固定走廊、且 <code>already_braking</code> 会绕过第二层；单纯改第二层不是净收益。
+  </div>
+
+  <div class="callout ok">
+    <b>建议：</b>下一轮回到 <code>safetyfix</code> 基线做控制器 A/B；safetycone 的锥形走廊先不要设为默认。先把“第一层/第二层职责”合并或明确，再谈安全层调参。
+  </div>
+
+  <div class="callout ok">
+    <b>official-merge + 35km/h A/B：</b><br>
+    <b>S1</b> route <b>70.84%</b>（safetyfix 39.28%，safetycone 19.24%），collision 0，
+    safety 1943；仍 fail：OutsideRouteLanes=24.43、S1BatchInteraction=54.553、Duration。<br>
+    <b>S7</b> 35km/h ON → <b>timeout 60.5min</b>；35km/h OFF → <b>passed</b>（4475 steps，
+    safety 952，34.6min）。官方限速是 S7 超时主因。<br>
+    <b>S8</b> 35km/h ON → 96.21%；OFF → <b>97.47%</b>；两种都 fail：
+    OutsideRouteLanes、S8TimingDegradationResponse、Duration。S8 不是单纯限速问题。<br>
+    → gate 未通过，全 10-case 跳过。当前建议：S7 保持无限速；S1/S8 转向横向控制/
+    timing 修复，而不是继续调 safety。
+  </div>
+
+  <div class="callout ok">
+    <b>globalsteer（<code>IVFC_STEER_ROUTE_MODE=global</code>）：横向突破</b><br>
+    <b>S1</b> route <b>100%</b>、OutsideRouteLanes <b>0</b>、Collision <b>0</b>；
+    只剩 S1BatchInteractionOutcome=38.434、Duration=395.35 fail（交互时序问题）。<br>
+    <b>S8</b> 官方 driving=<b>passed</b>、route <b>100%</b>、Collision 0；
+    OutsideRouteLanes/TimingDegradation 均通过；safety=1239 只作诊断，不再作为 pass 门槛。<br>
+    → 已启动 globalsteer 完整 10-case（05:11 开始，串行）。parser 已改为官方口径：
+    driving=passed + collision=0 + route=100 即 pass，safety 仅记录 warning。<br>
+    <b>完整 10-case 最终：2/10</b>（S7 passed + S8 官方 passed；FAIL_DATA_METHOD）。
+    S1 batch interaction/Duration fail；S2/S5 infra；S3 对手碰撞；S4 闯红灯/封路；
+    S6 wall timeout；S9 碰撞 + parking fail；news8 infra。正式基线 safetyfix 仍为 3/10。
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="brake">
+  <h2>异常刹车统计（逐帧，不是 1s 采样）</h2>
+
+  <p class="sub">
+    定义：<b>hard-stop</b> = 最终控制 <code>brake ≥ 0.99</code> 且 <code>ego speed &lt; 0.1 m/s</code>。
+    数据来自 <code>agent_events.jsonl</code> 的逐帧 <code>step</code> 事件；之前用 <code>agent.log</code> 每 20 步采样会把“点刹”看成长停车，结论会偏。
+  </p>
+
+  <table>
+    <thead>
+      <tr><th>case</th><th>safetyfix：hard-stop / 最长连续</th><th>safetycone：hard-stop / 最长连续</th><th>主导原因</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>S1-0032</td><td>54.7% / 1.1s</td><td>24.4% / 0.1s</td><td>rule <code>emergency_brake</code>（两边都是）</td></tr>
+      <tr><td>S2-0012</td><td>29.7% / 3.7s</td><td>infra_error</td><td>rule <code>emergency_brake</code></td></tr>
+      <tr><td>S3-0002</td><td>68.4% / 1.6s</td><td><b>70.3% / 180.0s</b></td><td>fix：rule emergency；cone：<b>上游 <code>front_obstacle</code></b></td></tr>
+      <tr><td>S4-0002</td><td>66.9% / 1.2s</td><td>41.0% / 0.2s</td><td>rule <code>emergency_brake</code></td></tr>
+      <tr><td>S5-0004</td><td>61.9% / 2.5s</td><td>20.6% / 0.2s</td><td>rule <code>emergency_brake</code></td></tr>
+      <tr><td>S6-0003</td><td>71.8% / 2.0s</td><td><b>66.3% / 178.4s</b></td><td>fix：rule emergency；cone：<b>上游 <code>front_obstacle</code></b></td></tr>
+      <tr><td>S7-0057</td><td>0.2% / 0.2s</td><td>0.1% / 0.2s</td><td>基本没有异常刹车；cone 的 S7 是 throttle=0.75 / speed=0.19 的<b>物理卡死</b>，最终 <b>timeout 60.5min</b></td></tr>
+      <tr><td>S8-0032</td><td>0.0% / 0.1s</td><td>fail · 25.43%</td><td>顶路缘/墙，safety 2112；不是单纯点刹，最终 Duration 失败</td></tr>
+      <tr><td>S9-0006</td><td>71.9% / 3.2s</td><td>fail · 13.97%</td><td><code>S9MultiBayParking=0.0</code>；safety 511，主要是停车能力，不是点刹</td></tr>
+      <tr><td>news8-0006</td><td>1.2% / 1.5s</td><td>待跑</td><td>接近零</td></tr>
+    </tbody>
+  </table>
+
+  <div class="grid2">
+    <div class="card hot">
+      <h3 style="margin-top:0">结论 1：失败 case 里异常刹车非常普遍</h3>
+      <p>safetyfix 的失败 case：hard-stop 占 <b>30%–74%</b>；通过的 S7/S8/news8 只有 <b>0%–1.2%</b>。这不是“偶发”，是失败 case 的主要行为。</p>
+      <p>形态是<b>点刹/停走循环</b>：最长连续只有 1–4 秒，车反复 emergency → 蠕行/倒车 → 再 emergency。</p>
+    </div>
+    <div class="card hot">
+      <h3 style="margin-top:0">结论 2：safetycone 把“点刹”变成了“连续刹死”</h3>
+      <p>S3 连续 <b>180.0s</b>、S6 连续 <b>178.4s</b> 保持 <code>brake=1</code>、<code>speed≈0</code>。</p>
+      <p>S3 这段 <b>99.9%</b> 的上游原因是 <code>front_obstacle</code>，而第二层 <code>applied=0%</code>——上游 SafetyMonitor 在刹，第二层根本没介入，自然也无法释放。</p>
+    </div>
+  </div>
+
+  <div class="callout bad">
+    <b>上游 SafetyMonitor 的近场死锁：</b>
+    它的蠕行要求“近场 box（x&lt;1.5m，|y|&lt;1.0m）内没有 &lt;0.7m 的贴脸点”；它的倒车要求 <code>obstacle_brake &lt; 1.0</code>。
+    一旦车头顶到 1.5m 内的静态障碍：<b>蠕行被 near_nearest 否掉，倒车被 obstacle_brake=1 否掉</b>，于是永久保持 brake=1。
+    这与第二层的锥形走廊无关，是独立的一层死锁。
+  </div>
+
+  <div class="callout warn">
+    <b>区分：</b>S7 在 safetycone 里不是“异常刹车”，而是 <code>throttle=0.75</code>、<code>speed=0.2</code>、<code>safety=false</code> 的物理卡死。
+    也就是说，失败 case 至少有两种：<b>刹死</b>（S1–S6、S9）和<b>给油不走</b>（S7）。不能都归因于安全层。
+  </div>
+
+  <p class="small">
+    逐帧统计脚本逻辑：读取每个 <code>step</code> 事件的 <code>ego.speed</code>、<code>control.brake</code>、
+    <code>telemetry.reason</code>（上游 SafetyMonitor）和 <code>telemetry.safety_layer</code>（第二层），
+    统计 hard-stop 比例、最长连续 hard-stop、以及该段内的 rule/upstream reason。
+  </p>
+</section>
+
+<!-- ============================================================ -->
+<section id="config">
+  <h2>当前阈值（运行时实际值）</h2>
+
+  <p class="sub">运行时 <code>SafetyLayer(self.config)</code> 读取的是 <code>AgentConfig.safety</code>（<code>SafetySettings</code>），不是 <code>SafetyLayerConfig</code> 的 dataclass 默认值。下面是实际生效值。</p>
+
+  <table>
+    <thead><tr><th>参数</th><th>值</th><th>环境变量</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>emergency_brake_distance</code></td><td class="num">2.5 m</td><td><code>IVFC_EMERGENCY_BRAKE_DISTANCE</code></td><td>ego 原点到障碍；≈前保险杠，<b>不建议下调</b></td></tr>
+      <tr><td><code>front_obstacle_distance</code></td><td class="num">5.0 m</td><td><code>IVFC_FRONT_OBSTACLE_DISTANCE</code></td><td>低速扫描上限/走廊减速距离</td></tr>
+      <tr><td><code>front_corridor_half_width</code></td><td class="num">1.6 m</td><td><code>IVFC_FRONT_CORRIDOR_HALF_WIDTH</code></td><td>锥形半宽的上限</td></tr>
+      <tr><td><code>min_forward_distance</code></td><td class="num">1.0 m</td><td><code>IVFC_MIN_FORWARD_DISTANCE</code></td><td>自车点过滤；只在新 SafetyLayer</td></tr>
+      <tr><td><code>ego_half_width</code></td><td class="num">0.95 m</td><td><code>IVFC_EGO_HALF_WIDTH</code></td><td>锥形起始半宽</td></tr>
+      <tr><td><code>corridor_cone_slope</code></td><td class="num">0.10</td><td><code>IVFC_CORRIDOR_CONE_SLOPE</code></td><td>半宽随 x 增长斜率</td></tr>
+      <tr><td><code>ttc_threshold</code></td><td class="num">0.8 s</td><td><code>IVFC_TTC_THRESHOLD</code></td><td>静态 +0.1s</td></tr>
+      <tr><td><code>ttc_min_speed</code></td><td class="num">0.5 m/s</td><td><code>IVFC_TTC_MIN_SPEED</code></td><td>低于此速度不算 TTC</td></tr>
+      <tr><td><code>dynamic_closing_min</code></td><td class="num">2.0 m/s</td><td><code>IVFC_DYNAMIC_CLOSING_MIN</code></td><td>动态 AEB 最低接近速度</td></tr>
+      <tr><td><code>dynamic_aeb_distance</code></td><td class="num">20.0 m</td><td><code>IVFC_DYNAMIC_AEB_DISTANCE</code></td><td>动态 AEB 最远距离</td></tr>
+      <tr><td><code>already_brake_threshold</code></td><td class="num">0.8</td><td><code>IVFC_ALREADY_BRAKE_THRESHOLD</code></td><td>高于它不叠加；<b>当前会绕过锥形判据</b></td></tr>
+      <tr><td><code>max_gps_age</code></td><td class="num">15.0 s</td><td><code>IVFC_SAFETY_MAX_GPS_AGE</code></td><td>统一 SafetyLayer 的 GPS 容差</td></tr>
+      <tr><td><code>max_prediction_age</code></td><td class="num">1.0 s</td><td><code>IVFC_MAX_PREDICTION_AGE</code></td><td>统一 SafetyLayer 的预测过期</td></tr>
+      <tr><td><code>use_parking_escape</code></td><td class="num"><b>True</b></td><td><code>IVFC_USE_PARKING_ESCAPE</code></td><td>官方 ParkingEscape：stuck_detector / force_move / parking escape</td></tr>
+      <tr><td>官方 35 km/h 限速</td><td class="num">35 km/h</td><td>—</td><td><code>AutomotAgentBackend.apply_official_speed_limit</code>（<code>mot_b2d_agent.py</code> 原逻辑）</td></tr>
+      <tr><td><code>safety_trace</code></td><td class="num">/output/safety_trace.jsonl</td><td><code>IVFC_SAFETY_TRACE</code> / <code>IVFC_SAFETY_TRACE_PATH</code></td><td>非侵入式逐帧日志；0 关闭</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout warn">
+    <b>两套默认值不一致：</b><code>SafetyLayerConfig()</code> 自己构造时 <code>emergency=2.0</code>、<code>front_obstacle_distance=2.5</code>；但运行时传的是 <code>AgentConfig.safety</code>，实际是 <code>2.5 / 5.0</code>。审查/单测时不要看错对象。
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="review">
+  <h2>审查清单（建议逐条拍板）</h2>
+
+  <div class="card">
+    <ol>
+      <li><b>合并后是否只剩一个调用点？</b> <code>SafetyMonitor</code> 已删除；<code>runtime.run_step</code> 只调用一次 <code>SafetyLayer</code>。需要跑 S1/S7/S8 验证没有行为回归。</li>
+      <li><b><code>already_braking</code> 是否应该跳过静态 emergency？</b> 建议只在“动态目标/TTC 且 base 是模型刹车”时跳过；静态窄障碍/侧墙不应让锥形判据失效。</li>
+      <li><b>官方 <code>force_move</code> 是否足够？</b> 已删除我们自己的 creep/stuck reverse，<code>use_parking_escape=True</code>；需要验证 300 步阈值、parking start 检测、force_move 在 S1/S8 顶墙时能否脱困。</li>
+      <li><b>模型自己 <code>brake=1.0</code> 时是否允许释放？</b> 现在依赖官方 ParkingEscape 的 <code>force_move</code>（stuck_detector &gt;300 后 throttle=max(0.4, throttle), brake=False）。需要确认它在“模型持续 brake=1”时也能生效。</li>
+      <li><b>2.5m 是否改成“前保险杠距离”？</b> 现在是 ego 原点；语义容易误解。建议在文档/遥测里明确“origin distance”，不要直接下调数值。</li>
+      <li><b>trace 是否能区分 control_pid / controller / safety 的 brake？</b> 现在 trace 记录 <code>base_control</code> 和 <code>final control</code>；下一步可在 <code>control_pid</code> 返回时打一个 <code>control_source</code> 字段，彻底分开三方刹车。</li>
+      <li><b>ParkingEscape 默认开启是否引入误触发？</b> 原官方逻辑有 parking start 检测；我们的 port 已保留 <code>start_detected</code>，但需要 S1/S7/S8 回归确认。</li>
+      <li><b>训练 reward 的 <code>red_light</code> 标签是否保留？</b> 运行时代码已删除；<code>ivfc_rewards.py</code> 仍把 red_light 当训练事件，若环境评分仍上报该事件，保留标签即可。</li>
+      <li><b>target 横向修改权归谁？</b> <code>_avoid_static_targets</code> 在安全层里改 target，和 <code>control_pid</code>/模型 route 有潜在冲突。建议把静态避障 target 放回 planner/route，safety 只做 veto。</li>
+      <li><b>safetycone 是否回退？</b> 旧镜像已证明回归；合并后的新镜像需要重新做 S1/S7/S8 A/B，通过后再跑全 10 case。</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="code">
+  <h2>代码地图</h2>
+
+  <table>
+    <thead><tr><th>文件</th><th>关键位置</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td><code>sdk/examples/ivfc_agent/safety.py</code> <span class="pill bad">deleted</span></td><td>—</td><td>旧 SafetyMonitor 整个文件已删除；规则并入统一 SafetyLayer</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/safety_layer.py</code> <span class="pill ok">当前</span></td><td><code>class SafetyLayer</code> · <code>__call__()</code> · <code>_front_obstacle_ex()</code> · <code>_near_box_distance()</code> · <code>_write_trace()</code></td><td>统一层：GPS/预测/限速/锥形/TTC/AEB/红灯(关)/emergency/走廊/倒车(opt-in)/creep/already_braking/trace</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/safety_trace.py</code> <span class="pill info">新增</span></td><td><code>SafetyTraceLogger</code> · <code>write()</code></td><td>独立 JSONL trace；写失败自动降级；不影响控制</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/policy.py</code></td><td><code>prediction_valid</code> / <code>prediction_age_s</code></td><td>只负责控制；不再调用 SafetyMonitor，安全决策统一在 runtime</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/runtime.py</code></td><td><code>_init_perception</code> 创建 SafetyLayer + trace；<code>run_step</code> 组装 safety_request 并调用一次</td><td>单层调用点；注入 GPS/预测/停车/仿真时间</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/config.py</code></td><td><code>class SafetySettings</code>；<code>_env_float(...)</code></td><td>运行时阈值与环境变量覆盖</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/tests/test_safety_layer.py</code></td><td>28 个用例</td><td>TTC、走廊、锥形、自车点、already_braking、五字段合法性（红灯/creep 已删）</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/tests/test_safety_unified.py</code></td><td>5 个用例</td><td>GPS/预测、trace 非侵入、写失败降级、官方 35km/h 限速</td></tr>
+      <tr><td><code>sdk/examples/ivfc_agent/tests/test_runtime_fake.py</code></td><td>8 个用例</td><td>Reset/Step/安全层接线</td></tr>
+    </tbody>
+  </table>
+
+  <details>
+    <summary>展开：SafetyLayer 的核心分支（节选）</summary>
+    <pre>if overrides:
+    primary = sorted(overrides, key=...)[0]
+    brake = max(item.brake for item in overrides)
+    hard = any(item.hard for item in overrides)
+    if base['brake'] &gt; self.config.already_brake_threshold:
+        # 模型/上游已经在刹车：不再叠加
+        telemetry['already_braking'] = True
+        control = base
+    else:
+        control = self._brake_override(base, brake, hard)
+elif creep_active:
+    control = creep_control(...)
+else:
+    control = base</pre>
+  </details>
+
+  <details>
+    <summary>展开：SafetyMonitor 的前向走廊（节选）</summary>
+    <pre>corridor = (
+    np.isfinite(x) &amp; np.isfinite(y) &amp; np.isfinite(z)
+    &amp; (x &gt; 0.0) &amp; (x &lt; front_distance)   # 5.0m
+    &amp; (np.abs(y) &lt; half_width)              # 1.6m
+)
+ground_z = percentile(z[corridor], 20)
+obstacle = corridor &amp; (z &gt; ground_z + 0.5) &amp; (z &lt; ground_z + 2.2)
+nearest = min(x[obstacle])
+if nearest &lt; emergency_distance:  # 2.5m
+    return 1.0
+if speed &gt; 1.0:
+    return 0.5
+return 0.0</pre>
+  </details>
+</section>
+
+<footer>
+  <p>本页由 OpenCode 生成，用于人工审查；未修改官方 SDK/镜像/评分。所有阈值与行为以当前源码和运行时 <code>AgentConfig.safety</code> 为准。</p>
+  <p class="mono">source: sdk/examples/ivfc_agent/{safety_layer.py, safety_trace.py, policy.py, runtime.py, config.py} · updated 2026-12-11 21:30 · merged single-layer + non-intrusive trace</p>
+</footer>
+
+</div>
+</body>
+</html>

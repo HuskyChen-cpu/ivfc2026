@@ -1,0 +1,13 @@
+idx	case_id	scene	level	town	category	tags	path
+001	S6-0001	S6	L1	Town03	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town03/a001_Town03/L1/clear/seed_0000
+002	S6-0027	S6	L1	Town03	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town03/a010_Town03/L1/clear/seed_0003
+003	S6-0039	S6	L2	Town03	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town03/a018_Town03/L2/clear/seed_0001
+004	S6-0051	S6	L3	Town03	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town03/a028_Town03/L3/clear/seed_0002
+005	S6-0084	S6	L2	Town04	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town04/a002_Town04/L2/clear/seed_0002
+006	S6-0096	S6	L1	Town04	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town04/a007_Town04/L1/clear/seed_0000
+007	S6-0104	S6	L2	Town04	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town04/a011_Town04/L2/clear/seed_0003
+008	S6-0125	S6	L3	Town04	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town04/a015_Town04/L3/clear/seed_0000
+009	S6-0147	S6	L1	Town04	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town04/a026_Town04/L1/clear/seed_0002
+010	S6-0162	S6	L2	Town04	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town04/a029_Town04/L2/clear/seed_0000
+011	S6-0171	S6	L3	Town04	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town04/a032_Town04/L3/clear/seed_0003
+012	S6-0220	S6	L3	Town05	traffic_light	traffic_light|scene_proxy|S6|scene:S6|weather:clear|scene_semantics:scene6_destination_unavailable	cases/S6/Town05/a003_Town05/L3/clear/seed_0000

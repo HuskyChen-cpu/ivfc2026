@@ -1,0 +1,6 @@
+FROM competition-environment:public-v1
+COPY autopilot_collect/teleop_remote_agent.py /opt/competition/evaluator/remote_agent.py
+ENV IVFC_AUTOPILOT_COLLECT=1 IVFC_TELEOP=1 \
+    IVFC_AUTOPILOT_DUMP_RAW=1 IVFC_AUTOPILOT_DUMP_CAMERAS=1 \
+    IVFC_AUTOPILOT_CAMERAS=front \
+    IVFC_AUTOPILOT_DUMP_SENSORS=lidar

@@ -1,0 +1,10 @@
+repos/
+envs/
+experiments/runs/
+experiments/**/tb/
+experiments/**/*.d3
+papers/*.pdf
+*.pt
+*.pth
+*.safetensors
+__pycache__/

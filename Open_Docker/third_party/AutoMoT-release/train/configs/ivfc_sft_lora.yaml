@@ -1,0 +1,97 @@
+# IVFC 阶段一 SFT —— 「UE 全冻结 + AE 原始权重全冻结 + 仅 AE 注意力 LoRA(rank16)」
+#
+# 用法（先看解析结果，不加载模型 / 不训练）：
+#   python train/ivfc_sft.py --config train/configs/ivfc_sft_lora.yaml --dry-run
+# 真实训练时通过 CLI 补上数据 / checkpoint / 输出目录，或用 CLI 覆盖本文件里的占位路径。
+#
+# 显存目标：单卡 RTX 3090 24GB，conda env `ivfc-light`。
+# micro-batch 1~2 + 梯度累积 4~8 => effective batch 8~16；必须开启梯度检查点。
+#
+# 约定：UE = Qwen3-VL-4B 理解侧（language_model 非 mot_gen 部分 + visual/vision_model）；
+#       AE = AutoMoT 生成侧（*_mot_gen + 各 head / projector，约 1.6B）。
+#       BEV 前端（6 通道 IVFC 适配器）是新模块，仍保持可训练。
+
+# --- 数据 / 输出（占位路径，运行时用 CLI 覆盖）---
+data_jsonl: /path/to/auto_labeled_sft.jsonl
+checkpoint: /path/to/AutoMoT-checkpoint
+qwen3vl_path: ""                              # 空 = 用 checkpoint 里的 config.json / tokenizer
+output_dir: /path/to/sft_stage1_lora_out
+config: ""
+
+# --- 优化：小 micro-batch + 梯度累积 ---
+lr: 1.0e-4          # 起步 1e-4；训练不稳（loss 震荡 / NaN）时降到 3.0e-5
+epochs: 3
+batch_size: 2       # micro-batch（3090 24GB 建议 1~2；显存紧张改 1）
+grad_accum: 4       # 梯度累积步数（4~8）；当前 effective batch = 2 * 4 = 8
+                    # 需要 effective batch 16 时：batch_size 2 + grad_accum 8，或 2 + 8
+traj_weight: 1.0    # L = CE(decision) + traj_weight * L1(traj[6,2])
+max_length: 2048    # prompt token 上限；显存紧张可降到 1024
+seed: 42
+
+# --- 冻结范围：UE 与 AE 原始权重全部 requires_grad=False ---
+freeze_ue: true      # language_model（非 AE）/ visual / vision_model / reasoning_* / lm_head 等
+freeze_ae: true      # AE 原始预训练权重全冻结；只留 LoRA 参数可训练
+                     # （包括 *_mot_gen、waypoints_head / route_head / velocity_head、
+                     #   route_projector / waypoint_projector 等）
+train_bev_only: false
+bev_channels: 6      # 6 通道 BEV（IVFCBEVEncoderAdapter(input_channels=6)）
+
+# --- LoRA：只加在 AE 注意力块，rank=16 ---
+no_lora: false
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+ae_attention_lora_only: true   # 只在 AE 注意力块内选目标：MLP / head / BEV 一律不挂 LoRA
+lora_target_modules: q_proj_mot_gen,k_proj_mot_gen,v_proj_mot_gen,o_proj_mot_gen
+                     # 每个 MoT decoder layer 的 self_attn 里都有一组 AE 投影层；
+                     # 空字符串则由脚本自动选择（同样只选 AE 注意力投影层）。
+                     # UE 侧的 q_proj/k_proj/v_proj/o_proj 被强制排除。
+lora_target_regex: ""          # 兼容旧开关；此处不用（优先级低于 ae_attention_lora_only）
+freeze_base: false             # 只冻结 AE 原始权重；BEV 6 通道适配器仍需训练
+init_lora: ""                  # 增量轮次才填上一轮 adapter 目录
+
+# --- 显存 / 稳定性 ---
+gradient_checkpointing: true   # 开启激活检查点（use_reentrant=False），24GB 单卡必开
+# mmap_features: true          # BEV .pt 用 mmap 按需读取（默认开，旧 torch 自动降级）
+# bev_cache_size: 8            # 进程内 BEV payload LRU（0 关闭）
+# empty_cache_steps: 50        # 每 N step / 每 epoch 末 empty_cache 并打印显存峰值
+# num_workers: 2               # 未来 DataLoader；IVFC_NUM_WORKERS 可覆盖，告警时降 0
+
+# --- SFT JSONL 字段映射 ---
+prompt_field: prompt
+decision_field: decision_token
+traj_field: traj
+bev_field: bev_feature
+traj_steps: 6
+decision_vocab: ""
+# decision_gen_segment: true    # B 方案：decision 整串 token 作为 gen 段多位置 CE（默认 false = 旧行为）
+
+# --- BEV 适配模块接口（已落地：ivfc_bev_adapter.py）---
+bev_adapter_module: mot.modeling.bev_encoder.ivfc_bev_adapter
+bev_adapter_factory: IVFCBEVEncoderAdapter
+bev_config: ""
+
+# --- 官方 loader 参数 ---
+# 关键：AE 注意力块（PackedAttentionMoT 的 *_proj_mot_gen）只存在于 MoT decoder layer；
+# 若用默认的 Qwen3VLDecoderLayer，模型里没有 AE 注意力块，LoRA 将选不到目标。
+layer_module: Qwen3VLMoTDecoderLayer
+llm_path: Qwen/Qwen3-4B-Thinking-2507
+vit_path: ""
+llm_qk_norm: true
+tie_word_embeddings: true
+mot_num_attention_heads: 16
+mot_num_key_value_heads: 4
+mot_intermediate_size: 4864
+visual_und: true
+vit_max_num_patch_per_side: 70
+connector_act: gelu_pytorch_tanh
+interpolate_pos: false
+reasoning_query_dim: 588
+reasoning_query_tokens: 8
+action_query_dim: 588
+action_query_tokens: 26
+finetune_from_hf: false
+copy_init_mot: false
+
+# --- 骨架开关 ---
+dry_run: false

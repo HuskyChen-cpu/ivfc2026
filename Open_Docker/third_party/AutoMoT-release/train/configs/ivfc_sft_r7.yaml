@@ -1,0 +1,123 @@
+# IVFC r7 增量 SFT —— r6 过拟合修正版（类别权重映射修正 + 按 case 验证集）
+#
+# 用法（先 dry-run 看解析结果，不加载模型 / 不训练）：
+#   python train/ivfc_sft.py --config train/configs/ivfc_sft_r7.yaml --dry-run
+# 真实训练时务必用 CLI 覆盖下面的占位路径：
+#   --data-jsonl <清洗后的 JSONL（tools/clean_sft_data.py 产物）>
+#   --checkpoint <冻结 base AutoMoT checkpoint>
+#   --init-lora <sft_out_r5/final 的实际路径>
+#   --output-dir <sft_out_r7>
+#
+# 与 r6 的关键差异
+# ----------------
+# 1. **类别权重映射修正**：r6 用 ``brake=刹车``，但 r6 batch1 的 decision_token
+#    实际是 ``stop+straight, ...`` 英文串，中文「刹车」在 tokenizer 里不会命中，
+#    stop token 的权重其实**静默落空**。r7 开启 class_weights_by_substring，
+#    直接从 JSONL 里真实出现的 decision 文本按英文子串匹配，再经 tokenizer.encode
+#    得到真实 token id（绝不伪造 id）；stop 权重 1.5，turn（left/right）权重 3.0。
+# 2. **按 case 留出验证集**：val_num_cases=3，按 case_id 分组抽样、不按帧随机切；
+#    验证样本只用于每个 epoch 末监控 CE/L1 loss，不参与反向传播。
+# 3. **降低过拟合**：lr 3e-5、epochs 2（r6 为 3）；配合清洗脚本剔除超长静止段中间帧。
+# 4. **replay 20%**：replay_ratio 字段只写入 sft_args.json 便于复现；真正的 replay
+#    抽样由 ivfc_incremental.py 控制，运行时须加 ``--replay-ratio 0.20``：
+#      python train/ivfc_incremental.py --batches-manifest <...> --round <N> \
+#          --config train/configs/ivfc_sft_r7.yaml --replay-ratio 0.20 --out <...>
+
+# --- 数据 / 输出（占位路径，运行时用 CLI 覆盖）---
+data_jsonl: /path/to/ivfc_r7_cleaned.jsonl
+checkpoint: /path/to/AutoMoT-frozen-base
+qwen3vl_path: ""                              # 空 = 用 checkpoint 里的 config.json / tokenizer
+output_dir: /path/to/sft_out_r7
+config: ""
+init_lora: /path/to/sft_out_r5/final          # r5 LoRA adapter；真实路径用 CLI 覆盖
+save_steps: 2000
+
+# --- 优化：micro-batch 1 + 梯度累积 8（与 r5/r6 一致，effective batch 8）---
+lr: 3.0e-5
+epochs: 2
+batch_size: 1
+grad_accum: 8
+traj_weight: 1.0                              # L = CE(decision) + traj_weight * L1(traj[6,2])
+max_length: 2048
+seed: 42
+replay_ratio: 0.20                            # 仅记录；实际抽样用 ivfc_incremental --replay-ratio 0.20
+
+# --- 按 case 分组的验证集（不按帧随机切，防过拟合）---
+val_num_cases: 3                              # 留出 3 个 case（seed=42 可复现）
+val_cases: ""                                 # 可显式写 case_id，优先级高于 val_num_cases
+val_field: case_id
+
+# --- 冻结范围：UE / AE / BEV 原始权重全冻结，只更新 r5 LoRA 的增量 ---
+freeze_ue: true
+freeze_ae: true
+freeze_base: true
+train_bev_only: false
+bev_channels: 6
+
+# --- LoRA：继续训练 r5 的 AE 注意力投影 LoRA（rank16）---
+no_lora: false
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+ae_attention_lora_only: true
+lora_target_modules: q_proj_mot_gen,k_proj_mot_gen,v_proj_mot_gen,o_proj_mot_gen
+lora_target_regex: ""
+
+# --- 显存 / 稳定性 ---
+gradient_checkpointing: true
+mmap_features: true
+bev_cache_size: 8
+empty_cache_steps: 50
+num_workers: 2
+
+# --- 决策监督：B 方案（整串 decision CE 落在 reasoning query 位置）---
+prompt_field: prompt
+decision_field: decision_token
+traj_field: traj
+bev_field: bev_feature
+traj_steps: 6
+decision_vocab: ""
+decision_gen_segment: true
+
+# --- 类别权重（r7 修正映射）---
+# 权重键是「类别名」，由 class_weight_substrings 映射到 decision_token 里的英文子串：
+#   straight -> straight（直行）；stop -> stop（刹车/停）；
+#   turn -> left / right（左右转，合并为一个类别）；slow -> slow（减速）。
+# 一条 decision 文本同时命中多个类别时取**最大**权重（稀有危险动作优先），例如
+# "stop+straight, ..." 命中 stop=1.5 与 straight=0.5，取 1.5。
+class_weights: "straight=0.5,turn=3.0,stop=1.5,slow=1.0"
+class_weights_by_substring: true
+class_weight_substrings: '{"straight": ["straight"], "turn": ["left", "right"], "stop": ["stop"], "slow": ["slow"]}'
+# 保留英文 decision_class_ids 作为可读映射（子串模式下仅作兜底；不再用中文「刹车」）。
+decision_class_ids: "stop=stop,straight=straight,left=left,right=right,slow=slow"
+class_weights_vocab_size: 151936              # 运行时以 lm_head.out_features 为准
+
+# --- BEV 真实前向 + 导出 ---
+bev_real_forward: true
+export_bev_adapter: true
+bev_adapter_module: mot.modeling.bev_encoder.ivfc_bev_adapter
+bev_adapter_factory: IVFCBEVEncoderAdapter
+bev_config: ""
+
+# --- 官方 loader 参数（必须使用 MoT decoder layer）---
+layer_module: Qwen3VLMoTDecoderLayer
+llm_path: Qwen/Qwen3-4B-Thinking-2507
+vit_path: ""
+llm_qk_norm: true
+tie_word_embeddings: true
+mot_num_attention_heads: 16
+mot_num_key_value_heads: 4
+mot_intermediate_size: 4864
+visual_und: true
+vit_max_num_patch_per_side: 70
+connector_act: gelu_pytorch_tanh
+interpolate_pos: false
+reasoning_query_dim: 588
+reasoning_query_tokens: 8
+action_query_dim: 588
+action_query_tokens: 26
+finetune_from_hf: false
+copy_init_mot: false
+
+# --- 骨架开关 ---
+dry_run: false

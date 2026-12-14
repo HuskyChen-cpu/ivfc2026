@@ -1,0 +1,9 @@
+name: ivfc2026
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - pip:
+      - numpy<2
+      - grpcio>=1.60,<2

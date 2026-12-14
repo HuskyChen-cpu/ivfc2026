@@ -1,0 +1,11 @@
+case_id	scene	level	town	category	tags	path	backend
+S1-0091	S1	L1	Town04	S1	rotate_uncollected	-	pure_pursuit
+S1-0111	S1	L1	Town04	S1	rotate_uncollected	-	pure_pursuit
+S1-0136	S1	L1	Town05	S1	rotate_uncollected	-	pure_pursuit
+S1-0146	S1	L1	Town05	S1	rotate_uncollected	-	pure_pursuit
+S2-0076	S2	L1	Town04	S2	rotate_uncollected	-	basic_agent
+S2-0086	S2	L1	Town04	S2	rotate_uncollected	-	basic_agent
+S2-0096	S2	L1	Town04	S2	rotate_uncollected	-	basic_agent
+S2-0121	S2	L1	Town04	S2	rotate_uncollected	-	basic_agent
+S3-0161	S3	L1	Town01	S3	rotate_uncollected	-	basic_agent
+S4-0051	S4	L1	Town03	S4	rotate_uncollected	-	basic_agent

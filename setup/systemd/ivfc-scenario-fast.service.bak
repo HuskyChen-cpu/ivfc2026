@@ -1,0 +1,22 @@
+[Unit]
+Description=IVFC 2026 short low-overhead test (detached from OpenCode)
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/husky/IdeaProjects/ivfc2026/Open_Docker
+Environment=DISPLAY=:1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -u controller.py \
+  --environment-image competition-environment:public-v1 \
+  --agent-image myteam/model:v1 \
+  --case S9-0003 --view none \
+  --sim-gpu 0 --agent-gpu none --agent-cpus 4 \
+  --timeout 900
+StandardOutput=append:/home/husky/IdeaProjects/ivfc2026/Open_Docker/scenario-fast.log
+StandardError=append:/home/husky/IdeaProjects/ivfc2026/Open_Docker/scenario-fast.log
+Restart=no
+
+[Install]
+WantedBy=default.target

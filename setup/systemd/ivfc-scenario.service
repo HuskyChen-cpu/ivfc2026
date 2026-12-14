@@ -1,0 +1,21 @@
+[Unit]
+Description=IVFC 2026 scenario test (detached from OpenCode)
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/husky/IdeaProjects/ivfc2026/Open_Docker
+Environment=DISPLAY=:1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -u controller.py \
+  --environment-image competition-environment:public-v1 \
+  --agent-image myteam/model:v1 \
+  --case S1-0001 --view both --no-open-browser \
+  --sim-gpu 0 --agent-gpu none --agent-cpus 8
+StandardOutput=append:/home/husky/IdeaProjects/ivfc2026/Open_Docker/scenario-s1-0001.log
+StandardError=append:/home/husky/IdeaProjects/ivfc2026/Open_Docker/scenario-s1-0001.log
+Restart=no
+
+[Install]
+WantedBy=default.target

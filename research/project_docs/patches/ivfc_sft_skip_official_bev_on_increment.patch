@@ -1,0 +1,10 @@
+--- a/third_party/AutoMoT-release/train/ivfc_sft.py
++++ b/third_party/AutoMoT-release/train/ivfc_sft.py
+@@ -2831,7 +2831,10 @@
+     # bev_adapter.safetensors，会在下面 load_bev_adapter_state() 中覆盖。
+-    load_official_bev_state(model, args.checkpoint)
++    # 只有首轮（没有 init_lora）才需要从官方 1ch checkpoint 搬 BEV；
++    # 增量轮的 6ch adapter 与官方 1ch stem 形状不同，先装官方会直接
++    # size mismatch，必须交给下面的 load_bev_adapter_state()。
++    if not args.init_lora:
++        load_official_bev_state(model, args.checkpoint)

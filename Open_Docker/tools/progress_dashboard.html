@@ -1,0 +1,618 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+ <meta http-equiv="refresh" content="2"><title>IVFC 本地进度面板</title><style>
+*{box-sizing:border-box}
+body{margin:0;padding:26px;background:#0e1014;color:#e8eef5;
+     font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,"Microsoft YaHei",sans-serif;
+     font-size:13px;display:flex;justify-content:center}
+.window{width:min(1560px,100%);background:#191b20;border:1px solid #343a44;border-radius:12px;
+        box-shadow:0 24px 70px rgba(0,0,0,.65);overflow:hidden}
+.titlebar{height:42px;background:linear-gradient(180deg,#262a31,#202329);display:flex;align-items:center;
+          padding:0 16px;border-bottom:1px solid #383d46;user-select:none}
+.dots{display:flex;gap:8px;width:110px;flex:none}
+.dots i{width:12px;height:12px;border-radius:50%;display:block}
+.dots .r{background:#ff5f56}.dots .y{background:#ffbd2e}.dots .g{background:#27c93f}
+.title{flex:1;text-align:center;font-size:13px;font-weight:600;color:#cfd8e3;letter-spacing:.3px}
+.winbtns{width:110px;text-align:right;color:#9aa4b2;font-size:15px;letter-spacing:10px;flex:none}
+.app{display:flex;min-height:720px}
+.sidebar{width:176px;flex:none;background:#16181d;border-right:1px solid #30353e;padding:14px 10px}
+.brand{font-size:10px;color:#6f7b8a;letter-spacing:1.5px;text-transform:uppercase;
+       padding:6px 10px 14px;border-bottom:1px solid #2a2f37;margin-bottom:10px}
+.nav{display:flex;align-items:center;gap:9px;padding:9px 11px;margin:3px 0;border-radius:7px;
+     color:#9aa4b2;font-size:13px;cursor:pointer;user-select:none}
+.nav .ico{width:17px;text-align:center;font-size:15px}
+.nav:hover{background:#242b35;color:#dbe5f0}
+.nav.active{background:#2a3a52;color:#8fc4ff;box-shadow:inset 3px 0 0 #4b9bff}
+.sidefoot{margin-top:24px;padding:10px 12px;color:#626d7b;font-size:11px;line-height:1.7;
+          border-top:1px solid #2a2f37}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.toolbar{display:flex;align-items:center;gap:10px;padding:11px 18px;background:#1d2026;
+         border-bottom:1px solid #30353e;flex-wrap:wrap}
+.toolbar h1{font-size:17px;margin:0;color:#f0f4f8;font-weight:600}
+.toolbar .spacer{flex:1}
+.pill{background:#252a32;border:1px solid #39404b;border-radius:999px;padding:4px 11px;
+      color:#9fb0c3;font-size:11px;white-space:nowrap}
+.pill.live{color:#7ee787;border-color:#2b5c41;background:#16281f}
+.content{padding:16px 18px;flex:1}
+.section{display:none}
+.section.active{display:block}
+.section-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));
+              gap:14px;align-content:start}
+.panel{background:#1e2127;border:1px solid #343a44;border-radius:9px;overflow:hidden;
+       box-shadow:0 3px 12px rgba(0,0,0,.22);min-width:0}
+.panel h2{font-size:13px;margin:0;padding:10px 13px;background:#24282f;border-bottom:1px solid #343a44;
+          color:#dbe5f0;font-weight:600;display:flex;align-items:center;gap:8px}
+.panel h2 .dot{width:8px;height:8px;border-radius:50%;background:#4b9bff;flex:none}
+.panel h2 .dot.green{background:#3fb950}.panel h2 .dot.red{background:#f85149}
+.panel h2 .dot.yellow{background:#d29922}
+.panel h2 .badge-slot{margin-left:auto}
+.panel-body{padding:13px}
+.big{font-size:26px;font-weight:650;color:#7ee787;margin:1px 0 5px;letter-spacing:.3px;
+     font-variant-numeric:tabular-nums}
+.big small{font-size:13px;color:#8b98a8;font-weight:400}
+.badge{display:inline-block;padding:3px 9px;border-radius:5px;font-size:11px;font-weight:600;white-space:nowrap}
+.badge.green{background:#173523;color:#56d364;border:1px solid #2c6142}
+.badge.blue{background:#17293d;color:#79b8ff;border:1px solid #2d5580}
+.badge.yellow{background:#3a2f19;color:#e3b341;border:1px solid #6b5626}
+.badge.red{background:#3a1f22;color:#ff8b8b;border:1px solid #6b3639}
+.badge.gray{background:#282c33;color:#9aa4b2;border:1px solid #414852}
+.table-wrap{width:100%;max-width:100%;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{position:sticky;top:0;background:#2b3038;color:#a8b5c4;text-align:left;font-weight:600;
+   padding:8px 9px;border-bottom:1px solid #414852;white-space:nowrap}
+td{padding:8px 9px;border-bottom:1px solid #2d323a;color:#d3dce6;vertical-align:middle}
+tbody tr:hover{background:#28313d}
+tbody tr:last-child td{border-bottom:none}
+.name{color:#eaf1f8;font-weight:600}
+.mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:11px}
+.num{font-variant-numeric:tabular-nums}
+th.r,td.r{text-align:right}
+.dim{color:#8794a5}
+.pbar{position:relative;height:16px;background:#14171b;border:1px solid #39404a;border-radius:3px;
+      min-width:100px;overflow:hidden;margin:9px 0}
+.pbar .fill{height:100%;background:linear-gradient(90deg,#1f6feb,#3fb950);transition:width .5s}
+.pbar.warn .fill{background:linear-gradient(90deg,#9e6a03,#d29922)}
+.pbar span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+           color:#fff;font-size:10px;font-weight:700;text-shadow:0 1px 2px #000}
+.metric{display:flex;justify-content:space-between;gap:12px;padding:6px 0;
+        border-bottom:1px solid #2b3038;font-size:12px}
+.metric:last-child{border-bottom:none}
+.metric .k{color:#97a4b4;white-space:nowrap;flex:none}
+.metric .v{color:#e8eef5;text-align:right;overflow-wrap:anywhere;min-width:0}
+pre{white-space:pre-wrap;word-break:break-all;font-family:Consolas,"Cascadia Mono",monospace;
+    font-size:11px;color:#9fb0c3;background:#14171b;border:1px solid #2d323a;border-radius:6px;
+    padding:10px;max-height:190px;overflow:auto;margin:11px 0 0;line-height:1.5}
+.thumb{display:block;width:100%;border-radius:6px;margin:8px 0 10px;border:1px solid #39404a;
+       background:#0b0d10;min-height:120px;object-fit:contain;max-height:420px}
+.statusbar{display:flex;align-items:center;gap:16px;padding:8px 16px;background:#23272e;
+           border-top:1px solid #383d46;color:#8592a2;font-size:11px;flex-wrap:wrap}
+.statusbar .ok{color:#56d364}
+.statusbar .spacer{flex:1}
+.wide{grid-column:1/-1}
+.btn-copy{background:#2a3038;border:1px solid #414852;color:#9fb0c3;border-radius:5px;
+          padding:5px 10px;font-size:11px;cursor:pointer;white-space:nowrap;font-family:inherit}
+.btn-copy:hover{background:#34404f;color:#dbe5f0}
+.btn-copy.copied{background:#173523;color:#56d364;border-color:#2c6142}
+/* 本地采集跳过按钮：仅出现在本地面板，二次确认后调用 127.0.0.1:8765 */
+.btn-skip{background:#3a2326;border:1px solid #6b3639;color:#ff9b9b;border-radius:5px;
+          padding:5px 10px;font-size:11px;cursor:pointer;white-space:nowrap;font-family:inherit}
+.btn-skip:hover{background:#4d2a2e;color:#ffc0c0}
+.btn-skip.armed{background:#5c4318;border-color:#b5862b;color:#ffd77a;
+                animation:skipPulse 1s ease-in-out infinite alternate}
+.btn-skip:disabled{opacity:.45;cursor:not-allowed}
+@keyframes skipPulse{from{box-shadow:0 0 0 0 rgba(255,187,46,.35)}
+                     to{box-shadow:0 0 0 5px rgba(255,187,46,0)}}
+.skip-note{font-size:10px;color:#c99;max-width:360px;overflow-wrap:anywhere;line-height:1.35}
+.trend-wrap{background:#16191e;border:1px solid #30353e;border-radius:7px;padding:10px 12px;margin-bottom:12px}
+.trend-svg{width:100%;height:210px;display:block}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px;font-size:11px;color:#9fb0c3}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.trend-note{color:#6f7b8a;font-size:10px;margin-top:6px}
+.callout{border-radius:6px;padding:9px 11px;margin:9px 0;font-size:12px;line-height:1.55}
+.callout.ok{background:#14261c;border:1px solid #2b5c41;color:#8ee79a}
+.callout.warn{background:#2e2716;border:1px solid #6b5626;color:#e7c565}
+.callout.bad{background:#321c1f;border:1px solid #6b3639;color:#ff9b9b}
+.callout.info{background:#17293d;border:1px solid #2d5580;color:#9ecbff}
+.sources{margin-top:11px;padding-top:8px;border-top:1px dashed #333942;font-size:10px;color:#727f8f}
+.src-row{display:flex;gap:8px;justify-content:space-between;padding:2px 0}
+.src-row span{flex:none;white-space:nowrap}
+.src-row code{font-family:Consolas,"Cascadia Mono",monospace;color:#8d9bad;
+              overflow-wrap:anywhere;text-align:right;min-width:0}
+.kv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+.kv{background:#191c21;border:1px solid #2e343d;border-radius:6px;padding:8px 10px}
+.kv .k{color:#8794a5;font-size:10px;text-transform:uppercase;letter-spacing:.5px}
+.kv .v{font-size:16px;font-family:Consolas,"Cascadia Mono",monospace;margin-top:3px;
+       font-variant-numeric:tabular-nums}
+.curve-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.curve-tabs{display:flex;gap:5px;background:#14171b;border:1px solid #343a44;border-radius:7px;padding:3px}
+.run-btn{background:transparent;border:1px solid transparent;color:#9aa4b2;border-radius:5px;
+         padding:5px 11px;font:600 12px Consolas,monospace;cursor:pointer}
+.run-btn:hover{background:#242b35;color:#dbe5f0}
+.run-btn.active{background:#2a3a52;border-color:#3e5f8a;color:#8fc4ff}
+.curve-note{color:#8794a5;font-size:11px}
+.curve-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin:8px 0 12px}
+.curve-kv{background:#191c21;border:1px solid #2e343d;border-radius:6px;padding:8px 10px;min-width:0}
+.curve-kv .k{color:#8794a5;font-size:10px;text-transform:uppercase;letter-spacing:.5px}
+.curve-kv .v{font:600 12px Consolas,"Cascadia Mono",monospace;color:#e8eef5;margin-top:3px;
+             overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.curve-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.chart-card{background:#191c21;border:1px solid #2e343d;border-radius:7px;padding:9px 10px 7px;min-width:0}
+.chart-card h3{margin:0 0 1px;font-size:12px;color:#dbe5f0;font-weight:600;display:flex;gap:7px;align-items:center}
+.chart-card h3 .swatch{width:8px;height:8px;border-radius:2px;display:inline-block}
+.chart-sub{font-size:10px;color:#6f7b8a;margin-bottom:4px}
+.chart-card canvas{display:block;width:100%;height:190px}
+.chart-foot{font-size:10px;color:#6f7b8a;margin-top:3px;font-family:Consolas,monospace;
+            font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.counts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:4px}
+.count{flex:1;min-width:92px;background:#191c21;border:1px solid #2e343d;border-radius:6px;padding:8px 10px}
+.count .n{font-size:20px;font-weight:650;font-family:Consolas,monospace;font-variant-numeric:tabular-nums}
+.count .l{font-size:10px;color:#8794a5;margin-top:1px}
+.c-green{color:#56d364}.c-red{color:#ff8b8b}.c-yellow{color:#e3b341}.c-blue{color:#79b8ff}.c-gray{color:#9aa4b2}
+@media (max-width:900px){
+  body{padding:8px}
+  .window{border-radius:8px}
+  .titlebar{height:38px}.winbtns{width:auto;letter-spacing:5px}
+  .app{flex-direction:column;min-height:0}
+  .sidebar{width:100%;display:flex;gap:4px;overflow-x:auto;padding:8px;border-right:none;
+           border-bottom:1px solid #30353e}
+  .brand{display:none}.sidefoot{display:none}
+  .nav{white-space:nowrap;padding:7px 10px;margin:0;font-size:12px}
+  .nav .ico{display:none}
+  .toolbar{padding:9px 12px}.toolbar h1{font-size:15px}
+  .content{padding:11px}
+  .section-grid{grid-template-columns:1fr;gap:11px}
+  .panel-body{padding:11px}
+  .big{font-size:22px}
+  .sources .src-row{flex-direction:column;gap:1px}
+  .sources .src-row code{text-align:left}
+  .overview-table th:nth-child(5),.overview-table td:nth-child(5),
+  .overview-table th:nth-child(6),.overview-table td:nth-child(6){display:none}
+  .overview-table{min-width:0}
+  .overview-table td,.overview-table th{padding:7px 6px}
+  .sync-table th:nth-child(5),.sync-table td:nth-child(5),
+  .sync-table th:nth-child(6),.sync-table td:nth-child(6){display:none}
+  .sync-table{table-layout:fixed}
+  .sync-table th{white-space:normal}
+  .sync-table th:nth-child(1),.sync-table td:nth-child(1){width:34%}
+  .sync-table th:nth-child(2),.sync-table td:nth-child(2){width:15%;white-space:nowrap}
+  .sync-table th:nth-child(3),.sync-table td:nth-child(3){width:29%}
+  .sync-table th:nth-child(4),.sync-table td:nth-child(4){width:22%}
+  .sync-table td{overflow-wrap:anywhere;word-break:break-word}
+  .sync-table td.mono{overflow-wrap:anywhere}
+  .curve-summary{grid-template-columns:1fr}
+  .curve-grid{grid-template-columns:1fr}
+  .chart-card canvas{height:170px}
+  .statusbar{display:none}
+}
+</style></head>
+ <body><div class="window">
+ <div class="titlebar"><div class="dots"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+ <div class="title">IVFC 进度面板 — r11 训练 / S2 扩展 / 数据同步</div><div class="winbtns">— □ ✕</div></div>
+ <div class="app"><aside class="sidebar"><div class="brand">IVFC · LIVE</div><div class="nav" data-sec="overview" onclick="showSection('overview')"><span class="ico">▣</span>总览</div><div class="nav" data-sec="collect" onclick="showSection('collect')"><span class="ico">◉</span>采集</div><div class="nav" data-sec="train" onclick="showSection('train')"><span class="ico">◧</span>训练</div><div class="nav" data-sec="curves" onclick="showSection('curves')"><span class="ico">◠</span>训练曲线</div><div class="nav" data-sec="sync" onclick="showSection('sync')"><span class="ico">⇄</span>数据同步</div><div class="nav" data-sec="resources" onclick="showSection('resources')"><span class="ico">▤</span>资源</div>
+ <div class="sidefoot">只读监控 · 不启停任务<br>2 秒自动刷新 · 导航可点击<br>缺失值显示 null</div></aside>
+ <main class="main"><div class="toolbar"><h1>IVFC 本地进度面板</h1><div class="spacer"></div>
+ <span class="pill live">● LIVE</span><span class="pill">2s 刷新</span>
+ <span class="pill">2026-12-02 00:12:59</span><button class="btn-copy" type="button" data-copy="IVFC 进度摘要 @ 2026-12-02 00:12:59&#10;S2 采集: 失败 116/109 · passed 55 / failed 55 / skipped 6 · 最后 case S3-0187 · 3.51 帧/秒 · ETA null&#10;r11 训练: 已完成 epoch 3 step 6620/6633 · CE 0.6397 L1 0.2137 · train 8844 / val 283&#10;r10_mixed 同步: 已同步 · 本地 1372 行 md5 2584fce2343a6467dfcc32d8581044f1 · 远端 1372 行 md5 2584fce2343a6467dfcc32d8581044f1&#10;S2 扩展: 本地未同步 · 55 passed · 30585 帧 · 6151 .pt · r12 种子&#10;训练曲线(r11): step 2320 · CE 0.1281 · L1 0.1064 · loss 0.2344 · best val CE 0.1793 · L1 0.1250 · loss 0.3042 · epoch 2 · n=206&#10;r11 数据文件: /home/root1/桌面/autocar/Open_Docker/sft_data/r12_mixed.jsonl&#10;init_lora: /home/root1/桌面/autocar/Open_Docker/sft_out_r11_rank32/final" onclick="copyText(this.getAttribute('data-copy'),this)">📋 复制摘要</button> <!-- SKIP_UI_START --><button class="btn-skip" id="skip-case-btn" type="button" data-case="S3-0187" data-idx="109" title="二次确认后只跳过本地采集的当前 case；主循环自动继续下一个" disabled>⏭ 跳过当前 case</button><span class="skip-note" id="skip-note"></span><!-- SKIP_UI_END --></div>
+ <div class="content">
+ <div class="section" id="sec-overview"><div class="section-grid"><div class="panel wide"><h2><span class="dot green"></span>总览 — 当前真实状态<span class="badge-slot"><span class="badge gray">2026-12-02 00:12:59</span></span></h2><div class="panel-body"><div class="kv-grid"><div class="kv"><div class="k">S2 采集</div><div class="v c-green">116/109</div></div><div class="kv"><div class="k">r11 step</div><div class="v">6620/6633</div></div><div class="kv"><div class="k">r11 CE / L1</div><div class="v">0.6397 / 0.2137</div></div><div class="kv"><div class="k">train / val</div><div class="v">8844 / 283</div></div><div class="kv"><div class="k">r10 同步</div><div class="v c-green">已同步</div></div><div class="kv"><div class="k">S2 同步</div><div class="v c-yellow">未同步</div></div></div><div class="table-wrap"><table class="overview-table"><thead><tr><th>名称</th><th>状态</th><th>进度</th><th>关键指标</th><th>数据源</th><th>复制</th></tr></thead><tbody><tr><td class="name">S2 扩展采集 <span class="dim mono">local</span></td><td><span class="badge red">失败</span></td><td><div class="pbar "><div class="fill" style="width:100%"></div><span>116/109</span></div></td><td class="mono">S3-0187 · 3.51 帧/秒 · ETA null</td><td class="dim mono">/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/collect_s2_expand.log</td><td><button class="btn-copy" type="button" data-copy="采集 失败 116/109 最后 case S3-0187 3.51 帧/秒 ETA null" onclick="copyText(this.getAttribute('data-copy'),this)">复制</button></td></tr><tr><td class="name">r11 SFT 训练 <span class="dim mono">工作站</span></td><td><span class="badge blue">已完成</span></td><td><div class="pbar "><div class="fill" style="width:99%"></div><span>99%</span></div></td><td class="mono">CE 0.6397 · train 8844 / val 283</td><td class="dim mono">/home/root1/桌面/autocar/Open_Docker/sft_train_r12.log</td><td><button class="btn-copy" type="button" data-copy="r11 已完成 step 6620/6633 CE 0.6397 L1 0.2137 train 8844 val 283" onclick="copyText(this.getAttribute('data-copy'),this)">复制</button></td></tr><tr><td class="name">r10_mixed 同步 <span class="dim mono">local ↔ 工作站</span></td><td><span class="badge green">已同步</span></td><td><div class="pbar "><div class="fill" style="width:100%"></div><span>md5 一致</span></div></td><td class="mono">本地 1372 · 远端 1372 · 缺失 0</td><td class="dim mono">/home/husky/IdeaProjects/ivfc2026/Open_Docker/data/sft/r10_mixed.jsonl</td><td><button class="btn-copy" type="button" data-copy="r10_mixed 已同步 本地 1372 远端 1372 md5 2584fce2343a6467dfcc32d8581044f1" onclick="copyText(this.getAttribute('data-copy'),this)">复制</button></td></tr><tr><td class="name">S2 扩展同步状态 <span class="dim mono">r12 种子</span></td><td><span class="badge yellow">本地未同步</span></td><td><div class="pbar "><div class="fill" style="width:0%"></div><span>0%</span></div></td><td class="mono">55 passed · 30585 帧 · 6151 .pt</td><td class="dim mono">/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/runs/high-quality-s2-expand</td><td><button class="btn-copy" type="button" data-copy="S2 扩展本地未同步 55 passed 30585 帧 6151 pt" onclick="copyText(this.getAttribute('data-copy'),this)">复制</button></td></tr></tbody></table></div></div></div><div class="panel"><h2><span class="dot blue"></span>采集<span class="badge-slot"><span class="badge red">失败</span></span></h2><div class="panel-body"><div class="big">106% <small>case 116/109</small></div><div class="metric"><span class="k">通过 / 失败 / 跳过</span><span class="v num">55 / 55 / 6</span></div><div class="metric"><span class="k">最后 case</span><span class="v num">S3-0187 · 1m 8s</span></div><div class="metric"><span class="k">墙钟 fps</span><span class="v num">3.51 帧/秒</span></div><div class="metric"><span class="k">ETA</span><span class="v num">null</span></div><div class="sources"><div class="src-row"><span>日志</span><code>/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/collect_s2_expand.log</code></div><div class="src-row"><span>更新时间</span><code>2026-12-01 21:21:49</code></div></div></div></div><div class="panel"><h2><span class="dot blue"></span>r11 训练<span class="badge-slot"><span class="badge blue">已完成</span></span></h2><div class="panel-body"><div class="big">step 6620 <small>/ 6633 · 99%</small></div><div class="metric"><span class="k">状态</span><span class="v num">已完成</span></div><div class="metric"><span class="k">CE / L1</span><span class="v num">0.6397 / 0.2137</span></div><div class="metric"><span class="k">train / val</span><span class="v num">8844 / 283</span></div><div class="metric"><span class="k">预计剩余</span><span class="v num">null</span></div><div class="sources"><div class="src-row"><span>日志</span><code>/home/root1/桌面/autocar/Open_Docker/sft_train_r12.log</code></div><div class="src-row"><span>更新时间</span><code>2026-12-01 22:59:55</code></div></div></div></div><div class="panel"><h2><span class="dot blue"></span>数据同步<span class="badge-slot"><span class="badge green">已同步</span></span></h2><div class="panel-body"><div class="big">已同步</div><div class="metric"><span class="k">r10_mixed 本地行数</span><span class="v num">1372</span></div><div class="metric"><span class="k">r10_mixed 远端行数</span><span class="v num">1372</span></div><div class="metric"><span class="k">md5 一致</span><span class="v num">是</span></div><div class="metric"><span class="k">S2 扩展</span><span class="v num">本地未同步 · r12 种子</span></div><div class="sources"><div class="src-row"><span>本地</span><code>/home/husky/IdeaProjects/ivfc2026/Open_Docker/data/sft/r10_mixed.jsonl</code></div><div class="src-row"><span>远端</span><code>/home/root1/桌面/autocar/Open_Docker/sft_data/r10_mixed.jsonl</code></div></div></div></div></div></div><div class="section" id="sec-collect"><div class="section-grid"><div class="panel wide"><h2><span class="dot blue"></span>S2 扩展采集 — 135 case<span class="badge-slot"><span class="badge red">失败</span></span></h2><div class="panel-body"><div class="pbar warn"><div class="fill" style="width:100%"></div><span>已完成 116/109 · 106%</span></div><div class="counts"><div class="count"><div class="n c-green">55</div><div class="l">通过 passed</div></div><div class="count"><div class="n c-red">55</div><div class="l">失败 failed</div></div><div class="count"><div class="n c-yellow">6</div><div class="l">跳过 skipped</div></div><div class="count"><div class="n c-blue">116</div><div class="l">已完成 / 109</div></div></div><div class="metric"><span class="k">服务状态</span><span class="v num">failed · 失败</span></div><div class="metric"><span class="k">最后 case</span><span class="v num">[109/109] S3-0187</span></div><div class="metric"><span class="k">最后 case 已运行</span><span class="v num">1m 8s</span></div><div class="metric"><span class="k">最后 case 帧数</span><span class="v num">300 帧（实时 expert.jsonl）</span></div><div class="metric"><span class="k">单 case 帧数（通过样本均值）</span><span class="v num">556</span></div><div class="metric"><span class="k">单 case 墙钟耗时（均值）</span><span class="v num">2m 40s</span></div><div class="metric"><span class="k">墙钟 fps（通过样本）</span><span class="v num">3.51 帧/秒</span></div><div class="metric"><span class="k">本轮累计帧数（通过 case）</span><span class="v num">30585</span></div><div class="metric"><span class="k">特征 .pt</span><span class="v num">6151 个 · 18.0 GiB</span></div><div class="metric"><span class="k">预计剩余（按均速）</span><span class="v num">null</span></div><div class="metric"><span class="k">已启动</span><span class="v num">2026-12-01 20:34:52</span></div><div class="metric"><span class="k">结果文件更新</span><span class="v num">2026-12-01 21:21:49</span></div><div class="metric"><span class="k">日志更新</span><span class="v num">2026-12-01 21:21:49</span></div><div class="sources"><div class="src-row"><span>采集日志</span><code>/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/collect_s2_expand.log</code></div><div class="src-row"><span>本轮目录</span><code>/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/runs/high-quality-s2-expand</code></div><div class="src-row"><span>结果表</span><code>/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/runs/high-quality-s2-expand/results.tsv</code></div><div class="src-row"><span>数据源时间</span><code>2026-12-01 21:21:49</code></div></div></div></div><div class="panel"><h2><span class="dot green"></span>实时画面 / MJPEG 流<span class="badge-slot"><span class="badge blue">FRAME</span></span></h2><div class="panel-body"><img class="thumb" src="http://127.0.0.1:8765/preview/stream.mjpg" alt="本地采集实时画面（MJPEG 流）"><div class="metric"><span class="k">画面来源</span><span class="v num">本地 skip-server MJPEG 流 · 5FPS</span></div><div class="callout warn">当前画面：null（当前 case 尚无 camera JPEG；流中显示占位帧）</div><div class="metric"><span class="k">最后 case</span><span class="v num">S3-0187</span></div><div class="metric"><span class="k">最后 case camera 目录</span><span class="v num">/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/runs/high-quality-s2-expand/*S3-0187*/**/cameras/front/</span></div><div class="sources"><div class="src-row"><span>预览流</span><code>http://127.0.0.1:8765/preview/stream.mjpg</code></div><div class="src-row"><span>推流</span><code>5FPS · multipart/x-mixed-replace · no-store</code></div></div></div></div><div class="panel wide"><h2><span class="dot blue"></span>采集日志尾部<span class="badge-slot"></span></h2><div class="panel-body"><pre>[106/109] S3-0122 (weather_lighting_challenge/L2/Town01) elapsed=1916s
+  [slim] S3-0122 非 passed（task_failed），已删除 raw/cameras，仅保留 expert.jsonl
+  FAIL: status=task_failed driving=task_failed reason=driving_status rc=0 frames=303 size=3.9G（expert 已保留，raw/cameras 已清理）
+[107/109] S3-0217 (weather_lighting_challenge/L2/Town01) elapsed=2048s
+  [slim] S3-0217 非 passed（stalled），已删除 raw/cameras，仅保留 expert.jsonl
+  FAIL: status=stalled driving=null reason=watcher rc=2 frames=1507 size=23G（expert 已保留，raw/cameras 已清理）
+[108/109] S3-0132 (weather_lighting_challenge/L2/Town01) elapsed=2678s
+  [slim] S3-0132 非 passed（task_failed），已删除 raw/cameras，仅保留 expert.jsonl
+  FAIL: status=task_failed driving=task_failed reason=driving_status rc=0 frames=302 size=3.9G（expert 已保留，raw/cameras 已清理）
+[109/109] S3-0187 (weather_lighting_challenge/L2/Town01) elapsed=2749s
+  [slim] S3-0187 非 passed（task_failed），已删除 raw/cameras，仅保留 expert.jsonl
+  FAIL: status=task_failed driving=task_failed reason=driving_status rc=0 frames=300 size=4.4G（expert 已保留，raw/cameras 已清理）
+===== 汇总 =====
+计划=109 成功=11 失败=5 跳过=0 总帧=4825 耗时=2817s
+  unprotected_left_turn: ok=0 failed=0 skipped=0 frames=0
+  cut_in_merge: ok=0 failed=0 skipped=0 frames=0
+  traffic_light: ok=0 failed=0 skipped=0 frames=0
+  weather_lighting_challenge: ok=11 failed=5 skipped=0 frames=4825
+磁盘占用（OUT_ROOT）：67G (71502621639 bytes)
+所在文件系统：avail=321G, used=51%
+逐 case 结果：/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/runs/high-quality-s2-expand/results.tsv
+失败清单：/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/runs/high-quality-s2-expand/failed_cases.tsv
+类别汇总：/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/runs/high-quality-s2-expand/summary.tsv
+原始数据未删除；Phase 2 的删除逻辑另做。</pre><div class="sources"><div class="src-row"><span>日志</span><code>/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/collect_s2_expand.log</code></div><div class="src-row"><span>更新时间</span><code>2026-12-01 21:21:49</code></div></div></div></div></div></div><div class="section" id="sec-train"><div class="section-grid"><div class="panel wide"><h2><span class="dot blue"></span>r11 SFT 训练 — 工作站只读<span class="badge-slot"><span class="badge blue">已完成</span></span></h2><div class="panel-body"><div class="big">step 6620 / 6633 <small>(99%)</small></div><div class="pbar "><div class="fill" style="width:99%"></div><span>step 6620 / 6633 · 99%</span></div><div class="metric"><span class="k">状态</span><span class="v num">已完成 · 进程 已退出</span></div><div class="metric"><span class="k">轮次</span><span class="v num">r12</span></div><div class="metric"><span class="k">当前 epoch / step</span><span class="v num">3 / 6620</span></div><div class="metric"><span class="k">CE / L1 / loss</span><span class="v num">0.6397 / 0.2137 / 0.8534</span></div><div class="metric"><span class="k">train_rows / val_rows</span><span class="v num">8844 / 283</span></div><div class="metric"><span class="k">val cases</span><span class="v num">S2-0035, S2-0122, S2-0153</span></div><div class="metric"><span class="k">数据总行数（含验证）</span><span class="v num">9127 行 = 训练 8844 + 验证 283</span></div><div class="metric"><span class="k">micro-step 总数</span><span class="v num">ceil(8844/4) × 3 = 6633</span></div><div class="metric"><span class="k">batch / grad_accum</span><span class="v num">4 / 4（effective 16）</span></div><div class="metric"><span class="k">init_lora</span><span class="v num">/home/root1/桌面/autocar/Open_Docker/sft_out_r11_rank32/final</span></div><div class="metric"><span class="k">数据文件</span><span class="v num">/home/root1/桌面/autocar/Open_Docker/sft_data/r12_mixed.jsonl</span></div><div class="metric"><span class="k">输出目录</span><span class="v num">/home/root1/桌面/autocar/Open_Docker/sft_out_r12</span></div><div class="metric"><span class="k">sft_args.json</span><span class="v num">null</span></div><div class="metric"><span class="k">进程 CPU / RSS</span><span class="v num">null / null</span></div><div class="metric"><span class="k">进程已运行</span><span class="v num">null</span></div><div class="metric"><span class="k">预计剩余（按均速）</span><span class="v num">null</span></div><div class="metric"><span class="k">日志更新</span><span class="v num">2026-12-01 22:59:55</span></div><div class="metric"><span class="k">final 产出</span><span class="v num">有</span></div><div class="sources"><div class="src-row"><span>训练日志</span><code>/home/root1/桌面/autocar/Open_Docker/sft_train_r12.log</code></div><div class="src-row"><span>配置文件</span><code>/home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/train/configs/ivfc_sft_r12.yaml</code></div><div class="src-row"><span>args 文件</span><code>/home/root1/桌面/autocar/Open_Docker/sft_out_r12/sft_args.json</code></div><div class="src-row"><span>进程 pid 文件</span><code>/home/root1/桌面/autocar/Open_Docker/sft_train_r12.pid</code></div><div class="src-row"><span>数据源时间</span><code>2026-12-01 22:59:55</code></div></div></div></div><div class="panel wide"><h2><span class="dot blue"></span>CE / L1 曲线摘要<span class="badge-slot"><span class="badge gray">331 个采样点</span></span></h2><div class="panel-body"><div class="table-wrap"><table><thead><tr><th>位置</th><th class="r">epoch</th><th class="r">step</th><th class="r">CE</th><th class="r">L1</th><th class="r">loss</th></tr></thead><tbody><tr><td class="name">首点</td><td class="r num">1</td><td class="r num">20</td><td class="r num">2.9882</td><td class="r num">0.5845</td><td class="r num">3.5727</td></tr><tr><td class="name">中点</td><td class="r num">2</td><td class="r num">3320</td><td class="r num">1.6205</td><td class="r num">0.2572</td><td class="r num">1.8777</td></tr><tr><td class="name">末点</td><td class="r num">3</td><td class="r num">6620</td><td class="r num">0.6397</td><td class="r num">0.2137</td><td class="r num">0.8534</td></tr><tr><td class="name">CE 最低</td><td class="r num">2</td><td class="r num">2380</td><td class="r num">0.4656</td><td class="r num">0.2901</td><td class="r num">0.7557</td></tr></tbody></table></div><div class="sources"><div class="src-row"><span>日志</span><code>/home/root1/桌面/autocar/Open_Docker/sft_train_r12.log</code></div><div class="src-row"><span>更新时间</span><code>2026-12-01 22:59:55</code></div></div></div></div><div class="panel wide"><h2><span class="dot blue"></span>训练日志尾部<span class="badge-slot"></span></h2><div class="panel-body"><pre>[ivfc_sft] step=5600 显存峰值(max_memory_allocated): 15.07 GiB (16179791360 bytes)
+[ivfc_sft] epoch=3 step=5600 ce=0.9955 l1=0.1529 loss=1.1484
+[ivfc_sft] epoch=3 step=5620 ce=0.8225 l1=0.1529 loss=0.9754
+[ivfc_sft] epoch=3 step=5640 ce=0.7804 l1=0.0856 loss=0.8659
+[ivfc_sft] step=5650 显存峰值(max_memory_allocated): 15.08 GiB (16190978048 bytes)
+[ivfc_sft] epoch=3 step=5660 ce=0.7644 l1=0.1375 loss=0.9018
+[ivfc_sft] epoch=3 step=5680 ce=1.1837 l1=0.4678 loss=1.6515
+[ivfc_sft] step=5700 显存峰值(max_memory_allocated): 15.08 GiB (16190978048 bytes)
+[ivfc_sft] epoch=3 step=5700 ce=1.2820 l1=0.2994 loss=1.5814
+[ivfc_sft] epoch=3 step=5720 ce=1.1344 l1=0.1838 loss=1.3182
+[ivfc_sft] epoch=3 step=5740 ce=0.7776 l1=0.1308 loss=0.9084
+[ivfc_sft] step=5750 显存峰值(max_memory_allocated): 15.09 GiB (16202014208 bytes)
+[ivfc_sft] epoch=3 step=5760 ce=1.1214 l1=0.0959 loss=1.2173
+[ivfc_sft] epoch=3 step=5780 ce=0.8742 l1=0.1949 loss=1.0691
+[ivfc_sft] step=5800 显存峰值(max_memory_allocated): 15.09 GiB (16202014208 bytes)
+[ivfc_sft] epoch=3 step=5800 ce=0.7920 l1=0.1106 loss=0.9026
+[ivfc_sft] epoch=3 step=5820 ce=0.8153 l1=0.1030 loss=0.9183
+[ivfc_sft] epoch=3 step=5840 ce=0.6280 l1=0.1354 loss=0.7633
+[ivfc_sft] step=5850 显存峰值(max_memory_allocated): 15.08 GiB (16190978048 bytes)
+[ivfc_sft] epoch=3 step=5860 ce=0.7311 l1=0.1785 loss=0.9095
+[ivfc_sft] epoch=3 step=5880 ce=0.8853 l1=0.1909 loss=1.0762
+[ivfc_sft] step=5900 显存峰值(max_memory_allocated): 15.08 GiB (16190978048 bytes)
+[ivfc_sft] epoch=3 step=5900 ce=1.0776 l1=0.0551 loss=1.1327
+[ivfc_sft] epoch=3 step=5920 ce=1.2832 l1=0.1373 loss=1.4205
+[ivfc_sft] epoch=3 step=5940 ce=1.0596 l1=0.1060 loss=1.1655
+[ivfc_sft] step=5950 显存峰值(max_memory_allocated): 15.07 GiB (16179272192 bytes)
+[ivfc_sft] epoch=3 step=5960 ce=0.9890 l1=0.0949 loss=1.0838
+[ivfc_sft] epoch=3 step=5980 ce=1.2999 l1=0.1264 loss=1.4263
+[ivfc_sft] 周期性保存 optimizer_step=1500 -&gt; /home/root1/桌面/autocar/Open_Docker/sft_out_r12/ckpt_step_1500
+[ivfc_sft] 已保存 LoRA adapter: 288 个张量（BEV adapter 已导出）-&gt; /home/root1/桌面/autocar/Open_Docker/sft_out_r12/ckpt_step_1500
+[ivfc_sft] step=6000 显存峰值(max_memory_allocated): 15.09 GiB (16202014208 bytes)
+[ivfc_sft] epoch=3 step=6000 ce=0.8653 l1=0.1791 loss=1.0444
+[ivfc_sft] epoch=3 step=6020 ce=0.9511 l1=0.2592 loss=1.2102
+[ivfc_sft] epoch=3 step=6040 ce=1.0118 l1=0.0908 loss=1.1026
+[ivfc_sft] step=6050 显存峰值(max_memory_allocated): 15.09 GiB (16202014208 bytes)
+[ivfc_sft] epoch=3 step=6060 ce=0.8941 l1=0.2344 loss=1.1285
+[ivfc_sft] epoch=3 step=6080 ce=1.0202 l1=0.1291 loss=1.1493
+[ivfc_sft] step=6100 显存峰值(max_memory_allocated): 15.08 GiB (16190960128 bytes)
+[ivfc_sft] epoch=3 step=6100 ce=0.8542 l1=0.3250 loss=1.1792
+[ivfc_sft] epoch=3 step=6120 ce=0.9850 l1=0.2354 loss=1.2205
+[ivfc_sft] epoch=3 step=6140 ce=0.9823 l1=0.4363 loss=1.4185
+[ivfc_sft] step=6150 显存峰值(max_memory_allocated): 15.08 GiB (16190978048 bytes)
+[ivfc_sft] epoch=3 step=6160 ce=0.9194 l1=0.1512 loss=1.0707
+[ivfc_sft] epoch=3 step=6180 ce=0.6900 l1=0.0403 loss=0.7302
+[ivfc_sft] step=6200 显存峰值(max_memory_allocated): 15.08 GiB (16190978048 bytes)
+[ivfc_sft] epoch=3 step=6200 ce=1.5527 l1=0.4677 loss=2.0204
+[ivfc_sft] epoch=3 step=6220 ce=0.7949 l1=0.1435 loss=0.9384
+[ivfc_sft] epoch=3 step=6240 ce=1.4043 l1=0.1598 loss=1.5641
+[ivfc_sft] step=6250 显存峰值(max_memory_allocated): 15.09 GiB (16202014208 bytes)
+[ivfc_sft] epoch=3 step=6260 ce=1.4177 l1=0.3252 loss=1.7429
+[ivfc_sft] epoch=3 step=6280 ce=0.8690 l1=0.2447 loss=1.1138
+[ivfc_sft] step=6300 显存峰值(max_memory_allocated): 15.07 GiB (16179883520 bytes)
+[ivfc_sft] epoch=3 step=6300 ce=1.0542 l1=0.3950 loss=1.4492
+[ivfc_sft] epoch=3 step=6320 ce=0.6860 l1=0.2662 loss=0.9522
+[ivfc_sft] epoch=3 step=6340 ce=1.1084 l1=0.0934 loss=1.2019
+[ivfc_sft] step=6350 显存峰值(max_memory_allocated): 15.08 GiB (16190960128 bytes)
+[ivfc_sft] epoch=3 step=6360 ce=1.0484 l1=0.3051 loss=1.3536
+[ivfc_sft] epoch=3 step=6380 ce=1.1138 l1=0.1747 loss=1.2885
+[ivfc_sft] 周期性保存 optimizer_step=1600 -&gt; /home/root1/桌面/autocar/Open_Docker/sft_out_r12/ckpt_step_1600
+[ivfc_sft] 已保存 LoRA adapter: 288 个张量（BEV adapter 已导出）-&gt; /home/root1/桌面/autocar/Open_Docker/sft_out_r12/ckpt_step_1600
+[ivfc_sft] step=6400 显存峰值(max_memory_allocated): 15.09 GiB (16202014208 bytes)
+[ivfc_sft] epoch=3 step=6400 ce=0.5949 l1=0.2174 loss=0.8123
+[ivfc_sft] epoch=3 step=6420 ce=1.2791 l1=0.2597 loss=1.5389
+[ivfc_sft] epoch=3 step=6440 ce=0.8421 l1=0.3262 loss=1.1683
+[ivfc_sft] step=6450 显存峰值(max_memory_allocated): 15.08 GiB (16190978048 bytes)
+[ivfc_sft] epoch=3 step=6460 ce=0.6808 l1=0.1308 loss=0.8116
+[ivfc_sft] epoch=3 step=6480 ce=1.0321 l1=0.3683 loss=1.4004
+[ivfc_sft] step=6500 显存峰值(max_memory_allocated): 15.08 GiB (16190978048 bytes)
+[ivfc_sft] epoch=3 step=6500 ce=1.0654 l1=0.1409 loss=1.2063
+[ivfc_sft] epoch=3 step=6520 ce=0.6934 l1=0.3324 loss=1.0258
+[ivfc_sft] epoch=3 step=6540 ce=1.6428 l1=0.3669 loss=2.0097
+[ivfc_sft] step=6550 显存峰值(max_memory_allocated): 15.07 GiB (16179883520 bytes)
+[ivfc_sft] epoch=3 step=6560 ce=1.3734 l1=0.2529 loss=1.6263
+[ivfc_sft] epoch=3 step=6580 ce=1.5897 l1=0.1744 loss=1.7640
+[ivfc_sft] step=6600 显存峰值(max_memory_allocated): 15.09 GiB (16202014208 bytes)
+[ivfc_sft] epoch=3 step=6600 ce=0.9276 l1=0.1207 loss=1.0483
+[ivfc_sft] epoch=3 step=6620 ce=0.6397 l1=0.2137 loss=0.8534
+[ivfc_sft] epoch 结束 显存峰值(max_memory_allocated): 15.08 GiB (16187095552 bytes)
+[ivfc_sft] validation epoch=3 n=283 ce=1.2051 l1=0.1343 loss=1.3394
+[ivfc_sft] 已保存 LoRA adapter: 288 个张量（BEV adapter 已导出）-&gt; /home/root1/桌面/autocar/Open_Docker/sft_out_r12/final</pre><div class="sources"><div class="src-row"><span>日志</span><code>/home/root1/桌面/autocar/Open_Docker/sft_train_r12.log</code></div><div class="src-row"><span>更新时间</span><code>2026-12-01 22:59:55</code></div></div></div></div></div></div><div class="section" id="sec-curves"><div class="section-grid"><div class="panel wide"><h2><span class="dot blue"></span>训练曲线 — CE / L1 / loss（r8 / r10 / r11）<span class="badge-slot"><span class="badge blue">r8 68 · r10 0 · r11 116</span></span></h2><div class="panel-body"><div class="curve-controls"><div class="curve-tabs"><button type="button" class="run-btn" data-run="r8" aria-pressed="false">r8</button><button type="button" class="run-btn" data-run="r10" aria-pressed="false">r10</button><button type="button" class="run-btn active" data-run="r11" aria-pressed="true">r11</button></div><span id="curve-run-status" class="badge blue">已完成</span><span class="curve-note">默认 r11 · 切换 run 查看独立曲线；数据点来自 CSV + 工作站日志</span></div><div class="curve-summary"><div class="curve-kv"><div class="k">最终/最新点</div><div class="v" id="curve-latest">step 2320 · CE 0.1281 · L1 0.1064 · loss 0.2344</div></div><div class="curve-kv"><div class="k">best val</div><div class="v" id="curve-best-val">CE 0.1793 · L1 0.1250 · loss 0.3042 · epoch 2 · n=206</div></div><div class="curve-kv"><div class="k">当前 val CE / L1</div><div class="v" id="curve-current-val">CE 0.1793 / L1 0.1250（epoch 2 · n=206）</div></div><div class="curve-kv"><div class="k">数据点</div><div class="v" id="curve-count">116 训练步 · 2 val</div></div></div><div class="curve-grid"><div class="chart-card"><h3><span class="swatch" style="background:#79b8ff"></span>CE</h3><div class="chart-sub">CE · 每 2 秒刷新</div><canvas data-chart="ce" role="img" aria-label="CE 训练曲线"></canvas><div class="chart-foot" id="curve-foot-ce">latest step 2320 = 0.1281</div></div><div class="chart-card"><h3><span class="swatch" style="background:#e3b341"></span>L1</h3><div class="chart-sub">L1 · 每 2 秒刷新</div><canvas data-chart="l1" role="img" aria-label="L1 训练曲线"></canvas><div class="chart-foot" id="curve-foot-l1">latest step 2320 = 0.1064</div></div><div class="chart-card"><h3><span class="swatch" style="background:#ff8b8b"></span>loss</h3><div class="chart-sub">loss · 每 2 秒刷新</div><canvas data-chart="loss" role="img" aria-label="loss 训练曲线"></canvas><div class="chart-foot" id="curve-foot-loss">latest step 2320 = 0.2344</div></div></div><div class="curve-note" style="margin-top:8px">虚线 = epoch 分界；圆点 = 最新点；best val 取该 run 全部 validation CE 的最小值，当前 val 取最后一条 validation。</div><div class="curve-note" style="margin-top:3px">当前数据源：<span id="curve-source">/home/root1/桌面/autocar/Open_Docker/sft_train_r11.log · 116 点</span> · val 来源：<span id="curve-val-source">/home/root1/桌面/autocar/Open_Docker/sft_train_r11.log</span></div><div class="sources"><div class="src-row"><span>CSV (r1–r8)</span><code>/home/husky/IdeaProjects/ivfc2026/docs/training_steps.csv</code></div><div class="src-row"><span>r10 日志</span><code>/home/root1/桌面/autocar/Open_Docker/sft_train_r10.log</code></div><div class="src-row"><span>r11 日志</span><code>/home/root1/桌面/autocar/Open_Docker/sft_train_r11.log</code></div><div class="src-row"><span>CSV 行数</span><code>2789 行 / 9 个 run</code></div><div class="src-row"><span>更新时间</span><code>2026-12-02 00:12:59</code></div></div></div></div><div class="panel wide"><h2><span class="dot blue"></span>曲线口径与验证点<span class="badge-slot"><span class="badge gray">只读</span></span></h2><div class="panel-body"><div class="table-wrap"><table><thead><tr><th>run</th><th>状态</th><th class="r">训练步</th><th class="r">最新 step</th><th>最终/最新点</th><th class="r">best val CE</th><th>当前 val CE / L1</th><th>来源</th></tr></thead><tbody><tr><td class="name">r8</td><td><span class="badge gray">CSV 历史</span></td><td class="r num">68</td><td class="r num">1360</td><td class="mono">step 1360 · CE 0.8550 · L1 0.3723 · loss 1.2272</td><td class="mono">null</td><td class="mono">null</td><td class="dim mono">/home/husky/IdeaProjects/ivfc2026/docs/training_steps.csv · r8 68 点 · 到 step 1360</td></tr><tr><td class="name">r10</td><td><span class="badge gray">历史日志</span></td><td class="r num">0</td><td class="r num">null</td><td class="mono">null</td><td class="mono">null</td><td class="mono">null</td><td class="dim mono">/home/root1/桌面/autocar/Open_Docker/sft_train_r10.log · 0 点</td></tr><tr><td class="name">r11</td><td><span class="badge gray">已完成</span></td><td class="r num">116</td><td class="r num">2320</td><td class="mono">step 2320 · CE 0.1281 · L1 0.1064 · loss 0.2344</td><td class="mono">0.1793</td><td class="mono">CE 0.1793 / L1 0.1250（epoch 2 · n=206）</td><td class="dim mono">/home/root1/桌面/autocar/Open_Docker/sft_train_r11.log · 116 点</td></tr></tbody></table></div></div></div></div></div><div class="section" id="sec-sync"><div class="section-grid"><div class="panel wide"><h2><span class="dot blue"></span>数据同步 — r10_mixed 本地 ↔ 工作站<span class="badge-slot"><span class="badge green">已同步</span></span></h2><div class="panel-body"><div class="big">已同步 <small>r10_mixed · 本地 ↔ 工作站</small></div><div class="callout ok">✓ r10_mixed 本地与工作站行数、md5 完全一致；r11 使用的就是这个已同步文件。训练集 1166 行 + 验证集 206 行 = 总文件 1372 行，1166 不是总行数。</div><div class="table-wrap"><table class="sync-table"><thead><tr><th>位置</th><th class="r">行数</th><th>md5</th><th class="r">缺失 bev</th><th class="r">大小</th><th>mtime</th></tr></thead><tbody><tr><td class="name">本地 data/sft/r10_mixed.jsonl</td><td class="r num">1372</td><td class="mono">2584fce2343a6467dfcc32d8581044f1</td><td class="r num">0</td><td class="r num">1.0 MiB</td><td class="mono">2026-12-01 03:17:42</td></tr><tr><td class="name">工作站 $WS/sft_data/r10_mixed.jsonl</td><td class="r num">1372</td><td class="mono">2584fce2343a6467dfcc32d8581044f1</td><td class="r num">0</td><td class="r num">1.0 MiB</td><td class="mono">2026-12-01 03:17:42</td></tr></tbody></table></div><div style="margin-top:12px"><span class="badge yellow">本地未同步</span> <span class="dim">S2 扩展 / r12 种子</span></div><div class="callout warn"><b>S2 扩展 = 本地未同步的 r12 种子</b>：当前已通过 55 个 case / 30585 帧，产生 6151 个 .pt。工作站目录状态：本地未同步（远端 .pt=0）。这些数据不属于 r11，也尚未进入 r10_mixed。</div><div class="metric"><span class="k">本地 r10 数据源</span><span class="v num">/home/husky/IdeaProjects/ivfc2026/Open_Docker/data/sft/r10_mixed.jsonl</span></div><div class="metric"><span class="k">工作站 r10 数据源</span><span class="v num">/home/root1/桌面/autocar/Open_Docker/sft_data/r10_mixed.jsonl</span></div><div class="metric"><span class="k">本地 S2 扩展目录</span><span class="v num">/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/runs/high-quality-s2-expand</span></div><div class="metric"><span class="k">工作站 S2 副本</span><span class="v num">null（未同步）</span></div><div class="metric"><span class="k">校验时间</span><span class="v num">2026-12-02 00:12:59</span></div><div class="sources"><div class="src-row"><span>本地数据时间</span><code>2026-12-01 03:17:42</code></div><div class="src-row"><span>远端数据时间</span><code>2026-12-01 03:17:42</code></div><div class="src-row"><span>远端 SSH</span><code>root1@192.168.50.2</code></div><div class="src-row"><span>校验方式</span><code>行数 + md5 + 缺失 bev_feature</code></div></div></div></div><div class="panel"><h2><span class="dot blue"></span>r11 数据口径<span class="badge-slot"></span></h2><div class="panel-body"><div class="metric"><span class="k">训练数据文件</span><span class="v num">/home/root1/桌面/autocar/Open_Docker/sft_data/r12_mixed.jsonl</span></div><div class="metric"><span class="k">总行数</span><span class="v num">9127</span></div><div class="metric"><span class="k">train_rows</span><span class="v num">8844</span></div><div class="metric"><span class="k">val_rows</span><span class="v num">283</span></div><div class="metric"><span class="k">val cases</span><span class="v num">S2-0035, S2-0122, S2-0153</span></div><div class="metric"><span class="k">r11 是否使用 S2 扩展</span><span class="v num">否 · 使用已同步的 r10_mixed</span></div><div class="metric"><span class="k">S2 扩展用途</span><span class="v num">r12 种子 · 本地未同步</span></div><div class="metric"><span class="k">口径说明</span><span class="v num">1166 是训练 split，不是总数据行数 1372</span></div><div class="sources"><div class="src-row"><span>配置</span><code>/home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/train/configs/ivfc_sft_r12.yaml</code></div><div class="src-row"><span>训练日志</span><code>/home/root1/桌面/autocar/Open_Docker/sft_train_r12.log</code></div><div class="src-row"><span>更新时间</span><code>2026-12-01 22:59:55</code></div></div></div></div><div class="panel"><h2><span class="dot blue"></span>S2 扩展（r12 种子）<span class="badge-slot"></span></h2><div class="panel-body"><div class="metric"><span class="k">目录</span><span class="v num">/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/runs/high-quality-s2-expand</span></div><div class="metric"><span class="k">已通过 case</span><span class="v num">55 / 109</span></div><div class="metric"><span class="k">通过帧数</span><span class="v num">30585</span></div><div class="metric"><span class="k">特征 .pt</span><span class="v num">6151 个 · 18.0 GiB</span></div><div class="metric"><span class="k">工作站副本</span><span class="v num">不存在</span></div><div class="metric"><span class="k">状态</span><span class="v num">本地未同步 · 不参与 r11</span></div><div class="sources"><div class="src-row"><span>远端 S2 目录</span><code>/home/root1/桌面/autocar/Open_Docker/autopilot_collect/runs/high-quality-s2-expand</code></div><div class="src-row"><span>校验时间</span><code>2026-12-02 00:12:59</code></div></div></div></div></div></div><div class="section" id="sec-resources"><div class="section-grid"><div class="panel wide"><h2><span class="dot blue"></span>工作站资源 — GPU / 显存 / CPU / 内存（只读 ssh）<span class="badge-slot"></span></h2><div class="panel-body"><div class="trend-wrap"><svg id="trend" class="trend-svg" viewBox="0 0 900 210" preserveAspectRatio="none" aria-label="资源趋势折线图"></svg><div class="legend" id="legend"></div><div class="trend-note">最近 60 个采样点（约 2 分钟）· localStorage 持久化 · 每 2 秒追加当前值</div></div><div class="metric"><span class="k">GPU 利用率</span><span class="v num">95%</span></div><div class="metric"><span class="k">GPU 显存</span><span class="v num">18804 / 24576 MiB (77%)</span></div><div class="metric"><span class="k">CPU load (1/5/15m)</span><span class="v num">4.15, 4.43, 4.78</span></div><div class="metric"><span class="k">CPU 核心 / 估算占用</span><span class="v num">8 核 / 52%</span></div><div class="metric"><span class="k">内存 used / total</span><span class="v num">21Gi / 62Gi</span></div><div class="metric"><span class="k">内存占用率</span><span class="v num">34%</span></div><div class="metric"><span class="k">工作站根盘 /</span><span class="v num">/dev/sda2       234G  172G   50G   78% /</span></div><div class="metric"><span class="k">工作站数据盘</span><span class="v num">/dev/sda2       234G  172G   50G   78% /</span></div><div class="metric"><span class="k">训练 JSONL 所在盘</span><span class="v num">/dev/sda2       234G  172G   50G   78% /</span></div><div class="metric"><span class="k">本机磁盘</span><span class="v num">/dev/nvme1n1p2  684G  439G  211G   68% /</span></div></div></div><div class="panel"><h2><span class="dot blue"></span>进程<span class="badge-slot"></span></h2><div class="panel-body"><div class="metric"><span class="k">r11 进程</span><span class="v num">未运行 · pid null</span></div><div class="metric"><span class="k">运行时长</span><span class="v num">null</span></div><div class="metric"><span class="k">CPU / RSS</span><span class="v num">null / null</span></div><div class="metric"><span class="k">S2 采集服务</span><span class="v num">failed · 失败</span></div><div class="metric"><span class="k">keepawake</span><span class="v num">inactive</span></div><div class="sources"><div class="src-row"><span>数据源</span><code>nvidia-smi / free / df / uptime / ps</code></div><div class="src-row"><span>SSH</span><code>root1@192.168.50.2</code></div><div class="src-row"><span>更新时间</span><code>2026-12-02 00:12:59</code></div></div></div></div></div></div>
+ </div></main></div>
+ <div class="statusbar"><span class="ok">● 数据源已连接（只读）</span>
+ <span>本地: /home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/collect_s2_expand.log</span>
+ <span>工作站: /home/root1/桌面/autocar/Open_Docker · ssh root1@192.168.50.2</span>
+ <span>原则: 行数/md5 校验 · 缺失写 null · 不用旧 run 冒充当前</span>
+ <span class="spacer"></span><span>刷新: 2s · 2026-12-02 00:12:59</span></div>
+ </div><script id="curve-data" type="application/json">{"default":"r11","runs":{"r8":{"points":[{"step":20,"epoch":1,"ce":17.8848,"l1":0.5022,"loss":18.3869},{"step":40,"epoch":1,"ce":13.4258,"l1":0.8206,"loss":14.2463},{"step":60,"epoch":1,"ce":13.2852,"l1":0.8196,"loss":14.1048},{"step":80,"epoch":1,"ce":17.7773,"l1":0.6274,"loss":18.4047},{"step":100,"epoch":1,"ce":17.5215,"l1":0.8102,"loss":18.3317},{"step":120,"epoch":1,"ce":12.0371,"l1":0.7922,"loss":12.8293},{"step":140,"epoch":1,"ce":12.0815,"l1":0.5492,"loss":12.6307},{"step":160,"epoch":1,"ce":11.9272,"l1":0.6692,"loss":12.5965},{"step":180,"epoch":1,"ce":11.7866,"l1":0.5263,"loss":12.3129},{"step":200,"epoch":1,"ce":16.5176,"l1":0.6825,"loss":17.2001},{"step":220,"epoch":1,"ce":11.4716,"l1":0.3644,"loss":11.836},{"step":240,"epoch":1,"ce":16.3262,"l1":0.5654,"loss":16.8916},{"step":260,"epoch":1,"ce":10.9878,"l1":0.424,"loss":11.4117},{"step":280,"epoch":1,"ce":15.1445,"l1":0.7094,"loss":15.854},{"step":300,"epoch":1,"ce":10.9639,"l1":0.1683,"loss":11.1322},{"step":320,"epoch":1,"ce":10.5406,"l1":0.2954,"loss":10.8361},{"step":340,"epoch":1,"ce":13.8887,"l1":0.6872,"loss":14.5759},{"step":360,"epoch":1,"ce":13.7705,"l1":0.6472,"loss":14.4177},{"step":380,"epoch":1,"ce":12.8262,"l1":0.811,"loss":13.6372},{"step":400,"epoch":1,"ce":9.4063,"l1":0.2575,"loss":9.6638},{"step":420,"epoch":1,"ce":8.8317,"l1":0.2802,"loss":9.1118},{"step":440,"epoch":1,"ce":8.386,"l1":0.1821,"loss":8.5681},{"step":460,"epoch":1,"ce":7.8755,"l1":0.152,"loss":8.0275},{"step":480,"epoch":1,"ce":8.1533,"l1":0.287,"loss":8.4403},{"step":500,"epoch":1,"ce":9.5859,"l1":0.8827,"loss":10.4686},{"step":520,"epoch":1,"ce":9.4194,"l1":0.7875,"loss":10.2069},{"step":540,"epoch":1,"ce":6.9361,"l1":0.1271,"loss":7.0632},{"step":560,"epoch":1,"ce":8.5298,"l1":0.8872,"loss":9.4169},{"step":580,"epoch":1,"ce":5.2846,"l1":0.1529,"loss":5.4375},{"step":600,"epoch":1,"ce":6.9731,"l1":1.0236,"loss":7.9967},{"step":620,"epoch":1,"ce":6.1277,"l1":0.2722,"loss":6.3999},{"step":640,"epoch":1,"ce":4.3925,"l1":0.2102,"loss":4.6026},{"step":660,"epoch":1,"ce":5.4599,"l1":0.7877,"loss":6.2476},{"step":680,"epoch":1,"ce":4.908,"l1":0.8049,"loss":5.7129},{"step":700,"epoch":1,"ce":4.6431,"l1":0.6916,"loss":5.3346},{"step":720,"epoch":1,"ce":4.1445,"l1":0.6193,"loss":4.7638},{"step":740,"epoch":1,"ce":3.7109,"l1":0.9422,"loss":4.6531},{"step":760,"epoch":1,"ce":3.4519,"l1":0.8254,"loss":4.2773},{"step":780,"epoch":1,"ce":2.1614,"l1":0.0637,"loss":2.2251},{"step":800,"epoch":1,"ce":2.8624,"l1":0.7716,"loss":3.634},{"step":820,"epoch":1,"ce":2.5488,"l1":0.7506,"loss":3.2994},{"step":840,"epoch":1,"ce":2.418,"l1":0.8025,"loss":3.2204},{"step":860,"epoch":1,"ce":2.1328,"l1":0.1309,"loss":2.2638},{"step":880,"epoch":1,"ce":2.4889,"l1":0.0993,"loss":2.5882},{"step":900,"epoch":1,"ce":1.7334,"l1":0.8696,"loss":2.603},{"step":920,"epoch":1,"ce":1.5732,"l1":0.055,"loss":1.6282},{"step":940,"epoch":1,"ce":1.119,"l1":0.7784,"loss":1.8974},{"step":960,"epoch":1,"ce":1.2722,"l1":0.9053,"loss":2.1776},{"step":980,"epoch":1,"ce":2.009,"l1":0.1043,"loss":2.1133},{"step":1000,"epoch":1,"ce":1.1919,"l1":0.0566,"loss":1.2485},{"step":1020,"epoch":1,"ce":4.2714,"l1":0.4543,"loss":4.7256},{"step":1040,"epoch":1,"ce":1.4399,"l1":0.0665,"loss":1.5064},{"step":1060,"epoch":1,"ce":0.802,"l1":0.0312,"loss":0.8332},{"step":1080,"epoch":1,"ce":1.0657,"l1":0.7784,"loss":1.8441},{"step":1100,"epoch":1,"ce":1.0811,"l1":0.7992,"loss":1.8802},{"step":1120,"epoch":1,"ce":0.6726,"l1":0.0719,"loss":0.7445},{"step":1140,"epoch":1,"ce":1.1685,"l1":0.3671,"loss":1.5355},{"step":1160,"epoch":1,"ce":1.7876,"l1":0.1687,"loss":1.9563},{"step":1180,"epoch":1,"ce":0.6096,"l1":0.0803,"loss":0.6899},{"step":1200,"epoch":1,"ce":0.6201,"l1":0.0822,"loss":0.7023},{"step":1220,"epoch":1,"ce":0.6174,"l1":0.0685,"loss":0.686},{"step":1240,"epoch":1,"ce":0.5834,"l1":0.1113,"loss":0.6947},{"step":1260,"epoch":1,"ce":1.0376,"l1":0.7441,"loss":1.7817},{"step":1280,"epoch":1,"ce":0.9265,"l1":0.8079,"loss":1.7343},{"step":1300,"epoch":1,"ce":0.9678,"l1":0.9092,"loss":1.877},{"step":1320,"epoch":1,"ce":0.8073,"l1":0.8193,"loss":1.6266},{"step":1340,"epoch":1,"ce":1.0095,"l1":0.8045,"loss":1.814},{"step":1360,"epoch":1,"ce":0.855,"l1":0.3723,"loss":1.2272}],"val":[],"latest":{"step":1360,"epoch":1,"ce":0.855,"l1":0.3723,"loss":1.2272},"best_val":null,"current_val":null,"points_count":68,"val_count":0,"source":"/home/husky/IdeaProjects/ivfc2026/docs/training_steps.csv · r8 68 点 · 到 step 1360","status":"CSV 历史","val_source":"/home/root1/桌面/autocar/Open_Docker/sft_train_r8.log"},"r10":{"points":[],"val":[],"latest":null,"best_val":null,"current_val":null,"points_count":0,"val_count":0,"source":"/home/root1/桌面/autocar/Open_Docker/sft_train_r10.log · 0 点","status":"历史日志","val_source":"/home/root1/桌面/autocar/Open_Docker/sft_train_r10.log"},"r11":{"points":[{"step":20,"epoch":1,"ce":3.7502,"l1":0.17,"loss":3.9203},{"step":40,"epoch":1,"ce":3.2549,"l1":0.0979,"loss":3.3528},{"step":60,"epoch":1,"ce":2.5789,"l1":0.1652,"loss":2.7441},{"step":80,"epoch":1,"ce":2.8098,"l1":0.5685,"loss":3.3783},{"step":100,"epoch":1,"ce":2.6582,"l1":0.7574,"loss":3.4155},{"step":120,"epoch":1,"ce":1.0326,"l1":0.1092,"loss":1.1418},{"step":140,"epoch":1,"ce":0.791,"l1":0.1209,"loss":0.9119},{"step":160,"epoch":1,"ce":2.1074,"l1":0.2993,"loss":2.4067},{"step":180,"epoch":1,"ce":0.5396,"l1":0.1303,"loss":0.67},{"step":200,"epoch":1,"ce":0.4857,"l1":0.1499,"loss":0.6355},{"step":220,"epoch":1,"ce":0.3587,"l1":0.0447,"loss":0.4035},{"step":240,"epoch":1,"ce":0.4515,"l1":0.0863,"loss":0.5379},{"step":260,"epoch":1,"ce":0.3026,"l1":0.0499,"loss":0.3525},{"step":280,"epoch":1,"ce":3.9342,"l1":0.1011,"loss":4.0354},{"step":300,"epoch":1,"ce":0.2923,"l1":0.058,"loss":0.3503},{"step":320,"epoch":1,"ce":2.972,"l1":0.6313,"loss":3.6033},{"step":340,"epoch":1,"ce":0.2753,"l1":0.0606,"loss":0.3359},{"step":360,"epoch":1,"ce":0.2885,"l1":0.0567,"loss":0.3451},{"step":380,"epoch":1,"ce":4.569,"l1":0.0436,"loss":4.6126},{"step":400,"epoch":1,"ce":4.2539,"l1":0.0772,"loss":4.3312},{"step":420,"epoch":1,"ce":2.9596,"l1":0.7314,"loss":3.691},{"step":440,"epoch":1,"ce":0.2438,"l1":0.0558,"loss":0.2996},{"step":460,"epoch":1,"ce":0.281,"l1":0.0422,"loss":0.3232},{"step":480,"epoch":1,"ce":0.3152,"l1":0.0498,"loss":0.3651},{"step":500,"epoch":1,"ce":2.0587,"l1":0.938,"loss":2.9967},{"step":520,"epoch":1,"ce":0.2313,"l1":0.0353,"loss":0.2666},{"step":540,"epoch":1,"ce":0.2104,"l1":0.0969,"loss":0.3072},{"step":560,"epoch":1,"ce":0.2695,"l1":0.1459,"loss":0.4154},{"step":580,"epoch":1,"ce":0.2401,"l1":0.2146,"loss":0.4547},{"step":600,"epoch":1,"ce":0.1923,"l1":0.1982,"loss":0.3905},{"step":620,"epoch":1,"ce":0.2136,"l1":0.1185,"loss":0.332},{"step":640,"epoch":1,"ce":0.2935,"l1":0.0989,"loss":0.3924},{"step":660,"epoch":1,"ce":0.2211,"l1":0.1344,"loss":0.3554},{"step":680,"epoch":1,"ce":0.283,"l1":0.0774,"loss":0.3604},{"step":700,"epoch":1,"ce":1.9066,"l1":0.8342,"loss":2.7409},{"step":720,"epoch":1,"ce":0.39,"l1":0.6272,"loss":1.0172},{"step":740,"epoch":1,"ce":0.1799,"l1":0.0514,"loss":0.2313},{"step":760,"epoch":1,"ce":0.1803,"l1":0.0653,"loss":0.2455},{"step":780,"epoch":1,"ce":0.3494,"l1":0.085,"loss":0.4344},{"step":800,"epoch":1,"ce":0.2462,"l1":0.1563,"loss":0.4025},{"step":820,"epoch":1,"ce":0.2052,"l1":0.0509,"loss":0.2561},{"step":840,"epoch":1,"ce":0.2082,"l1":0.0339,"loss":0.2421},{"step":860,"epoch":1,"ce":0.2175,"l1":0.0581,"loss":0.2756},{"step":880,"epoch":1,"ce":0.3951,"l1":0.0505,"loss":0.4457},{"step":900,"epoch":1,"ce":0.1985,"l1":0.045,"loss":0.2434},{"step":920,"epoch":1,"ce":0.2268,"l1":0.1022,"loss":0.329},{"step":940,"epoch":1,"ce":0.2559,"l1":0.7838,"loss":1.0397},{"step":960,"epoch":1,"ce":0.2401,"l1":0.0689,"loss":0.309},{"step":980,"epoch":1,"ce":0.1883,"l1":0.0286,"loss":0.2169},{"step":1000,"epoch":1,"ce":2.0527,"l1":0.7429,"loss":2.7957},{"step":1020,"epoch":1,"ce":2.6042,"l1":0.3724,"loss":2.9766},{"step":1040,"epoch":1,"ce":2.8142,"l1":0.1464,"loss":2.9607},{"step":1060,"epoch":1,"ce":0.2238,"l1":0.0726,"loss":0.2965},{"step":1080,"epoch":1,"ce":1.0899,"l1":0.5602,"loss":1.6502},{"step":1100,"epoch":1,"ce":2.4183,"l1":0.4148,"loss":2.8331},{"step":1120,"epoch":1,"ce":0.1986,"l1":0.0453,"loss":0.244},{"step":1140,"epoch":1,"ce":0.2536,"l1":0.3515,"loss":0.6051},{"step":1160,"epoch":1,"ce":1.4051,"l1":0.2866,"loss":1.6917},{"step":1180,"epoch":2,"ce":0.1879,"l1":0.0869,"loss":0.2748},{"step":1200,"epoch":2,"ce":0.1424,"l1":0.0547,"loss":0.1971},{"step":1220,"epoch":2,"ce":2.0639,"l1":0.064,"loss":2.1279},{"step":1240,"epoch":2,"ce":0.1854,"l1":0.0414,"loss":0.2268},{"step":1260,"epoch":2,"ce":2.7949,"l1":0.0626,"loss":2.8575},{"step":1280,"epoch":2,"ce":4.7357,"l1":1.0941,"loss":5.8298},{"step":1300,"epoch":2,"ce":0.1795,"l1":0.1372,"loss":0.3167},{"step":1320,"epoch":2,"ce":0.1859,"l1":0.0711,"loss":0.257},{"step":1340,"epoch":2,"ce":0.1979,"l1":0.2026,"loss":0.4005},{"step":1360,"epoch":2,"ce":0.2527,"l1":0.1784,"loss":0.4311},{"step":1380,"epoch":2,"ce":2.4733,"l1":0.0721,"loss":2.5454},{"step":1400,"epoch":2,"ce":0.1691,"l1":0.1235,"loss":0.2926},{"step":1420,"epoch":2,"ce":0.187,"l1":0.1386,"loss":0.3256},{"step":1440,"epoch":2,"ce":0.1763,"l1":0.0467,"loss":0.223},{"step":1460,"epoch":2,"ce":3.1445,"l1":0.0303,"loss":3.1748},{"step":1480,"epoch":2,"ce":0.2142,"l1":0.0376,"loss":0.2519},{"step":1500,"epoch":2,"ce":0.1676,"l1":0.0383,"loss":0.2059},{"step":1520,"epoch":2,"ce":0.1824,"l1":0.0615,"loss":0.2439},{"step":1540,"epoch":2,"ce":0.1914,"l1":0.132,"loss":0.3234},{"step":1560,"epoch":2,"ce":0.1695,"l1":0.0359,"loss":0.2054},{"step":1580,"epoch":2,"ce":1.2926,"l1":1.08,"loss":2.3726},{"step":1600,"epoch":2,"ce":0.1566,"l1":0.0502,"loss":0.2068},{"step":1620,"epoch":2,"ce":0.2298,"l1":0.0307,"loss":0.2605},{"step":1640,"epoch":2,"ce":2.3132,"l1":0.4256,"loss":2.7387},{"step":1660,"epoch":2,"ce":1.5306,"l1":0.3542,"loss":1.8848},{"step":1680,"epoch":2,"ce":0.15,"l1":0.0294,"loss":0.1793},{"step":1700,"epoch":2,"ce":0.1699,"l1":0.0677,"loss":0.2376},{"step":1720,"epoch":2,"ce":0.2276,"l1":0.099,"loss":0.3266},{"step":1740,"epoch":2,"ce":0.1548,"l1":0.1101,"loss":0.2648},{"step":1760,"epoch":2,"ce":0.1713,"l1":0.0828,"loss":0.2541},{"step":1780,"epoch":2,"ce":0.7528,"l1":0.6047,"loss":1.3575},{"step":1800,"epoch":2,"ce":1.3204,"l1":0.2183,"loss":1.5387},{"step":1820,"epoch":2,"ce":0.1803,"l1":0.2523,"loss":0.4326},{"step":1840,"epoch":2,"ce":0.1713,"l1":0.0462,"loss":0.2175},{"step":1860,"epoch":2,"ce":0.1773,"l1":0.0486,"loss":0.2259},{"step":1880,"epoch":2,"ce":0.1247,"l1":0.0506,"loss":0.1753},{"step":1900,"epoch":2,"ce":0.1624,"l1":0.0782,"loss":0.2406},{"step":1920,"epoch":2,"ce":0.1288,"l1":0.0638,"loss":0.1926},{"step":1940,"epoch":2,"ce":1.9954,"l1":0.6541,"loss":2.6496},{"step":1960,"epoch":2,"ce":2.8913,"l1":0.0601,"loss":2.9514},{"step":1980,"epoch":2,"ce":0.1198,"l1":0.0372,"loss":0.157},{"step":2000,"epoch":2,"ce":1.2704,"l1":0.2932,"loss":1.5636},{"step":2020,"epoch":2,"ce":0.134,"l1":0.0798,"loss":0.2138},{"step":2040,"epoch":2,"ce":0.1263,"l1":0.0897,"loss":0.216},{"step":2060,"epoch":2,"ce":0.172,"l1":0.0503,"loss":0.2222},{"step":2080,"epoch":2,"ce":1.0699,"l1":0.5589,"loss":1.6288},{"step":2100,"epoch":2,"ce":0.1323,"l1":0.0999,"loss":0.2322},{"step":2120,"epoch":2,"ce":0.1373,"l1":0.0412,"loss":0.1785},{"step":2140,"epoch":2,"ce":0.1193,"l1":0.0498,"loss":0.1691},{"step":2160,"epoch":2,"ce":0.2172,"l1":0.0617,"loss":0.2789},{"step":2180,"epoch":2,"ce":0.1474,"l1":0.2542,"loss":0.4017},{"step":2200,"epoch":2,"ce":0.1386,"l1":0.0406,"loss":0.1792},{"step":2220,"epoch":2,"ce":0.1335,"l1":0.0634,"loss":0.1969},{"step":2240,"epoch":2,"ce":0.1438,"l1":0.0489,"loss":0.1928},{"step":2260,"epoch":2,"ce":0.1329,"l1":0.0477,"loss":0.1806},{"step":2280,"epoch":2,"ce":0.1254,"l1":0.0657,"loss":0.1911},{"step":2300,"epoch":2,"ce":0.154,"l1":0.0667,"loss":0.2207},{"step":2320,"epoch":2,"ce":0.1281,"l1":0.1064,"loss":0.2344}],"val":[{"epoch":1,"n":206,"ce":0.2562,"l1":0.1314,"loss":0.3877},{"epoch":2,"n":206,"ce":0.1793,"l1":0.125,"loss":0.3042}],"latest":{"step":2320,"epoch":2,"ce":0.1281,"l1":0.1064,"loss":0.2344},"best_val":{"epoch":2,"n":206,"ce":0.1793,"l1":0.125,"loss":0.3042},"current_val":{"epoch":2,"n":206,"ce":0.1793,"l1":0.125,"loss":0.3042},"points_count":116,"val_count":2,"source":"/home/root1/桌面/autocar/Open_Docker/sft_train_r11.log · 116 点","status":"已完成","val_source":"/home/root1/桌面/autocar/Open_Docker/sft_train_r11.log"}},"csv":{"path":"/home/husky/IdeaProjects/ivfc2026/docs/training_steps.csv","rows":2789,"runs":{"r1":11,"r2":804,"r3":804,"r4":804,"r5":4,"r6_try":12,"r6_auto":59,"r7":223,"r8":68},"mtime":1796056788.6303918}}</script>
+ <script>var CURRENT={"epoch": 2, "n": 206, "ce": 0.1793, "l1": 0.125, "loss": 0.3042};
+var HISTORY_KEY='ivfc_local_trend_v2';
+var SECTION_KEY='ivfc_local_section_v2';
+function safeGet(k,fb){try{var v=localStorage.getItem(k);return v?JSON.parse(v):fb;}catch(e){return fb;}}
+function safeSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+function safeSetStr(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+
+var KEYS=['gpu','vram','cpu','ram'];
+var hist=safeGet(HISTORY_KEY,null);
+if(!hist||typeof hist!=='object')hist={};
+KEYS.forEach(function(k){
+  if(!Array.isArray(hist[k]))hist[k]=[];
+  var v=Number(CURRENT[k]); if(!isFinite(v))v=0;
+  hist[k].push(Math.max(0,Math.min(100,v)));
+  if(hist[k].length>60)hist[k]=hist[k].slice(-60);
+});
+safeSet(HISTORY_KEY,hist);
+
+function drawTrend(){
+  var svg=document.getElementById('trend');if(!svg)return;
+  var W=900,H=210,s='';
+  var colors={gpu:'#56d364',vram:'#79b8ff',cpu:'#e3b341',ram:'#bc8cff'};
+  var names={gpu:'GPU 利用率',vram:'显存占用',cpu:'CPU',ram:'内存'};
+  for(var g=0;g<=100;g+=25){var y=H-(g/100)*H;
+    s+='<line x1="0" y1="'+y+'" x2="'+W+'" y2="'+y+'" stroke="#2d323a" stroke-width="1"/>';
+    s+='<text x="4" y="'+(y-4)+'" fill="#626d7b" font-size="10">'+g+'%</text>';}
+  KEYS.forEach(function(k){
+    var a=hist[k]||[];if(!a.length)return;
+    var pts=a.map(function(v,i){var x=a.length===1?0:(i*W/(a.length-1));
+      return x.toFixed(1)+','+(H-(v/100)*H).toFixed(1);}).join(' ');
+    s+='<polyline points="'+pts+'" fill="none" stroke="'+colors[k]+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+  });
+  svg.innerHTML=s;
+  var lg=document.getElementById('legend');
+  if(lg)lg.innerHTML=KEYS.map(function(k){return '<span><i style="background:'+colors[k]+'"></i>'+names[k]+' '+Math.round(CURRENT[k])+'% ('+((hist[k]||[]).length)+' 点)</span>';}).join('');
+}
+drawTrend();
+
+(function(){
+  var secs=[].slice.call(document.querySelectorAll('.section'));
+  var navs=[].slice.call(document.querySelectorAll('.nav'));
+  window.showSection=function(id,remember){
+    var ok=false;
+    secs.forEach(function(s){var on=s.id==='sec-'+id;s.classList.toggle('active',on);if(on)ok=true;});
+    navs.forEach(function(n){n.classList.toggle('active',n.getAttribute('data-sec')===id);});
+    if(ok&&remember!==false)safeSetStr(SECTION_KEY,id);
+  };
+  navs.forEach(function(n){n.addEventListener('click',function(){showSection(n.getAttribute('data-sec'));});});
+  var saved=null;try{saved=localStorage.getItem(SECTION_KEY);}catch(e){}
+  showSection(saved||'overview');
+})();
+
+window.copyText=function(text,btn){
+  function finish(ok){
+    if(!btn)return;
+    if(!btn.dataset.orig)btn.dataset.orig=btn.textContent;
+    btn.textContent=ok?'已复制 ✓':'复制失败';
+    btn.classList.add('copied');
+    setTimeout(function(){btn.textContent=btn.dataset.orig;btn.classList.remove('copied');},1400);
+  }
+  function fallback(){
+    try{
+      var ta=document.createElement('textarea');ta.value=text;
+      ta.style.position='fixed';ta.style.top='-9999px';document.body.appendChild(ta);
+      ta.focus();ta.select();var ok=document.execCommand('copy');
+      document.body.removeChild(ta);finish(ok);
+    }catch(e){finish(false);}
+  }
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){finish(true);},fallback);
+  }else fallback();
+};
+
+// SKIP_JS_START 本地采集跳过按钮（只在本地面板保留；工作站面板生成时会整段剥除）
+(function(){
+  var btn=document.getElementById('skip-case-btn');
+  if(!btn)return;
+  var note=document.getElementById('skip-note');
+  var PEND_KEY='ivfc_skip_pending_v1', RES_KEY='ivfc_skip_result_v1', TTL=20000;
+  function setNote(text,color){if(note){note.textContent=text;note.style.color=color||'#c99';}}
+  function arm(){
+    btn.classList.add('armed');
+    btn.textContent='⚠ 再次点击确认跳过';
+    safeSet(PEND_KEY,{case:btn.getAttribute('data-case'),ts:Date.now()});
+    setNote('第一次点击：待确认（20 秒内有效，页面刷新不会丢失）。','#ffd77a');
+  }
+  function disarm(){
+    btn.classList.remove('armed');
+    btn.textContent='⏭ 跳过当前 case';
+    try{localStorage.removeItem(PEND_KEY);}catch(e){}
+  }
+  var pend=safeGet(PEND_KEY,null);
+  if(pend&&pend.case===btn.getAttribute('data-case')&&Date.now()-pend.ts<TTL)arm();else disarm();
+  var last=safeGet(RES_KEY,null);
+  if(last&&Date.now()-last.ts<12000)setNote(last.text,String(last.text).indexOf('已跳过')===0?'#7ee787':'#ff9b9b');
+  btn.addEventListener('click',function(){
+    if(btn.disabled)return;
+    if(!btn.classList.contains('armed')){arm();return;}
+    if(!window.confirm('确定跳过当前 case '+(btn.getAttribute('data-case')||'')+' 吗？\n\n'
+      +'只终止本地采集的这一次 case，主循环会自动继续下一个 case；不会影响工作站。')){
+      disarm();setNote('已取消跳过','#8b97a8');return;
+    }
+    btn.disabled=true;setNote('正在请求本地跳过服务…','#9ecbff');
+    fetch('http://127.0.0.1:8765/api/skip',{method:'POST',cache:'no-store',credentials:'omit'})
+      .then(function(r){return r.json();})
+      .then(function(d){
+        if(d&&d.ok){
+          var t='已跳过 '+d.case+' · '+(d.summary||'');
+          safeSet(RES_KEY,{text:t,ts:Date.now()});setNote(t,'#7ee787');
+        }else{
+          var e='跳过失败：'+((d&&d.error)||'服务无响应');
+          safeSet(RES_KEY,{text:e,ts:Date.now()});setNote(e,'#ff9b9b');
+        }
+        disarm();
+      })
+      .catch(function(err){
+        var t='跳过服务不可用（ivfc-skip-server.service 是否在运行？）：'+err.message;
+        safeSet(RES_KEY,{text:t,ts:Date.now()});setNote(t,'#ff9b9b');disarm();
+      })
+      .finally(function(){btn.disabled=false;});
+  });
+})();
+// SKIP_JS_END
+
+// ---- 训练曲线：纯 Canvas，无外部依赖 ----
+var CURVES_DATA=null;
+var CURVE_RUN='r11';
+function curveSetText(id,text){
+  var el=document.getElementById(id); if(el)el.textContent=text;
+}
+function fmtCurve(v,axis){
+  if(v===null||v===undefined||!isFinite(v))return 'null';
+  var a=Math.abs(v);
+  if(axis){
+    if(a>=100)return v.toFixed(0);
+    if(a>=10)return v.toFixed(1);
+    if(a>=1)return v.toFixed(2);
+    return v.toFixed(3);
+  }
+  if(a>=100)return v.toFixed(2);
+  return v.toFixed(4);
+}
+function curveLatestText(d){
+  if(!d||!d.latest)return 'null';
+  var p=d.latest;
+  return 'step '+p.step+' · CE '+fmtCurve(p.ce)+' · L1 '+fmtCurve(p.l1)+' · loss '+fmtCurve(p.loss);
+}
+function curveBestText(d){
+  if(!d||!d.best_val)return 'null';
+  var p=d.best_val;
+  return 'CE '+fmtCurve(p.ce)+' · L1 '+fmtCurve(p.l1)+' · loss '+fmtCurve(p.loss)+
+         ' · epoch '+p.epoch+' · n='+p.n;
+}
+function curveCurrentText(d){
+  if(!d||!d.current_val)return 'null';
+  var p=d.current_val;
+  return 'CE '+fmtCurve(p.ce)+' / L1 '+fmtCurve(p.l1)+'（epoch '+p.epoch+' · n='+p.n+'）';
+}
+function updateCurveSummary(run){
+  var d=CURVES_DATA&&CURVES_DATA.runs?CURVES_DATA.runs[run]:null;
+  curveSetText('curve-latest',curveLatestText(d));
+  curveSetText('curve-best-val',curveBestText(d));
+  curveSetText('curve-current-val',curveCurrentText(d));
+  curveSetText('curve-run-status',d?d.status:'null');
+  curveSetText('curve-count',d?(d.points_count+' 训练步 · '+d.val_count+' val'):'null');
+  curveSetText('curve-source',d?d.source:'null');
+  curveSetText('curve-val-source',d?d.val_source:'null');
+  ['ce','l1','loss'].forEach(function(key){
+    var p=d&&d.latest;
+    curveSetText('curve-foot-'+key,p?('latest step '+p.step+' = '+fmtCurve(p[key])):'no data');
+  });
+}
+function drawCurveChart(key,label,color,data){
+  var canvas=document.querySelector('canvas[data-chart="'+key+'"]');
+  if(!canvas)return;
+  var rect=canvas.getBoundingClientRect();
+  var W=Math.max(240,Math.round(rect.width||canvas.parentElement.clientWidth||300));
+  var H=Math.round(rect.height||190);
+  var dpr=Math.min(2,window.devicePixelRatio||1);
+  canvas.width=W*dpr; canvas.height=H*dpr;
+  var ctx=canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+
+  var pts=(data&&data.points?data.points:[]).filter(function(p){
+    return p&&isFinite(p[key]);
+  });
+  if(!pts.length){
+    ctx.fillStyle='#6f7b8a';ctx.font='11px Consolas,monospace';
+    ctx.fillText('no data',12,22);
+    return;
+  }
+  var m={l:48,r:12,t:16,b:24};
+  var xmax=0,ymin=Infinity,ymax=-Infinity;
+  pts.forEach(function(p){
+    if(p.step>xmax)xmax=p.step;
+    var v=Number(p[key]);
+    if(v<ymin)ymin=v;
+    if(v>ymax)ymax=v;
+  });
+  if(!isFinite(ymin)||!isFinite(ymax))return;
+  var dataMin=ymin;
+  var pad=(ymax-ymin)*0.08;
+  if(pad<=0)pad=Math.max(0.001,Math.abs(ymax)*0.1);
+  ymin-=pad; ymax+=pad;
+  if(dataMin>=0)ymin=0;
+  else if(ymin>0&&ymin<ymax*0.2)ymin=0;
+  var xspan=xmax||1;
+  var yspan=(ymax-ymin)||1;
+  function X(v){return m.l+(v/xspan)*(W-m.l-m.r);}
+  function Y(v){return m.t+(ymax-v)/yspan*(H-m.t-m.b);}
+
+  ctx.font='9px Consolas,"Cascadia Mono",monospace';
+  ctx.textBaseline='middle';
+  for(var i=0;i<=4;i++){
+    var v=ymin+yspan*i/4;
+    var y=Y(v);
+    ctx.strokeStyle='#2d323a';ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(m.l,y);ctx.lineTo(W-m.r,y);ctx.stroke();
+    ctx.fillStyle='#727f8f';ctx.textAlign='right';
+    ctx.fillText(fmtCurve(v,true),m.l-6,y);
+  }
+  ctx.textAlign='center';ctx.textBaseline='top';
+  for(var j=0;j<=4;j++){
+    var xv=xspan*j/4;
+    var x=X(xv);
+    ctx.fillStyle='#727f8f';
+    ctx.fillText(String(Math.round(xv)),x,H-m.b+6);
+  }
+  // 横轴即 step；不额外画文字，避免与最右侧刻度重叠。
+
+  // epoch 分界线
+  var prevEpoch=null;
+  pts.forEach(function(p){
+    if(prevEpoch!==null&&p.epoch!==prevEpoch){
+      var x=X(p.step);
+      ctx.strokeStyle='#3b4350';ctx.setLineDash([3,4]);ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(x,m.t);ctx.lineTo(x,H-m.b);ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle='#6f7b8a';ctx.textAlign='left';ctx.textBaseline='top';
+      ctx.fillText('ep'+p.epoch,x+3,m.t-1);
+    }
+    prevEpoch=p.epoch;
+  });
+
+  ctx.beginPath();
+  pts.forEach(function(p,i){
+    var x=X(p.step),y=Y(Number(p[key]));
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  });
+  ctx.strokeStyle=color;ctx.lineWidth=2;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke();
+
+  if(pts.length<=180){
+    ctx.fillStyle=color;ctx.globalAlpha=0.55;
+    pts.forEach(function(p){ctx.beginPath();ctx.arc(X(p.step),Y(Number(p[key])),1.7,0,Math.PI*2);ctx.fill();});
+    ctx.globalAlpha=1;
+  }
+  var last=pts[pts.length-1];
+  var lx=X(last.step),ly=Y(Number(last[key]));
+  ctx.fillStyle=color;ctx.beginPath();ctx.arc(lx,ly,3.2,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#e8eef5';ctx.font='10px Consolas,monospace';ctx.textAlign='right';
+  ctx.textBaseline='bottom';
+  var labelText=fmtCurve(last[key]);
+  var lx2=Math.min(W-m.r,Math.max(m.l+30,lx));
+  ctx.fillText(labelText,lx2,Math.max(12,ly-6));
+}
+function drawCurveRun(run){
+  if(!CURVES_DATA||!CURVES_DATA.runs||!CURVES_DATA.runs[run])run=CURVES_DATA?CURVES_DATA.default:'r11';
+  CURVE_RUN=run;
+  var d=CURVES_DATA.runs[run];
+  var tabs=document.querySelectorAll('.run-btn[data-run]');
+  for(var i=0;i<tabs.length;i++){
+    var on=tabs[i].getAttribute('data-run')===run;
+    tabs[i].classList.toggle('active',on);
+    tabs[i].setAttribute('aria-pressed',on?'true':'false');
+  }
+  updateCurveSummary(run);
+  drawCurveChart('ce','CE','#79b8ff',d);
+  drawCurveChart('l1','L1','#e3b341',d);
+  drawCurveChart('loss','loss','#ff8b8b',d);
+  safeSetStr('ivfc_curve_run_v1',run);
+}
+window.drawCurveRun=drawCurveRun;
+(function(){
+  var node=document.getElementById('curve-data');if(!node)return;
+  try{CURVES_DATA=JSON.parse(node.textContent);}catch(e){CURVES_DATA=null;}
+  if(!CURVES_DATA)return;
+  var tabs=document.querySelectorAll('.run-btn[data-run]');
+  for(var i=0;i<tabs.length;i++){
+    tabs[i].addEventListener('click',function(){
+      drawCurveRun(this.getAttribute('data-run'));
+    });
+  }
+  var saved=null;try{saved=localStorage.getItem('ivfc_curve_run_v1');}catch(e){}
+  var run=(saved&&CURVES_DATA.runs[saved])?saved:(CURVES_DATA.default||'r11');
+  drawCurveRun(run);
+  // 曲线区块默认隐藏时 canvas 宽度为 0；切到 curves 或窗口变化时重绘。
+  var origShow=window.showSection;
+  if(origShow){
+    window.showSection=function(id,remember){
+      origShow(id,remember);
+      if(id==='curves')setTimeout(function(){drawCurveRun(CURVE_RUN);},0);
+    };
+  }
+  var active=document.querySelector('.section.active');
+  if(active&&active.id==='sec-curves')setTimeout(function(){drawCurveRun(CURVE_RUN);},0);
+  var rt=null;
+  window.addEventListener('resize',function(){
+    if(rt)clearTimeout(rt);
+    rt=setTimeout(function(){drawCurveRun(CURVE_RUN);},120);
+  });
+})();
+</script></body></html>

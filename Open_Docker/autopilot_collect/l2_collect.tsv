@@ -1,0 +1,10 @@
+case_id	scene	level	town	category	tags	path	backend
+S1-0032	S1	L2	Town01	S1	scene:S1|L2|Town01	-	basic_agent
+S2-0012	S2	L2	Town03	S2	scene:S2|L2|Town03	-	basic_agent
+S3-0002	S3	L2	Town01	S3	scene:S3|L2|Town01	-	basic_agent
+S4-0002	S4	L2	Town01	S4	scene:S4|L2|Town01	-	basic_agent
+S6-0003	S6	L2	Town03	S6	scene:S6|L2|Town03	-	pure_pursuit
+S7-0057	S7	L2	Town04	S7	scene:S7|L2|Town04	-	basic_agent
+S8-0032	S8	L2	Town01	S8	scene:S8|L2|Town01	-	basic_agent
+S9-0006	S9	L2	Town03	S9	scene:S9|L2|Town03	-	pure_pursuit
+news8-0006	news8	L2	Town03	news8	scene:news8|L2|Town03	-	basic_agent

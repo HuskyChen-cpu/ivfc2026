@@ -1,0 +1,34 @@
+{
+  "source": "huggingface_hf_mirror_api + github_releases_api, checked 2026-12-13",
+  "sparsedrivev2": {
+    "repo": "wenchaosun/SparseDriveV2",
+    "stage1": {
+      "file": "sparsedrive_small_b2d_stage1.pth",
+      "size_bytes": 907962561,
+      "sha256": "2b91f953a71b8c58f98107670f23bda4ab9eaf12d476af897f34f42165a09de2"
+    },
+    "stage2": {
+      "file": "sparsedrive_small_b2d_stage2.pth",
+      "size_bytes": 887103732,
+      "sha256": "f15c889b759734894e6ac906403df55a9973d7e60e3101da3ac71e9091f7b130"
+    },
+    "load_policy": "strict=True in team_code/sparsedrive_b2d_agent.py"
+  },
+  "hipad": {
+    "repo": "nullmax-vision/HiP-AD",
+    "file": "hipad_stage2.pth",
+    "size_bytes": 1173535966,
+    "sha256": "7711b693293533463732d8a3efa8d5148d203344aad727a4661cb84263613956",
+    "url": "https://github.com/nullmax-vision/HiP-AD/releases/download/weighs/hipad_stage2.pth",
+    "http_status": 200,
+    "load_policy": "wrap_fp16_model before load_checkpoint; load_checkpoint default strict=False"
+  },
+  "aligndrive": {
+    "repo": "YanhaoWu/AlignDrive",
+    "google_drive_id": "1Z91nzvlXuyzKPjxyViKjjfYOpq7RbU6t",
+    "url": "https://drive.google.com/file/d/1Z91nzvlXuyzKPjxyViKjjfYOpq7RbU6t/view?usp=drive_link",
+    "size_bytes": null,
+    "sha256": null,
+    "load_policy": "inference_config.py sets strict_checkpoint=True; agent fallback is cfg.get('strict_checkpoint', False)"
+  }
+}

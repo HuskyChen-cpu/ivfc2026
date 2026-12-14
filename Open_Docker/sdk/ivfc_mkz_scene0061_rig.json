@@ -1,0 +1,1829 @@
+{
+  "schema_version": 3,
+  "carla_version": "0.9.16",
+  "vehicle_blueprint": "vehicle.ivfc.mkz_final",
+  "source_scene": "scene-0061",
+  "source_sample_token": "ca9a282c9e77460f8360f564131a8af5",
+  "source_file": "D:\\carlafiles\\carla_nuscenes_scene0061\\config\\scene_0061_rig.json",
+  "source_sha256": "529cda166e6efcec7dceaeca8621b3c84e5d03c710746beea761cb6174635a08",
+  "created_at": "2026-10-20T10:00:56.130279+08:00",
+  "units": {
+    "translation": "meter",
+    "carla_rotation": "degree",
+    "camera_intrinsic": "pixel"
+  },
+  "coordinate_frames": {
+    "nuscenes_ego": "x forward, y left, z up; rear axle center projected onto road",
+    "carla_actor": "x forward, y right, z up; vehicle Actor origin",
+    "location_formula": "p_actor = offset_actor_from_rear_ground + diag(1,-1,1) @ t_nuscenes",
+    "rotation_formula": "R_actor_from_sensorC = diag(1,-1,1) @ R_ego_from_sensorN @ B_sensorN_from_sensorC",
+    "sensor_basis_N_from_C": {
+      "camera": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "lidar": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "radar": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "imu": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "gnss": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    "T_direction": "T_actor_from_sensor_carla maps a CARLA sensor-local XYZ point to vehicle Actor-local XYZ"
+  },
+  "rear_ground_calibration": {
+    "offset_actor_from_rear_ground_m": [
+      -1.393597716302338,
+      -3.2561671134920453e-07,
+      -0.03347555037995776
+    ],
+    "yaw_repeat_span_m": [
+      5.49512969882926e-06,
+      6.210805434845828e-07,
+      1.8101972837358815e-09
+    ],
+    "method": "CARLA 0.9.16; custom vehicle braked on verified horizontal z=0 collision platform; 0 and 37deg headings, last 20 samples averaged after 5 simulation seconds; rear wheels selected by Actor-local X",
+    "wheel_position_api": "physics_control.wheels[].position is WORLD centimeters in this CARLA source; multiply 0.01 then apply inverse Actor transform",
+    "rear_wheel_center_actor_m_reference": [
+      -1.3935968282636886,
+      5.273678464312592e-06,
+      0.321148347578736
+    ],
+    "successfully_recorded_measurements": [
+      {
+        "vehicle_type": "vehicle.ivfc.mkz_final",
+        "initial_yaw": 0,
+        "rear_ground_reference_actor_m": [
+          -1.3936004638671875,
+          -1.5076439606913135e-08,
+          -0.0334755512850564
+        ],
+        "rear_wheel_center_actor_m": [
+          -1.3935968282636886,
+          5.273678464312592e-06,
+          0.321148347578736
+        ]
+      },
+      {
+        "vehicle_type": "vehicle.ivfc.mkz_final",
+        "initial_yaw": 37,
+        "rear_ground_reference_actor_m": [
+          -1.3935949687374887,
+          -6.361569830914959e-07,
+          -0.03347554947485912
+        ],
+        "rear_wheel_center_actor_m": [
+          -1.3935936288715667,
+          1.6060431611286674e-06,
+          0.32114842396371057
+        ]
+      }
+    ],
+    "incomplete_checks": "A later UE crash interrupted the third heading and fresh stock-MKZ comparison; neither is claimed as passed.",
+    "scope": "Level, stationary, current model and physics. Suspension/load can change road-reference Z. Do not reuse for MKZ 2020.",
+    "source_blueprint_asset": "/Game/Carla/Blueprints/Vehicles/LincolnMKZ2017/BP_IVFC_MKZ_FianlVehicle"
+  },
+  "timing": {
+    "target_rates_hz": {
+      "camera": 20,
+      "radar": 20,
+      "lidar": 20,
+      "imu": 20,
+      "gnss": 20
+    },
+    "source_hardware_rates_hz": {
+      "camera": 12,
+      "radar": 13,
+      "lidar": 20,
+      "imu_canbus": 100,
+      "ego_pose_canbus": 50
+    },
+    "world_settings": {
+      "synchronous_mode": true,
+      "fixed_delta_seconds": 0.05,
+      "no_rendering_mode": false
+    },
+    "output_period_seconds": {
+      "camera": 0.05,
+      "radar": 0.05,
+      "lidar": 0.05,
+      "imu": 0.05,
+      "gnss": 0.05
+    },
+    "simulation_frames_per_output": {
+      "camera": 1,
+      "radar": 1,
+      "lidar_complete_sweep": 1,
+      "imu": 1,
+      "gnss": 1
+    },
+    "lidar_delivery": "Existing synchronous world dt=0.05s; native LiDAR samples every world frame at 20Hz and rotates at 20Hz, so each packet covers one full 360deg revolution. listen_rig has one packet per sweep, without multi-frame accumulation.",
+    "callback_protocol": "CARLA Python API measurements; target rates are simulation-time rates, not a wall-clock throughput guarantee.",
+    "source_timestamp_offsets_from_lidar_seconds": {
+      "RADAR_FRONT": 0.016227,
+      "RADAR_FRONT_LEFT": 0.004735,
+      "RADAR_FRONT_RIGHT": -0.008134,
+      "RADAR_BACK_LEFT": 0.020405,
+      "RADAR_BACK_RIGHT": -0.012413,
+      "LIDAR_TOP": 0.0,
+      "CAM_FRONT": -0.035491,
+      "CAM_FRONT_RIGHT": -0.027612,
+      "CAM_BACK_RIGHT": -0.020058,
+      "CAM_BACK": -0.010426,
+      "CAM_BACK_LEFT": -0.000528,
+      "CAM_FRONT_LEFT": -0.043107
+    },
+    "source_channel_timestamp_span_seconds": 0.063512,
+    "warning": "All sensor sampling/output periods match the existing 20Hz synchronous world (0.05s). Existing Radar/IMU startup filtering remains. GPU camera delivery can still lag; align using measurement frame/timestamp rather than callback arrival time.",
+    "native_acquisition_rates_hz": {
+      "camera": 20,
+      "radar": 20,
+      "lidar": 20,
+      "imu": 20,
+      "gnss": 20
+    },
+    "radar_delivery": "Existing synchronous world dt=0.05s; native Radar sensor_tick=0.05 gives one packet per world frame at 20Hz. listen_rig keeps every packet after the unchanged one-sample startup warmup; no temporal downsampling.",
+    "imu_startup": "listen_rig retains the existing two-sample IMU startup filter; steady-state sampling and output are 20Hz, one measurement per 0.05s world frame."
+  },
+  "sources": {
+    "nuscenes_origin": "https://github.com/nutonomy/nuscenes-devkit/issues/161#issuecomment-508015958",
+    "nuscenes_sensor_specs": "https://www.nuscenes.org/nuscenes#data-collection",
+    "carla_sensor_api": "https://carla.readthedocs.io/en/0.9.16/ref_sensors/",
+    "imu_approximate_reference": "https://github.com/nutonomy/nuscenes-devkit/issues/841",
+    "gps_release_scope": "https://github.com/nutonomy/nuscenes-devkit/issues/381",
+    "canbus_data_frames": "https://github.com/nutonomy/nuscenes-devkit/blob/master/python-sdk/nuscenes/can_bus/README.md"
+  },
+  "validation_scope": "Vehicle origin measured in Windows CARLA physics at two headings. All 12 rotations checked against native CARLA transform matrices; camera projection algebra checked numerically. Third heading and fresh stock-MKZ comparison were interrupted by UE crash. No rendered camera imagery, full sensor streams, or Linux runtime tested in this task. 2026-10-27: source-level parameter audit and offline synthetic/image-array checks passed; camera render baseline, Radar acquisition/rate gating and IMU startup filtering updated. No Linux live actors, sensor Doppler or actual rendered images validated.",
+  "sensors": {
+    "RADAR_FRONT": {
+      "type": "radar",
+      "blueprint": "sensor.other.radar",
+      "actor_location_m": [
+        2.018402283697662,
+        -3.2561671134920453e-07,
+        0.46652444962004225
+      ],
+      "carla_rotation_deg": {
+        "pitch": 0.0,
+        "yaw": -0.2,
+        "roll": -0.0
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          0.9999939076577904,
+          0.003490651415223732,
+          0.0,
+          2.018402283697662
+        ],
+        [
+          -0.003490651415223732,
+          0.9999939076577904,
+          0.0,
+          -3.2561671134920453e-07
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.46652444962004225
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        3.412,
+        0.0,
+        0.5
+      ],
+      "source_rotation_wxyz": [
+        0.9999984769132877,
+        0.0,
+        0.0,
+        0.0017453283658983088
+      ],
+      "source_calibrated_sensor_token": "f4d2a6c281f34a7eb8bb033d82321f79",
+      "source_timestamp_us": 1532402927664178,
+      "attributes": {
+        "range": 250.0,
+        "sensor_tick": 0.05,
+        "horizontal_fov": 120.0,
+        "vertical_fov": 20.0,
+        "points_per_second": 1500,
+        "noise_seed": 0
+      },
+      "model_notes": [
+        "Extrinsics follow the supplied calibration. Sampling and output are user-selected 20Hz, one native measurement per existing 0.05s world frame; the Radar.cpp ego-velocity difference interval matches the world interval.",
+        "Keep points_per_second=1500 unchanged: at dt=0.05 this gives 75 attempted rays per native packet. Retain every 20Hz packet after startup, for a nominal 1500 attempted rays/sec in published data. Actual detections can be fewer. These are engineering choices, not ARS408 calibration.",
+        "Native range=250 sets the forward termination plane in this source; oblique traces may exceed 250m radial depth. Apply a depth<=250m filter downstream if strict radial range is required.",
+        "120x20deg is an approximate CARLA envelope. Beam shape, RCS, tracking, uncertainty and nuScenes radar PCD fields are not reproduced.",
+        "Native radial velocity is relative to the moving radar, in m/s; this source makes recession positive and approach negative. It is not nuScenes vx_comp/vy_comp."
+      ],
+      "publish_rate_hz": 20,
+      "callback_policy": {
+        "publish_rate_hz": 20,
+        "warmup_samples": 1,
+        "native_acquisition_rate_hz": 20,
+        "retained_rays_budget_per_second": 1500,
+        "rays_per_retained_packet": 75,
+        "method": "Pass through one native packet per world frame after the unchanged startup warmup; no packet merging, temporal downsampling or Doppler re-encoding."
+      }
+    },
+    "RADAR_FRONT_LEFT": {
+      "type": "radar",
+      "blueprint": "sensor.other.radar",
+      "actor_location_m": [
+        1.028402283697662,
+        -0.8000003256167114,
+        0.7465244496200423
+      ],
+      "carla_rotation_deg": {
+        "pitch": 0.0,
+        "yaw": -88.35999999999999,
+        "roll": -0.0
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          0.028619491372295136,
+          0.9995903784618934,
+          0.0,
+          1.028402283697662
+        ],
+        [
+          -0.9995903784618934,
+          0.028619491372295136,
+          0.0,
+          -0.8000003256167114
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.7465244496200423
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        2.422,
+        0.8,
+        0.78
+      ],
+      "source_rotation_wxyz": [
+        0.7171539204983457,
+        0.0,
+        0.0,
+        0.6969148113750004
+      ],
+      "source_calibrated_sensor_token": "2ee327ac0903407dbb42c754861c1e63",
+      "source_timestamp_us": 1532402927652686,
+      "attributes": {
+        "range": 250.0,
+        "sensor_tick": 0.05,
+        "horizontal_fov": 120.0,
+        "vertical_fov": 20.0,
+        "points_per_second": 1500,
+        "noise_seed": 0
+      },
+      "model_notes": [
+        "Extrinsics follow the supplied calibration. Sampling and output are user-selected 20Hz, one native measurement per existing 0.05s world frame; the Radar.cpp ego-velocity difference interval matches the world interval.",
+        "Keep points_per_second=1500 unchanged: at dt=0.05 this gives 75 attempted rays per native packet. Retain every 20Hz packet after startup, for a nominal 1500 attempted rays/sec in published data. Actual detections can be fewer. These are engineering choices, not ARS408 calibration.",
+        "Native range=250 sets the forward termination plane in this source; oblique traces may exceed 250m radial depth. Apply a depth<=250m filter downstream if strict radial range is required.",
+        "120x20deg is an approximate CARLA envelope. Beam shape, RCS, tracking, uncertainty and nuScenes radar PCD fields are not reproduced.",
+        "Native radial velocity is relative to the moving radar, in m/s; this source makes recession positive and approach negative. It is not nuScenes vx_comp/vy_comp."
+      ],
+      "publish_rate_hz": 20,
+      "callback_policy": {
+        "publish_rate_hz": 20,
+        "warmup_samples": 1,
+        "native_acquisition_rate_hz": 20,
+        "retained_rays_budget_per_second": 1500,
+        "rays_per_retained_packet": 75,
+        "method": "Pass through one native packet per world frame after the unchanged startup warmup; no packet merging, temporal downsampling or Doppler re-encoding."
+      }
+    },
+    "RADAR_FRONT_RIGHT": {
+      "type": "radar",
+      "blueprint": "sensor.other.radar",
+      "actor_location_m": [
+        1.028402283697662,
+        0.7999996743832887,
+        0.7365244496200423
+      ],
+      "carla_rotation_deg": {
+        "pitch": 0.0,
+        "yaw": 90.98,
+        "roll": -0.0
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          -0.017103392695130726,
+          -0.9998537262811578,
+          0.0,
+          1.028402283697662
+        ],
+        [
+          0.9998537262811578,
+          -0.017103392695130726,
+          0.0,
+          0.7999996743832887
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.7365244496200423
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        2.422,
+        -0.8,
+        0.77
+      ],
+      "source_rotation_wxyz": [
+        0.7010337393110511,
+        0.0,
+        0.0,
+        -0.7131281065471795
+      ],
+      "source_calibrated_sensor_token": "341ad78c836f4dc4bd2c61ad12285a63",
+      "source_timestamp_us": 1532402927639817,
+      "attributes": {
+        "range": 250.0,
+        "sensor_tick": 0.05,
+        "horizontal_fov": 120.0,
+        "vertical_fov": 20.0,
+        "points_per_second": 1500,
+        "noise_seed": 0
+      },
+      "model_notes": [
+        "Extrinsics follow the supplied calibration. Sampling and output are user-selected 20Hz, one native measurement per existing 0.05s world frame; the Radar.cpp ego-velocity difference interval matches the world interval.",
+        "Keep points_per_second=1500 unchanged: at dt=0.05 this gives 75 attempted rays per native packet. Retain every 20Hz packet after startup, for a nominal 1500 attempted rays/sec in published data. Actual detections can be fewer. These are engineering choices, not ARS408 calibration.",
+        "Native range=250 sets the forward termination plane in this source; oblique traces may exceed 250m radial depth. Apply a depth<=250m filter downstream if strict radial range is required.",
+        "120x20deg is an approximate CARLA envelope. Beam shape, RCS, tracking, uncertainty and nuScenes radar PCD fields are not reproduced.",
+        "Native radial velocity is relative to the moving radar, in m/s; this source makes recession positive and approach negative. It is not nuScenes vx_comp/vy_comp."
+      ],
+      "publish_rate_hz": 20,
+      "callback_policy": {
+        "publish_rate_hz": 20,
+        "warmup_samples": 1,
+        "native_acquisition_rate_hz": 20,
+        "retained_rays_budget_per_second": 1500,
+        "rays_per_retained_packet": 75,
+        "method": "Pass through one native packet per world frame after the unchanged startup warmup; no packet merging, temporal downsampling or Doppler re-encoding."
+      }
+    },
+    "RADAR_BACK_LEFT": {
+      "type": "radar",
+      "blueprint": "sensor.other.radar",
+      "actor_location_m": [
+        -1.9555977163023381,
+        -0.6280003256167114,
+        0.4965244496200423
+      ],
+      "carla_rotation_deg": {
+        "pitch": 0.0,
+        "yaw": -174.41,
+        "roll": -0.0
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          -0.9952444162525091,
+          0.0974091983244016,
+          0.0,
+          -1.9555977163023381
+        ],
+        [
+          -0.0974091983244016,
+          -0.9952444162525091,
+          0.0,
+          -0.6280003256167114
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.4965244496200423
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        -0.562,
+        0.628,
+        0.53
+      ],
+      "source_rotation_wxyz": [
+        0.04876260733128922,
+        0.0,
+        0.0,
+        0.9988103964848657
+      ],
+      "source_calibrated_sensor_token": "794da4b758054140bd84d26b1146e46e",
+      "source_timestamp_us": 1532402927668356,
+      "attributes": {
+        "range": 250.0,
+        "sensor_tick": 0.05,
+        "horizontal_fov": 120.0,
+        "vertical_fov": 20.0,
+        "points_per_second": 1500,
+        "noise_seed": 0
+      },
+      "model_notes": [
+        "Extrinsics follow the supplied calibration. Sampling and output are user-selected 20Hz, one native measurement per existing 0.05s world frame; the Radar.cpp ego-velocity difference interval matches the world interval.",
+        "Keep points_per_second=1500 unchanged: at dt=0.05 this gives 75 attempted rays per native packet. Retain every 20Hz packet after startup, for a nominal 1500 attempted rays/sec in published data. Actual detections can be fewer. These are engineering choices, not ARS408 calibration.",
+        "Native range=250 sets the forward termination plane in this source; oblique traces may exceed 250m radial depth. Apply a depth<=250m filter downstream if strict radial range is required.",
+        "120x20deg is an approximate CARLA envelope. Beam shape, RCS, tracking, uncertainty and nuScenes radar PCD fields are not reproduced.",
+        "Native radial velocity is relative to the moving radar, in m/s; this source makes recession positive and approach negative. It is not nuScenes vx_comp/vy_comp."
+      ],
+      "publish_rate_hz": 20,
+      "callback_policy": {
+        "publish_rate_hz": 20,
+        "warmup_samples": 1,
+        "native_acquisition_rate_hz": 20,
+        "retained_rays_budget_per_second": 1500,
+        "rays_per_retained_packet": 75,
+        "method": "Pass through one native packet per world frame after the unchanged startup warmup; no packet merging, temporal downsampling or Doppler re-encoding."
+      }
+    },
+    "RADAR_BACK_RIGHT": {
+      "type": "radar",
+      "blueprint": "sensor.other.radar",
+      "actor_location_m": [
+        -1.9555977163023381,
+        0.6179996743832886,
+        0.4965244496200423
+      ],
+      "carla_rotation_deg": {
+        "pitch": 0.0,
+        "yaw": 176.11000000000004,
+        "roll": -0.0
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          -0.9976961345475825,
+          -0.06784116087458888,
+          0.0,
+          -1.9555977163023381
+        ],
+        [
+          0.06784116087458888,
+          -0.9976961345475825,
+          0.0,
+          0.6179996743832886
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.4965244496200423
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        -0.562,
+        -0.618,
+        0.53
+      ],
+      "source_rotation_wxyz": [
+        0.0339401344459428,
+        0.0,
+        0.0,
+        -0.9994238676726663
+      ],
+      "source_calibrated_sensor_token": "eff1fe2c0eaa44958bf11f7398e8293b",
+      "source_timestamp_us": 1532402927635538,
+      "attributes": {
+        "range": 250.0,
+        "sensor_tick": 0.05,
+        "horizontal_fov": 120.0,
+        "vertical_fov": 20.0,
+        "points_per_second": 1500,
+        "noise_seed": 0
+      },
+      "model_notes": [
+        "Extrinsics follow the supplied calibration. Sampling and output are user-selected 20Hz, one native measurement per existing 0.05s world frame; the Radar.cpp ego-velocity difference interval matches the world interval.",
+        "Keep points_per_second=1500 unchanged: at dt=0.05 this gives 75 attempted rays per native packet. Retain every 20Hz packet after startup, for a nominal 1500 attempted rays/sec in published data. Actual detections can be fewer. These are engineering choices, not ARS408 calibration.",
+        "Native range=250 sets the forward termination plane in this source; oblique traces may exceed 250m radial depth. Apply a depth<=250m filter downstream if strict radial range is required.",
+        "120x20deg is an approximate CARLA envelope. Beam shape, RCS, tracking, uncertainty and nuScenes radar PCD fields are not reproduced.",
+        "Native radial velocity is relative to the moving radar, in m/s; this source makes recession positive and approach negative. It is not nuScenes vx_comp/vy_comp."
+      ],
+      "publish_rate_hz": 20,
+      "callback_policy": {
+        "publish_rate_hz": 20,
+        "warmup_samples": 1,
+        "native_acquisition_rate_hz": 20,
+        "retained_rays_budget_per_second": 1500,
+        "rays_per_retained_packet": 75,
+        "method": "Pass through one native packet per world frame after the unchanged startup warmup; no packet merging, temporal downsampling or Doppler re-encoding."
+      }
+    },
+    "LIDAR_TOP": {
+      "type": "lidar",
+      "blueprint": "sensor.lidar.ray_cast",
+      "actor_location_m": [
+        -0.44988471630233806,
+        -3.2561671134920453e-07,
+        1.8067544496200423
+      ],
+      "carla_rotation_deg": {
+        "pitch": -1.3883758328252807,
+        "yaw": -0.12469267748150599,
+        "roll": 0.3381262662299131
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          0.9997040585673611,
+          0.002033271791688551,
+          0.024241722087493377,
+          -0.44988471630233806
+        ],
+        [
+          -0.0021756571533340097,
+          0.999980529778975,
+          0.005848639064917931,
+          -3.2561671134920453e-07
+        ],
+        [
+          -0.024229358222975842,
+          -0.0058996498863628614,
+          0.9996890178106995,
+          1.8067544496200423
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        0.943713,
+        0.0,
+        1.84023
+      ],
+      "source_rotation_wxyz": [
+        0.7077955119163518,
+        -0.006492242056004365,
+        0.010646214713995808,
+        -0.7063073142877817
+      ],
+      "source_calibrated_sensor_token": "a183049901c24361a6b0b11b8013137c",
+      "source_timestamp_us": 1532402927647951,
+      "attributes": {
+        "channels": 32,
+        "range": 70.0,
+        "points_per_second": 345600,
+        "rotation_frequency": 20.0,
+        "upper_fov": 10.0,
+        "lower_fov": -30.0,
+        "horizontal_fov": 360.0,
+        "sensor_tick": 0.05,
+        "noise_stddev": 0.0,
+        "dropoff_general_rate": 0.0,
+        "dropoff_zero_intensity": 0.0,
+        "noise_seed": 0,
+        "atmosphere_attenuation_rate": 0.004,
+        "dropoff_intensity_limit": 0.8
+      },
+      "model_notes": [
+        "Keep 345600 single-return rays/second unchanged: 345600=32*540*20; 17280 ideal rays per revolution before misses. Not hardware maximum dual-return rate.",
+        "70m uses the dataset usable range. Zero noise and dropoff are deterministic engineering choices, not measured nuScenes noise.",
+        "CARLA uses evenly spaced vertical channels and a raycast intensity model; HDL32E firing order, dual returns and motion distortion are not fully reproduced."
+      ],
+      "publish_rate_hz": 20,
+      "packet_delivery": {
+        "native_packet_rate_hz": 20,
+        "packets_per_sweep": 1,
+        "output_sweep_rate_hz": 20,
+        "callback_api": "listen_rig",
+        "output_type": "LidarSweep",
+        "motion_compensation": "Each packet is transformed into the sensor frame at the last packet timestamp."
+      }
+    },
+    "CAM_FRONT": {
+      "type": "camera",
+      "blueprint": "sensor.camera.rgb",
+      "actor_location_m": [
+        0.307193473237662,
+        -0.01594595803161135,
+        1.4774820887500422
+      ],
+      "carla_rotation_deg": {
+        "pitch": -0.32322632295094417,
+        "yaw": -0.32545546280694787,
+        "roll": -0.04612792884708663
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          0.9999679551206578,
+          0.005684778682715441,
+          0.005636667733598166,
+          0.307193473237662
+        ],
+        [
+          -0.005680148462035628,
+          0.9999835174398977,
+          -0.0008371152724919728,
+          -0.01594595803161135
+        ],
+        [
+          -0.005641333641939639,
+          0.0008050713376760443,
+          0.9999837634756286,
+          1.4774820887500422
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        1.70079118954,
+        0.0159456324149,
+        1.51095763913
+      ],
+      "source_rotation_wxyz": [
+        0.4998015430569128,
+        -0.5030316162024876,
+        0.4997798114386805,
+        -0.49737083824542755
+      ],
+      "source_calibrated_sensor_token": "1d31c729b073425e8e0202c5c6e66ee1",
+      "source_timestamp_us": 1532402927612460,
+      "attributes": {
+        "sensor_tick": 0.05,
+        "lens_k": 0.0,
+        "lens_kcube": 0.0,
+        "lens_circle_multiplier": 0.0,
+        "enable_postprocess_effects": true,
+        "motion_blur_intensity": 0.0,
+        "gamma": 2.2,
+        "exposure_mode": "histogram",
+        "exposure_compensation": 0.0
+      },
+      "camera": {
+        "output_image_size": [
+          1600,
+          900
+        ],
+        "target_intrinsic_k": [
+          [
+            1266.417203046554,
+            0.0,
+            816.2670197447984
+          ],
+          [
+            0.0,
+            1266.417203046554,
+            491.50706579294757
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "fov_only": {
+          "attributes": {
+            "image_size_x": 1600,
+            "image_size_y": 900,
+            "fov": 64.5614792846793
+          },
+          "effective_k": [
+            [
+              1266.417203046554,
+              0,
+              800.0
+            ],
+            [
+              0,
+              1266.417203046554,
+              450.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "status": "Approximate: non-centered target principal point is not reproduced"
+        },
+        "rectified": {
+          "attributes": {
+            "image_size_x": 1660,
+            "image_size_y": 1004,
+            "fov": 66.48104466322359
+          },
+          "raw_image_size": [
+            1660,
+            1004
+          ],
+          "raw_k": [
+            [
+              1266.417203046554,
+              0,
+              830.0
+            ],
+            [
+              0,
+              1266.417203046554,
+              502.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "source_pixel_offset_xy": [
+            13.732980255201596,
+            10.492934207052429
+          ],
+          "formula": "raw_uv = target_uv + source_pixel_offset_xy; resample at fractional coordinates",
+          "status": "Matches target pinhole K geometrically after crop/resampling; finite precision and interpolation remain"
+        }
+      },
+      "publish_rate_hz": 20,
+      "render_settings_source": "Engineering baseline using normal CARLA postprocessing, gamma 2.2, automatic exposure and no motion blur; not recovered nuScenes device photometric calibration."
+    },
+    "CAM_FRONT_RIGHT": {
+      "type": "camera",
+      "blueprint": "sensor.camera.rgb",
+      "actor_location_m": [
+        0.15725003799766202,
+        0.4934044708022886,
+        1.4622724558100422
+      ],
+      "carla_rotation_deg": {
+        "pitch": -0.7819915227095267,
+        "yaw": 56.397315919159176,
+        "roll": 0.5188921860611888
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          0.5533790228604183,
+          -0.8329295630238647,
+          9.946037679009478e-06,
+          0.15725003799766202
+        ],
+        [
+          0.8328177422460685,
+          0.5533049273172018,
+          0.01637881578953715,
+          0.4934044708022886
+        ],
+        [
+          -0.013647903070083123,
+          -0.009055409840580897,
+          0.9998658581501867,
+          1.4622724558100422
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        1.5508477543,
+        -0.493404796419,
+        1.49574800619
+      ],
+      "source_rotation_wxyz": [
+        0.2060347966337182,
+        -0.2026940577919598,
+        0.6824507824531167,
+        -0.6713610884174485
+      ],
+      "source_calibrated_sensor_token": "f8d0aaa1a8234ba3aeed5867e0aa81aa",
+      "source_timestamp_us": 1532402927620339,
+      "attributes": {
+        "sensor_tick": 0.05,
+        "lens_k": 0.0,
+        "lens_kcube": 0.0,
+        "lens_circle_multiplier": 0.0,
+        "enable_postprocess_effects": true,
+        "motion_blur_intensity": 0.0,
+        "gamma": 2.2,
+        "exposure_mode": "histogram",
+        "exposure_compensation": 0.0
+      },
+      "camera": {
+        "output_image_size": [
+          1600,
+          900
+        ],
+        "target_intrinsic_k": [
+          [
+            1260.8474446004698,
+            0.0,
+            807.968244525554
+          ],
+          [
+            0.0,
+            1260.8474446004698,
+            495.3344268742088
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "fov_only": {
+          "attributes": {
+            "image_size_x": 1600,
+            "image_size_y": 900,
+            "fov": 64.78975474560791
+          },
+          "effective_k": [
+            [
+              1260.8474446004698,
+              0,
+              800.0
+            ],
+            [
+              0,
+              1260.8474446004698,
+              450.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "status": "Approximate: non-centered target principal point is not reproduced"
+        },
+        "rectified": {
+          "attributes": {
+            "image_size_x": 1660,
+            "image_size_y": 1004,
+            "fov": 66.71281351599339
+          },
+          "raw_image_size": [
+            1660,
+            1004
+          ],
+          "raw_k": [
+            [
+              1260.8474446004698,
+              0,
+              830.0
+            ],
+            [
+              0,
+              1260.8474446004698,
+              502.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "source_pixel_offset_xy": [
+            22.03175547444596,
+            6.665573125791184
+          ],
+          "formula": "raw_uv = target_uv + source_pixel_offset_xy; resample at fractional coordinates",
+          "status": "Matches target pinhole K geometrically after crop/resampling; finite precision and interpolation remain"
+        }
+      },
+      "publish_rate_hz": 20,
+      "render_settings_source": "Engineering baseline using normal CARLA postprocessing, gamma 2.2, automatic exposure and no motion blur; not recovered nuScenes device photometric calibration."
+    },
+    "CAM_BACK_RIGHT": {
+      "type": "camera",
+      "blueprint": "sensor.camera.rgb",
+      "actor_location_m": [
+        -0.3787196175023382,
+        0.48056789410628864,
+        1.5289199009000423
+      ],
+      "carla_rotation_deg": {
+        "pitch": -0.9320123648149742,
+        "yaw": 110.78921259451621,
+        "roll": 0.6191766810708726
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          -0.3548839938953784,
+          -0.9347755391782981,
+          -0.015875837955449834,
+          -0.3787196175023382
+        ],
+        [
+          0.9347688319537242,
+          -0.3550745592741919,
+          0.011370495332615804,
+          0.48056789410628864
+        ],
+        [
+          -0.016265967070410614,
+          -0.010805031705694884,
+          0.9998093166224766,
+          1.5289199009000423
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        1.0148780988,
+        -0.480568219723,
+        1.56239545128
+      ],
+      "source_rotation_wxyz": [
+        0.12280980120078765,
+        -0.132400842670559,
+        -0.7004305821388234,
+        0.690496031265798
+      ],
+      "source_calibrated_sensor_token": "3b00acc55ed941fa9f405e0c1fd2b639",
+      "source_timestamp_us": 1532402927627893,
+      "attributes": {
+        "sensor_tick": 0.05,
+        "lens_k": 0.0,
+        "lens_kcube": 0.0,
+        "lens_circle_multiplier": 0.0,
+        "enable_postprocess_effects": true,
+        "motion_blur_intensity": 0.0,
+        "gamma": 2.2,
+        "exposure_mode": "histogram",
+        "exposure_compensation": 0.0
+      },
+      "camera": {
+        "output_image_size": [
+          1600,
+          900
+        ],
+        "target_intrinsic_k": [
+          [
+            1259.5137405846733,
+            0.0,
+            807.2529053838625
+          ],
+          [
+            0.0,
+            1259.5137405846733,
+            501.19579884916527
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "fov_only": {
+          "attributes": {
+            "image_size_x": 1600,
+            "image_size_y": 900,
+            "fov": 64.84462995564752
+          },
+          "effective_k": [
+            [
+              1259.5137405846733,
+              0,
+              800.0
+            ],
+            [
+              0,
+              1259.5137405846733,
+              450.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "status": "Approximate: non-centered target principal point is not reproduced"
+        },
+        "rectified": {
+          "attributes": {
+            "image_size_x": 1660,
+            "image_size_y": 1004,
+            "fov": 66.76852384948553
+          },
+          "raw_image_size": [
+            1660,
+            1004
+          ],
+          "raw_k": [
+            [
+              1259.5137405846733,
+              0,
+              830.0
+            ],
+            [
+              0,
+              1259.5137405846733,
+              502.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "source_pixel_offset_xy": [
+            22.747094616137474,
+            0.8042011508347287
+          ],
+          "formula": "raw_uv = target_uv + source_pixel_offset_xy; resample at fractional coordinates",
+          "status": "Matches target pinhole K geometrically after crop/resampling; finite precision and interpolation remain"
+        }
+      },
+      "publish_rate_hz": 20,
+      "render_settings_source": "Engineering baseline using normal CARLA postprocessing, gamma 2.2, automatic exposure and no motion blur; not recovered nuScenes device photometric calibration."
+    },
+    "CAM_BACK": {
+      "type": "camera",
+      "blueprint": "sensor.camera.rgb",
+      "actor_location_m": [
+        -1.365271685366538,
+        -0.0034516932314713495,
+        1.5456279110600422
+      ],
+      "carla_rotation_deg": {
+        "pitch": 0.9593960537425852,
+        "yaw": -179.8574068065161,
+        "roll": 0.22922899316049106
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          -0.9998567156969556,
+          0.002421709860318755,
+          0.016753608478469628,
+          -1.365271685366538
+        ],
+        [
+          -0.002488369260045864,
+          -0.9999890666843358,
+          -0.003959107249966065,
+          -0.0034516932314713495
+        ],
+        [
+          0.016743837496914216,
+          -0.004000229136375599,
+          0.999851810056237,
+          1.5456279110600422
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        0.0283260309358,
+        0.00345136761476,
+        1.57910346144
+      ],
+      "source_rotation_wxyz": [
+        0.5037872666382278,
+        -0.49740249788611096,
+        -0.4941850223835201,
+        0.5045496097725578
+      ],
+      "source_calibrated_sensor_token": "4ff47c4950f04cb4be1876bc0b028326",
+      "source_timestamp_us": 1532402927637525,
+      "attributes": {
+        "sensor_tick": 0.05,
+        "lens_k": 0.0,
+        "lens_kcube": 0.0,
+        "lens_circle_multiplier": 0.0,
+        "enable_postprocess_effects": true,
+        "motion_blur_intensity": 0.0,
+        "gamma": 2.2,
+        "exposure_mode": "histogram",
+        "exposure_compensation": 0.0
+      },
+      "camera": {
+        "output_image_size": [
+          1600,
+          900
+        ],
+        "target_intrinsic_k": [
+          [
+            809.2209905677063,
+            0.0,
+            829.2196003259838
+          ],
+          [
+            0.0,
+            809.2209905677063,
+            481.77842384512485
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "fov_only": {
+          "attributes": {
+            "image_size_x": 1600,
+            "image_size_y": 900,
+            "fov": 89.34338656611868
+          },
+          "effective_k": [
+            [
+              809.2209905677063,
+              0,
+              800.0
+            ],
+            [
+              0,
+              809.2209905677063,
+              450.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "status": "Approximate: non-centered target principal point is not reproduced"
+        },
+        "rectified": {
+          "attributes": {
+            "image_size_x": 1660,
+            "image_size_y": 1004,
+            "fov": 91.4525018752334
+          },
+          "raw_image_size": [
+            1660,
+            1004
+          ],
+          "raw_k": [
+            [
+              809.2209905677063,
+              0,
+              830.0
+            ],
+            [
+              0,
+              809.2209905677063,
+              502.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "source_pixel_offset_xy": [
+            0.7803996740161665,
+            20.22157615487515
+          ],
+          "formula": "raw_uv = target_uv + source_pixel_offset_xy; resample at fractional coordinates",
+          "status": "Matches target pinhole K geometrically after crop/resampling; finite precision and interpolation remain"
+        }
+      },
+      "publish_rate_hz": 20,
+      "render_settings_source": "Engineering baseline using normal CARLA postprocessing, gamma 2.2, automatic exposure and no motion blur; not recovered nuScenes device photometric calibration."
+    },
+    "CAM_BACK_LEFT": {
+      "type": "camera",
+      "blueprint": "sensor.camera.rgb",
+      "actor_location_m": [
+        -0.357906714122338,
+        -0.4847953583297114,
+        1.5574945978000423
+      ],
+      "carla_rotation_deg": {
+        "pitch": -0.9173567273016879,
+        "yaw": -108.59680056356835,
+        "roll": -0.2152103415304467
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          -0.31886550999310576,
+          0.9477603556843314,
+          -0.008665721547931132,
+          -0.357906714122338
+        ],
+        [
+          -0.9476647401230364,
+          -0.31896113144149074,
+          -0.01397629983587656,
+          -0.4847953583297114
+        ],
+        [
+          -0.016010211253286277,
+          0.0037556387837154315,
+          0.9998647750135773,
+          1.5574945978000423
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        1.03569100218,
+        0.484795032713,
+        1.59097014818
+      ],
+      "source_rotation_wxyz": [
+        0.6924185592174665,
+        -0.7031619420114925,
+        -0.11648342771943819,
+        0.11203317912370753
+      ],
+      "source_calibrated_sensor_token": "3bc29be787ea4fc79144c4a46a3c91ca",
+      "source_timestamp_us": 1532402927647423,
+      "attributes": {
+        "sensor_tick": 0.05,
+        "lens_k": 0.0,
+        "lens_kcube": 0.0,
+        "lens_circle_multiplier": 0.0,
+        "enable_postprocess_effects": true,
+        "motion_blur_intensity": 0.0,
+        "gamma": 2.2,
+        "exposure_mode": "histogram",
+        "exposure_compensation": 0.0
+      },
+      "camera": {
+        "output_image_size": [
+          1600,
+          900
+        ],
+        "target_intrinsic_k": [
+          [
+            1256.7414812095406,
+            0.0,
+            792.1125740759628
+          ],
+          [
+            0.0,
+            1256.7414812095406,
+            492.7757465151356
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "fov_only": {
+          "attributes": {
+            "image_size_x": 1600,
+            "image_size_y": 900,
+            "fov": 64.95895982185533
+          },
+          "effective_k": [
+            [
+              1256.7414812095406,
+              0,
+              800.0
+            ],
+            [
+              0,
+              1256.7414812095406,
+              450.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "status": "Approximate: non-centered target principal point is not reproduced"
+        },
+        "rectified": {
+          "attributes": {
+            "image_size_x": 1660,
+            "image_size_y": 1004,
+            "fov": 66.88458785541367
+          },
+          "raw_image_size": [
+            1660,
+            1004
+          ],
+          "raw_k": [
+            [
+              1256.7414812095406,
+              0,
+              830.0
+            ],
+            [
+              0,
+              1256.7414812095406,
+              502.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "source_pixel_offset_xy": [
+            37.88742592403719,
+            9.224253484864391
+          ],
+          "formula": "raw_uv = target_uv + source_pixel_offset_xy; resample at fractional coordinates",
+          "status": "Matches target pinhole K geometrically after crop/resampling; finite precision and interpolation remain"
+        }
+      },
+      "publish_rate_hz": 20,
+      "render_settings_source": "Engineering baseline using normal CARLA postprocessing, gamma 2.2, automatic exposure and no motion blur; not recovered nuScenes device photometric calibration."
+    },
+    "CAM_FRONT_LEFT": {
+      "type": "camera",
+      "blueprint": "sensor.camera.rgb",
+      "actor_location_m": [
+        0.130280265047662,
+        -0.4946316621677114,
+        1.4758526710600421
+      ],
+      "carla_rotation_deg": {
+        "pitch": 0.14022468184647563,
+        "yaw": -55.16066720280375,
+        "roll": 0.12143645759515927
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          0.5712754303840931,
+          0.8207583481515547,
+          0.00034143667149910684,
+          0.130280265047662
+        ],
+        [
+          -0.8207547703003997,
+          0.5712716007618155,
+          0.0032195018514856732,
+          -0.4946316621677114
+        ],
+        [
+          0.0024473799476101288,
+          -0.002119458082718406,
+          0.9999947591006806,
+          1.4758526710600421
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "source_translation_nuscenes_m": [
+        1.52387798135,
+        0.494631336551,
+        1.50932822144
+      ],
+      "source_rotation_wxyz": [
+        0.6757265034669446,
+        -0.6736266522251881,
+        0.21214015046209478,
+        -0.21122827103904068
+      ],
+      "source_calibrated_sensor_token": "75ad8e2a8a3f4594a13db2398430d097",
+      "source_timestamp_us": 1532402927604844,
+      "attributes": {
+        "sensor_tick": 0.05,
+        "lens_k": 0.0,
+        "lens_kcube": 0.0,
+        "lens_circle_multiplier": 0.0,
+        "enable_postprocess_effects": true,
+        "motion_blur_intensity": 0.0,
+        "gamma": 2.2,
+        "exposure_mode": "histogram",
+        "exposure_compensation": 0.0
+      },
+      "camera": {
+        "output_image_size": [
+          1600,
+          900
+        ],
+        "target_intrinsic_k": [
+          [
+            1272.5979470598488,
+            0.0,
+            826.6154927353808
+          ],
+          [
+            0.0,
+            1272.5979470598488,
+            479.75165386361925
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "fov_only": {
+          "attributes": {
+            "image_size_x": 1600,
+            "image_size_y": 900,
+            "fov": 64.30983693507281
+          },
+          "effective_k": [
+            [
+              1272.5979470598488,
+              0,
+              800.0
+            ],
+            [
+              0,
+              1272.5979470598488,
+              450.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "status": "Approximate: non-centered target principal point is not reproduced"
+        },
+        "rectified": {
+          "attributes": {
+            "image_size_x": 1660,
+            "image_size_y": 1004,
+            "fov": 66.22551520078078
+          },
+          "raw_image_size": [
+            1660,
+            1004
+          ],
+          "raw_k": [
+            [
+              1272.5979470598488,
+              0,
+              830.0
+            ],
+            [
+              0,
+              1272.5979470598488,
+              502.0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "source_pixel_offset_xy": [
+            3.384507264619174,
+            22.248346136380746
+          ],
+          "formula": "raw_uv = target_uv + source_pixel_offset_xy; resample at fractional coordinates",
+          "status": "Matches target pinhole K geometrically after crop/resampling; finite precision and interpolation remain"
+        }
+      },
+      "publish_rate_hz": 20,
+      "render_settings_source": "Engineering baseline using normal CARLA postprocessing, gamma 2.2, automatic exposure and no motion blur; not recovered nuScenes device photometric calibration."
+    },
+    "IMU": {
+      "type": "imu",
+      "blueprint": "sensor.other.imu",
+      "publish_rate_hz": 20,
+      "actor_location_m": [
+        -1.393597716302338,
+        -3.2561671134920453e-07,
+        -0.03347555037995776
+      ],
+      "carla_rotation_deg": {
+        "pitch": 0.0,
+        "yaw": 0.0,
+        "roll": 0.0
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          1,
+          0,
+          0,
+          -1.393597716302338
+        ],
+        [
+          0,
+          1,
+          0,
+          -3.2561671134920453e-07
+        ],
+        [
+          0,
+          0,
+          1,
+          -0.03347555037995776
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "equivalent_reference_translation_nuscenes_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "mount_model": "user_approved_equivalent_nuscenes_ego_reference",
+      "is_source_calibrated": false,
+      "orientation_assumption": "CARLA sensor axes aligned with vehicle Actor axes; not a measured device orientation.",
+      "attributes": {
+        "sensor_tick": 0.05,
+        "noise_seed": 0,
+        "noise_accel_stddev_x": 0.0,
+        "noise_accel_stddev_y": 0.0,
+        "noise_accel_stddev_z": 0.0,
+        "noise_gyro_stddev_x": 0.0,
+        "noise_gyro_stddev_y": 0.0,
+        "noise_gyro_stddev_z": 0.0,
+        "noise_gyro_bias_x": 0.0,
+        "noise_gyro_bias_y": 0.0,
+        "noise_gyro_bias_z": 0.0
+      },
+      "model_notes": [
+        "User-approved equivalent output at the nuScenes ego/rear-ground reference, not a recovered physical IMU/GPS-antenna installation.",
+        "The original 12-channel calibration has no IMU/GNSS extrinsics. Official IMU description is approximate; no precise GNSS antenna lever arm was recovered.",
+        "20Hz is user-selected. Noise and biases are zero for a deterministic simulation baseline; not measured real hardware noise.",
+        "Callback data retain native CARLA IMU/GNSS units and conventions. GNSS uses the current CARLA map georeference.",
+        "Accelerometer is sensor-local specific force including the gravity contribution: after settling on a level road expect approximately (0,0,+9.81) m/s^2, not zero.",
+        "Gyroscope is rad/s and compass is rad relative to CARLA map north (world -Y). No automatic conversion to nuScenes/ENU/NED is performed.",
+        "listen_rig drops two startup samples. Native position differentiation can also spike after teleports; exclude such transients in the application."
+      ],
+      "callback_policy": {
+        "publish_rate_hz": 20,
+        "warmup_samples": 2,
+        "native_acquisition_rate_hz": 20,
+        "method": "Discard the first two received samples because native acceleration differentiation starts with zero position history; preserve native measurements thereafter."
+      }
+    },
+    "GPS": {
+      "type": "gnss",
+      "blueprint": "sensor.other.gnss",
+      "publish_rate_hz": 20,
+      "actor_location_m": [
+        -1.393597716302338,
+        -3.2561671134920453e-07,
+        -0.03347555037995776
+      ],
+      "carla_rotation_deg": {
+        "pitch": 0.0,
+        "yaw": 0.0,
+        "roll": 0.0
+      },
+      "T_actor_from_sensor_carla": [
+        [
+          1,
+          0,
+          0,
+          -1.393597716302338
+        ],
+        [
+          0,
+          1,
+          0,
+          -3.2561671134920453e-07
+        ],
+        [
+          0,
+          0,
+          1,
+          -0.03347555037995776
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "equivalent_reference_translation_nuscenes_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "mount_model": "user_approved_equivalent_nuscenes_ego_reference",
+      "is_source_calibrated": false,
+      "orientation_assumption": "CARLA sensor axes aligned with vehicle Actor axes; not a measured device orientation.",
+      "attributes": {
+        "sensor_tick": 0.05,
+        "noise_seed": 0,
+        "noise_lat_stddev": 0.0,
+        "noise_lat_bias": 0.0,
+        "noise_lon_stddev": 0.0,
+        "noise_lon_bias": 0.0,
+        "noise_alt_stddev": 0.0,
+        "noise_alt_bias": 0.0
+      },
+      "model_notes": [
+        "User-approved equivalent output at the nuScenes ego/rear-ground reference, not a recovered physical IMU/GPS-antenna installation.",
+        "The original 12-channel calibration has no IMU/GNSS extrinsics. Official IMU description is approximate; no precise GNSS antenna lever arm was recovered.",
+        "20Hz is user-selected. Noise and biases are zero for a deterministic simulation baseline; not measured real hardware noise.",
+        "Callback data retain native CARLA IMU/GNSS units and conventions. GNSS uses the current CARLA map georeference.",
+        "Latitude/longitude and their noise/bias attributes are in degrees; altitude and its noise/bias are in meters.",
+        "The output uses the CARLA map OpenDRIVE georeference and is not the original nuScenes scene latitude/longitude. Compare to map.transform_to_geolocation(measurement.transform.location)."
+      ]
+    }
+  },
+  "profile": "all_sensors_20hz_existing_synchronous_world_20hz",
+  "modified_at": "2026-10-27",
+  "frequency_profile_runtime_validated": false,
+  "frequency_profile_offline_validated": true,
+  "runtime_conventions": {
+    "camera": {
+      "raw_format": "uint8 BGRA",
+      "rectified_format": "uint8 BGRA, 1600x900",
+      "opencv_format": "BGR (drop alpha only)",
+      "rgb_consumers": "Convert BGR to RGB exactly once",
+      "auto_exposure_note": "Identical settings do not force identical brightness for different views; allow exposure adaptation after spawning."
+    },
+    "radar": {
+      "raw_float32_order": [
+        "velocity",
+        "azimuth",
+        "altitude",
+        "depth"
+      ],
+      "units": [
+        "m/s",
+        "rad",
+        "rad",
+        "m"
+      ],
+      "velocity_sign_in_reviewed_source": "positive receding; negative approaching",
+      "range_attribute_semantics": "Forward termination plane, not a strict spherical cutoff; optionally filter native detections by depth."
+    },
+    "lidar": {
+      "raw_float32_order": [
+        "x",
+        "y",
+        "z",
+        "intensity"
+      ],
+      "xyz_units": "m",
+      "intensity_model": "Normalized atmospheric attenuation in native ray_cast, not nuScenes calibrated reflectivity or RGB color",
+      "output_frame": "Last packet sensor pose after per-packet motion compensation"
+    },
+    "imu": {
+      "acceleration_unit": "m/s^2",
+      "gravity_included": true,
+      "gyro_unit": "rad/s",
+      "compass_unit": "rad",
+      "frame": "CARLA sensor-local, current mount aligned with Actor",
+      "conversion_warning": "The point-coordinate basis helpers do not convert IMU angular velocity; a handedness reflection needs axial-vector treatment."
+    },
+    "gnss": {
+      "latitude_longitude_unit": "degree",
+      "altitude_unit": "m in the CARLA map georeference",
+      "frame": "Geographic coordinates from map georeference, not Actor-local XYZ or nuScenes global ego position"
+    }
+  },
+  "audit_20261027": {
+    "scope": "Local CARLA 0.9.16 C++ source, parameter definitions, native transform math and offline synthetic callbacks. No access to Linux live actors or user GIF-export code.",
+    "fixes": [
+      "All six RGB cameras: enable postprocess, gamma 2.2, no motion blur, explicit default automatic exposure.",
+      "Radar: every-world-frame native acquisition avoids a source-level ego-velocity timebase error; rate-gated native 10Hz callbacks.",
+      "IMU: suppress two startup history samples without changing approved equivalent mount or units."
+    ],
+    "preserved": [
+      "14 mounting poses",
+      "six camera target K and image sizes",
+      "approved IMU/GPS equivalent rear-ground point",
+      "10Hz camera/radar/full-LiDAR and 50Hz IMU/GPS target rates"
+    ],
+    "linux_runtime_validated": false,
+    "remaining_checks": [
+      "All-view image appearance on the Linux server and actual GIF/image channel handling",
+      "Sensor clearance/self-occlusion on the customized mesh",
+      "Live Radar stationary-target Doppler during ego motion",
+      "IMU settling/teleport transients and GNSS map georeference"
+    ],
+    "offline_checks_passed": [
+      "All 14 mounting poses identical to the existing visualization and original approved calibration; source-derived native rotation max error 1.08e-7.",
+      "All parameter names found in the local 0.9.16 attribute definitions; all six camera rendering profiles consistent.",
+      "Actual OpenCV crops of all six camera channels: 1600x900 BGRA, constant-color and channel preservation, in-bounds crop and matching target pinhole K.",
+      "Native-object Radar every-five-frame callback selection at 10Hz; startup discard and duplicate/out-of-order/missing frame handling.",
+      "IMU first-two-sample discard with steady-state 50Hz.",
+      "Source-formula reproduction of old Radar timebase error and initial IMU finite-difference transient; not a live backend test.",
+      "50 synthetic LiDAR sectors to 10 sweeps with native moving/rotating poses, intensity/ring preservation, gaps/duplicates and empty sweeps.",
+      "Mock 14-channel attachment and callback counts; unsafe slow-native-Radar rejection before actor creation; partial-spawn cleanup.",
+      "Full revised statistics entrypoint with native-shaped synthetic data, unit/shape previews, exact simulated 10/50Hz and world/sensor cleanup."
+    ],
+    "reviewed_sensor_source_sha256": {
+      "Radar.cpp": "68f3dacd66e5bd00e7e7fbd01eec55470a9b9dd8de09852334073cf55ee88d0f",
+      "SensorManager.cpp": "23839ba04b7dd28a6a4b0aabfd8fb576edd0a69e6a87905ecc29daddf843320a",
+      "Sensor.cpp": "9a320b9f24b4ab4a1d66c025d6a3b4f237bf5334b75afc5ee29bdeb080a7aa21",
+      "InertialMeasurementUnit.cpp": "dc5f0364018218a19ea5bcddceb5742e7b5ab219b7e462f44988b647cc0efb09",
+      "GnssSensor.cpp": "afb1e51658db24e77432794d6057ece598174464ba6f7e4c739cee420c763294",
+      "SceneCaptureSensor.cpp": "6bc9cdf277fba5902e7881e977902b4f05dd0298b5220925c94da5ca0cda1570",
+      "RayCastSemanticLidar.cpp": "c47a38d990e31f2d08c2903baeb89442e126b9e2c096d9ca8b626dbe998ad55c",
+      "RayCastLidar.cpp": "a6e6b092e8c998a449bb1529af0c1600fa78fdada02efa38685f402ef93d0cd8"
+    }
+  }
+}

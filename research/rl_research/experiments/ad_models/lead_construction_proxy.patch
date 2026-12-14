@@ -1,0 +1,22 @@
+--- a/pcla_agents/transfuserv6/lead/expert/expert_base.py	2026-12-13 10:22:58.028059374 +0800
++++ b/pcla_agents/transfuserv6/lead/expert/expert_base.py	2026-12-13 10:22:58.048056416 +0800
+@@ -1074,10 +1074,17 @@
+             num_warning_traffic_signs = 0
+             distances = []
+             for static in self.static_inside_bev:
+-                if static.type_id == "static.prop.constructioncone":
++                if static.type_id in (
++                    "static.prop.constructioncone",
++                    "static.prop.trafficcone01",
++                    "static.prop.trafficcone02",
++                ):
+                     num_cones += 1
+                     distances.append(static.get_location().distance(self.ego_location))
+-                elif static.type_id == "static.prop.trafficwarning":
++                elif static.type_id in (
++                    "static.prop.trafficwarning",
++                    "static.prop.streetbarrier",
++                ):
+                     num_warning_traffic_signs += 1
+                     distances.append(static.get_location().distance(self.ego_location))
+             if num_cones > 0 and num_warning_traffic_signs > 0:

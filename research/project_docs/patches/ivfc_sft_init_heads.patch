@@ -1,0 +1,37 @@
+--- a/train/ivfc_sft.py
++++ b/train/ivfc_sft.py
+@@ -251,6 +251,9 @@
+     p.add_argument("--init-lora", default="",
+                    help="从已有 PEFT LoRA adapter 目录加载并继续训练（增量轮次用）；"
+                         "为空时行为与原来完全一致。")
++    p.add_argument("--init-heads", default="",
++                   help="加载上一轮 head_params.safetensors（route/waypoints/"
++                        "velocity heads）。")
+@@ -2053,6 +2056,35 @@
+ def build_model(args: argparse.Namespace) -> Any:
+     """按官方 train_automot.py 的初始化顺序构造 AutoMoT，不重写加载逻辑。"""
++def load_head_params_state(model: Any, path: str) -> bool:
++    """把上一轮导出的 head_params.safetensors 装回 base 模型。"""
++    if not os.path.isfile(path):
++        raise FileNotFoundError(f"init_heads 不是文件: {path}")
++    from safetensors.torch import load_file
++    state = load_file(path)
++    target = model.state_dict()
++    mapped = {k: v for k, v in state.items() if k in target}
++    missing = sorted(k for k in state if k not in target)
++    if not mapped:
++        raise RuntimeError("init_heads 没有匹配到模型")
++    model.load_state_dict(mapped, strict=False)
++    print(f"[ivfc_sft] 已加载 init heads: loaded={len(mapped)}/{len(state)} "
++          f"missing={len(missing)}", flush=True)
++    return True
++
++
++def build_model(args: argparse.Namespace) -> Any:
++    """按官方 train_automot.py 的初始化顺序构造 AutoMoT，不重写加载逻辑。"""
+@@ -2831,6 +2863,8 @@
+     if not args.init_lora:
+         load_official_bev_state(model, args.checkpoint)
++    if args.init_heads:
++        load_head_params_state(model, args.init_heads)
+     groups = freeze_ue(model, freeze=args.freeze_ue,

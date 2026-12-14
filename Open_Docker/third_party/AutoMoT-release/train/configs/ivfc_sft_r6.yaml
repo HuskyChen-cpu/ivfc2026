@@ -1,0 +1,105 @@
+# IVFC r6 增量 SFT —— 基于 r5 配置 + 决策类别权重（class weights）
+#
+# 用法（先 dry-run 看解析结果，不加载模型 / 不训练）：
+#   python train/ivfc_sft.py --config train/configs/ivfc_sft_r6.yaml --dry-run
+# 真实训练时务必用 CLI 覆盖下面的占位路径：
+#   --data-jsonl <线程1产出的混合 JSONL>
+#   --checkpoint <冻结 base AutoMoT checkpoint>
+#   --init-lora <sft_out_r5/final 的实际路径>
+#   --output-dir <sft_out_r6>
+#
+# 与 r5 的关系：
+#   * base 始终是同一份冻结 checkpoint；r5 的 LoRA（15MB）由 init_lora 加载，
+#     BEV adapter（213MB）由 --export-bev-adapter 从 r5 产物单独部署；
+#   * freeze_base=true：UE / AE / BEV 原始权重全部冻结，只更新 LoRA 参数；
+#   * replay_ratio 由 ivfc_incremental.py 的 --replay-ratio / --max-replay-ratio
+#     控制（建议 0.15 / 0.30），**不是** ivfc_sft 的字段，故不写入本 YAML，
+#     以免 parse_args 的未知字段检查报错。
+
+# --- 数据 / 输出（占位路径，运行时用 CLI 覆盖）---
+data_jsonl: /path/to/ivfc_r6_mixed.jsonl
+checkpoint: /path/to/AutoMoT-frozen-base
+qwen3vl_path: ""                              # 空 = 用 checkpoint 里的 config.json / tokenizer
+output_dir: /path/to/sft_out_r6
+config: ""
+init_lora: /path/to/sft_out_r5/final          # r5 LoRA adapter；真实路径用 CLI 覆盖
+save_steps: 2000                              # 每 2000 个优化器 step 存 ckpt_step_N/
+
+# --- 优化：micro-batch 1 + 梯度累积 8（与 r5 一致，effective batch 8）---
+lr: 3.0e-5
+epochs: 3
+batch_size: 1
+grad_accum: 8
+traj_weight: 1.0                              # L = CE(decision) + traj_weight * L1(traj[6,2])
+max_length: 2048
+seed: 42
+
+# --- 冻结范围：UE / AE / BEV 原始权重全冻结，只更新 r5 LoRA 的增量 ---
+freeze_ue: true
+freeze_ae: true
+freeze_base: true
+train_bev_only: false
+bev_channels: 6
+
+# --- LoRA：继续训练 r5 的 AE 注意力投影 LoRA（rank16）---
+no_lora: false
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+ae_attention_lora_only: true
+lora_target_modules: q_proj_mot_gen,k_proj_mot_gen,v_proj_mot_gen,o_proj_mot_gen
+lora_target_regex: ""
+
+# --- 显存 / 稳定性 ---
+gradient_checkpointing: true
+mmap_features: true                           # BEV .pt 走 torch.load(mmap=True) 按需加载
+bev_cache_size: 8
+empty_cache_steps: 50
+num_workers: 2
+
+# --- 决策监督：B 方案（整串 decision CE 落在 reasoning query 位置）---
+prompt_field: prompt
+decision_field: decision_token
+traj_field: traj
+bev_field: bev_feature
+traj_steps: 6
+decision_vocab: ""
+decision_gen_segment: true
+
+# --- 类别权重（核心新功能）---
+# 直线数据多、刹车/行人数据少：压低直线，放大稀有危险场景。
+# 类别名经 decision_class_ids 映射到 decision 文本，再由 tokenizer.encode 得到
+# 真实 token id（不伪造 id）；一个文本编码出多个 token 时每个 token 都赋权。
+class_weights: "straight=0.5,turn=3.0,brake=4.0,pedestrian=5.0"
+decision_class_ids: "straight=直行,brake=刹车,pedestrian=行人,turn=左转"
+class_weights_vocab_size: 151936              # 运行时以 lm_head.out_features 为准
+
+# --- BEV 真实前向 + 导出（部署 r6 时 BEV adapter 单独交付）---
+bev_real_forward: true
+export_bev_adapter: true
+bev_adapter_module: mot.modeling.bev_encoder.ivfc_bev_adapter
+bev_adapter_factory: IVFCBEVEncoderAdapter
+bev_config: ""
+
+# --- 官方 loader 参数（必须使用 MoT decoder layer，否则没有 AE 注意力投影）---
+layer_module: Qwen3VLMoTDecoderLayer
+llm_path: Qwen/Qwen3-4B-Thinking-2507
+vit_path: ""
+llm_qk_norm: true
+tie_word_embeddings: true
+mot_num_attention_heads: 16
+mot_num_key_value_heads: 4
+mot_intermediate_size: 4864
+visual_und: true
+vit_max_num_patch_per_side: 70
+connector_act: gelu_pytorch_tanh
+interpolate_pos: false
+reasoning_query_dim: 588
+reasoning_query_tokens: 8
+action_query_dim: 588
+action_query_tokens: 26
+finetune_from_hf: false
+copy_init_mot: false
+
+# --- 骨架开关 ---
+dry_run: false

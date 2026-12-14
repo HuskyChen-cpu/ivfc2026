@@ -1,0 +1,59 @@
+--- a/team_code/sparsedrive_b2d_agent.py	2026-12-13 01:28:24.973267000 +0800
++++ b/team_code/sparsedrive_b2d_agent.py	2026-12-13 01:28:24.985267124 +0800
+@@ -121,6 +121,11 @@
+         self.test_pipeline = Compose(self.test_pipeline)
+         self.data_aug_conf = cfg.data_aug_conf
+ 
++        # [IVFC] SparseDriveV2's 512x512 FOV50 `bev` camera is visualization-only
++        # (BEVCamRender). The fixed rig has no such camera, so disable it by default.
++        # Set True only when a B2D-style BEV camera is available.
++        self.use_bev_cam = False
++
+         self.save_path = pathlib.Path(f'close_loop_log/save/{self.save_name}')
+         self.save_path.mkdir(parents=True, exist_ok=True)
+         (self.save_path / 'meta').mkdir(exist_ok=True)
+@@ -130,7 +135,7 @@
+             bev_gt = False,
+             cam_pred = True,
+             cam_gt = False,
+-            bevcam_pred = True,
++            bevcam_pred = self.use_bev_cam,
+             det = True,
+             track = False,
+             motion = True,
+@@ -329,7 +334,7 @@
+                     'id': 'LIDAR_TOP'
+                 },
+             ]
+-        if IS_BENCH2DRIVE:
++        if IS_BENCH2DRIVE and self.use_bev_cam:
+             sensors += [
+                     {	
+                         'type': 'sensor.camera.rgb',
+@@ -350,7 +355,9 @@
+             img = cv2.imdecode(img, cv2.IMREAD_COLOR)
+             imgs[cam] = img
+ 
+-        bev = cv2.cvtColor(input_data['bev'][1][:, :, :3], cv2.COLOR_BGR2RGB)
++        bev = None
++        if self.use_bev_cam:
++            bev = cv2.cvtColor(input_data['bev'][1][:, :, :3], cv2.COLOR_BGR2RGB)
+         gps = input_data['GPS'][1][:2]
+         speed = input_data['SPEED'][1]['speed']
+         compass = input_data['IMU'][1][-1]
+@@ -416,10 +423,11 @@
+             results['lidar2cam'].append(self.lidar2cam[cam])
+             results['cam_intrinsic'].append(copy.deepcopy(self.cam_intrinsic[cam]))
+ 
+-        results["bev_img"] = tick_data["bev"]        
+-        results["bev2img"] = self.bev2img
+-        results["bev_extrinsic"] = self.bev_extrinsic
+-        results["bev_intrinsic"] = self.bev_intrinsic
++        if self.use_bev_cam:
++            results["bev_img"] = tick_data["bev"]
++            results["bev2img"] = self.bev2img
++            results["bev_extrinsic"] = self.bev_extrinsic
++            results["bev_intrinsic"] = self.bev_intrinsic
+         results["lidar2global"] = tick_data["lidar2global"]
+         
+         raw_theta = tick_data['compass']   if not np.isnan(tick_data['compass']) else 0

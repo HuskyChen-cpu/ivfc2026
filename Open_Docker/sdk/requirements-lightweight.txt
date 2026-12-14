@@ -1,0 +1,5 @@
+grpcio>=1.60,<2
+numpy>=1.23,<2
+Pillow>=10,<12
+onnxruntime>=1.18,<2
+opencv-python-headless>=4.7,<5

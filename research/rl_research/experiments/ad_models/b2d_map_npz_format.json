@@ -1,0 +1,44 @@
+{
+  "checked": "2026-12-14",
+  "method": "HTTP range read of the NPZ central directory / local header; no full map download",
+  "samples": {
+    "rethinklab/Bench2Drive-Map/Town01_HD_map.npz": {
+      "zip_entry": "arr.npy",
+      "compressed_bytes": 7613505,
+      "uncompressed_bytes": 42543113,
+      "zip64": false
+    },
+    "rethinklab/Bench2Drive-Map/Town13_HD_map.npz": {
+      "zip_entry": "arr.npy",
+      "compressed_bytes": null,
+      "uncompressed_bytes": null,
+      "zip64": true
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town01_HD_map.npz": {
+      "zip_entry": "arr.npy",
+      "compressed_bytes": 5124174,
+      "uncompressed_bytes": 27842516,
+      "zip64": false
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town13_HD_map.npz": {
+      "zip_entry": "arr.npy",
+      "compressed_bytes": null,
+      "uncompressed_bytes": null,
+      "zip64": true
+    }
+  },
+  "loader_contract": {
+    "drivetransformer": "repos/ad_models/drivetransformer/adzoo/drivetransformer/mmdet3d_plugin/datasets/preprocess_bench2drive_drivetransformer.py: dict(np.load(path, allow_pickle=True)['arr'])",
+    "orion_lite": "repos/ad_models/orion_lite/mmcv/datasets/prepare_B2D.py: dict(np.load(path, allow_pickle=True)['arr'])",
+    "b2d_plan": "b2d_plan/scene_pipeline/map_processing.py: np.load(path, allow_pickle=True); data['arr']",
+    "require_allow_pickle": true
+  },
+  "decision": "NPZ zip/entry level is compatible: every sampled map has a single arr.npy entry, and all local loaders use data['arr'] with allow_pickle=True. The actual object dtype/shape/geometry is NOT verified without loading a full map. np.load ZIP64 support is expected but was not exercised locally.",
+  "notes": [
+    "Town13 maps use ZIP64 (central directory compressed/uncompressed sizes are 0xFFFFFFFF); np.load ZIP64 support expected, not exercised locally; simple parsers may not",
+    "0.0.4 Town01 arr.npy: 5,124,174 B compressed / 27,842,516 B uncompressed",
+    "base Town01 arr.npy: 7,613,505 B compressed / 42,543,113 B uncompressed",
+    "only 16 KiB tail + 512 B head were fetched via HTTP range; no full map",
+    "map license is still undeclared"
+  ]
+}

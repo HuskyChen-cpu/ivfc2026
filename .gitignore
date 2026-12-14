@@ -1,0 +1,61 @@
+# 大文件 / 模型权重 / 第三方发行包（不应入版本控制）
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+/third_party/
+backup_ws/
+downloads/
+hf_cache/
+
+# 运行产物
+*.log
+logs/
+.pytest_cache/
+__pycache__/
+*.pyc
+reports/viz/*.mp4
+reports/viz/*.png
+
+# IDE / 系统
+.idea/
+.DS_Store
+
+# 运行产物 / 归档（2026-12-13 清理）
+Open_Docker/autopilot_collect/runs/
+Open_Docker/autopilot_collect/closed_loop_runs/
+Open_Docker/autopilot_collect/.auto_train_state/
+Open_Docker/autopilot_collect/*.lock
+Open_Docker/autopilot_collect/.r16_autowake_state
+Open_Docker/autopilot_collect/auto_r6_loop.pid
+Open_Docker/tools/preview/
+Open_Docker/tools/viewer_frames/
+Open_Docker/tools/review_videos/
+Open_Docker/tools/pt_videos/
+Open_Docker/tools/combined_videos/
+Open_Docker/runs/
+Open_Docker/archive/
+Open_Docker/dist/
+# 本地数据/索引（不入库）
+Open_Docker/data/
+
+# 本地研究/输出/采集运行结果（不入库）
+Open_Docker/running/output/
+Open_Docker/sft_collect/
+Open_Docker/tools/output/
+
+# 本地权重 / 研究 / 远程代理二进制
+Open_Docker/weights/
+PCLA/
+tools/cloudflared
+tools/ssh_config
+
+# 根目录本地清理归档（不推送）
+/archive/
+
+# Open_Docker/third_party 只跟踪本地自定义训练脚本，忽略指向外部 AutoMoT 的符号链接
+Open_Docker/third_party/AutoMoT-release/Automot
+
+# 生成型进度页面（本地后台服务每 6s 刷新，不入库）
+Open_Docker/tools/ws_window.html

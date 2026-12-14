@@ -1,0 +1,17 @@
+--- a/pcla_agents/transfuserv6/lead/common/constants.py	2026-12-13 10:57:51.419641759 +0800
++++ b/pcla_agents/transfuserv6/lead/common/constants.py	2026-12-13 10:57:51.435641865 +0800
+@@ -392,7 +392,13 @@
+     "vehicle.carlamotors.firetruck",
+ }
+ 
+-CONSTRUCTION_MESHES = {"static.prop.constructioncone", "static.prop.trafficwarning"}
++CONSTRUCTION_MESHES = {
++    "static.prop.constructioncone",
++    "static.prop.trafficwarning",
++    "static.prop.trafficcone01",
++    "static.prop.trafficcone02",
++    "static.prop.streetbarrier",
++}
+ 
+ BIKER_MESHES = {
+     "vehicle.diamondback.century",

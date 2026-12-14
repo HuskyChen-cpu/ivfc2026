@@ -1,0 +1,137 @@
+# IVFC r17 E1 —— 低 LoRA lr + warmup/cosine + grad_clip + Adam beta2=0.95
+#
+# 数据：sft_data/r16_official_mixed.jsonl
+#   - 10,679 行 / 116 case；train 10,510 / 113，val 169 / 3
+#     (S1-0081,S2-0033,S7-0081)
+#   - features：/media/.../sft_data_r16/official_features/（全部 1ch
+#     lidar_occupancy 256x256，已全量校验 10,679/10,679）
+#   - 旧 6ch 已转 1ch；decision token 归一化为
+#     accelerate/constant/left/right/stop
+# 起点：sft_out_r14_official/final（r14 仍是默认权重；不继承 r15）
+# 本轮：
+#   - LoRA 继续训练（lr 1.5e-5）；
+#   - 单独解冻官方 route_head / waypoints_head / velocity_head；
+#   - head_lr 5e-6（r15 的 2e-6 太慢，1.5e-5 会坏，取中间）；
+#   - UE / AE backbone / BEV encoder 全部冻结。
+# 1 epoch，batch1 × grad_accum16，val/save 每 50 个 optimizer step。
+#
+# 用法：
+#   cd third_party/AutoMoT-release
+#   setsid -f bash ../../tools/r14_train.sh train/configs/ivfc_sft_r16_official_mixed.yaml \
+#     > /tmp/opencode/r16_train.log 2>&1 < /dev/null
+
+# --- 数据 / 输出 ---
+data_jsonl: /home/root1/桌面/autocar/Open_Docker/sft_data/r16_smoke.jsonl
+checkpoint: /home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/Automot/checkpoints
+qwen3vl_path: ""
+output_dir: /home/root1/桌面/autocar/Open_Docker/sft_out_r17_e1_smoke
+config: ""
+init_lora: /home/root1/桌面/autocar/Open_Docker/sft_out_r14_official/final
+save_steps: 2
+val_steps: 2
+
+# --- 优化：micro-batch 1 + 梯度累积 16 => effective batch 16 ---
+lr: 5.0e-6
+head_lr: 5.0e-6
+warmup_steps: 2
+lr_schedule: cosine
+min_lr_ratio: 0.1
+grad_clip: 1.0
+adam_beta1: 0.9
+adam_beta2: 0.95
+traj_loss_type: l1
+route_loss_type: l1
+loss_delta: 1.0                              # 官方 route/waypoints/velocity heads 独立 lr
+epochs: 1
+batch_size: 1
+grad_accum: 2
+traj_weight: 1.0
+route_weight: 1.0
+max_length: 2048
+seed: 42
+replay_ratio: 0.15
+
+# --- 验证集：固定 3 个成功 case（与 r14/r15 完全一致）---
+val_num_cases: 1
+val_cases: S1-0081
+val_field: case_id
+
+# --- 冻结范围：UE / AE / base 全冻结，只解冻三个官方 head ---
+freeze_ue: true
+freeze_ae: true
+freeze_base: true
+train_bev_only: false
+bev_channels: 1
+unfreeze_heads: route_head,waypoints_head,velocity_head
+
+# --- LoRA：继续 r14 rank16 LoRA ---
+no_lora: false
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+ae_attention_lora_only: true
+lora_target_modules: q_proj_mot_gen,k_proj_mot_gen,v_proj_mot_gen,o_proj_mot_gen
+lora_target_regex: ""
+
+# --- 显存 / 稳定性 ---
+gradient_checkpointing: true
+mmap_features: true
+bev_cache_size: 8
+empty_cache_steps: 50
+num_workers: 2
+
+# --- 字段映射 ---
+prompt_field: prompt
+decision_field: decision_token
+traj_field: traj
+spatial_field: spatial_route_points
+bev_field: bev_feature
+traj_steps: 6
+decision_vocab: ""
+decision_gen_segment: true
+
+# --- decision class weights：按 r16 实际 token 设置 ---
+# r16 decision_token 的 13 种文本全部由 accelerate/constant/left/right/stop 组成：
+#   straight -> accelerate + constant
+#   turn     -> left + right
+#   stop     -> stop
+# 无 slow 样本，不设置 slow，避免 r15 的未命中 warning。
+class_weights: "straight=0.5,turn=2.0,stop=2.0"
+class_weights_by_substring: true
+class_weight_substrings: '{"straight": ["accelerate", "constant"], "turn": ["left", "right"], "stop": ["stop"]}'
+decision_class_ids: "stop=stop,straight=accelerate,left=left,right=right"
+class_weights_vocab_size: 151936
+
+# --- 采样权重（与 r14/r15 一致）---
+sample_weight_turn: 2.0
+sample_weight_left_aux: 1.5
+sample_weight_stop: 2
+
+# --- BEV 真实前向：官方 1ch BEV 冻结；不导出 adapter ---
+bev_real_forward: true
+export_bev_adapter: false
+bev_adapter_module: mot.modeling.bev_encoder.ivfc_bev_adapter
+bev_adapter_factory: IVFCBEVEncoderAdapter
+bev_config: ""
+
+# --- 官方 loader 参数（必须使用 MoT decoder layer）---
+layer_module: Qwen3VLMoTDecoderLayer
+llm_path: /home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/Automot/checkpoints
+vit_path: ""
+llm_qk_norm: true
+tie_word_embeddings: true
+mot_num_attention_heads: 16
+mot_num_key_value_heads: 4
+mot_intermediate_size: 4864
+visual_und: true
+vit_max_num_patch_per_side: 70
+connector_act: gelu_pytorch_tanh
+interpolate_pos: false
+reasoning_query_dim: 588
+reasoning_query_tokens: 8
+action_query_dim: 588
+action_query_tokens: 26
+finetune_from_hf: false
+copy_init_mot: false
+
+dry_run: false

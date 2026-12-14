@@ -1,0 +1,232 @@
+{
+  "checked": "2026-12-14",
+  "train": {
+    "clips": 1100,
+    "unique_keys": 1078,
+    "unique_route_ids": 1078,
+    "scenes": 44,
+    "town_counts": {
+      "Town13": 314,
+      "Town03": 27,
+      "Town06": 31,
+      "Town12": 598,
+      "Town15": 24,
+      "Town04": 18,
+      "Town11": 41,
+      "Town02": 6,
+      "Town07": 9,
+      "Town01": 2,
+      "Town05": 24,
+      "Town10HD": 6
+    }
+  },
+  "b2d_004_val": {
+    "routes": 220,
+    "unique_keys": 220,
+    "scenario_types": 42,
+    "town_counts": {
+      "Town15": 10,
+      "Town12": 130,
+      "Town13": 41,
+      "Town11": 10,
+      "Town04": 6,
+      "Town03": 6,
+      "Town01": 2,
+      "Town02": 1,
+      "Town05": 6,
+      "Town06": 3,
+      "Town07": 3,
+      "Town10HD": 2
+    },
+    "routes_without_weathers": [
+      "4",
+      "12",
+      "24",
+      "28"
+    ],
+    "train_key_overlap_count": 0,
+    "train_key_overlap": [],
+    "eval_scenes_missing_from_train": []
+  },
+  "old_220": {
+    "routes": 220,
+    "unique_keys": 220,
+    "scenario_types": 44,
+    "town_counts": {
+      "Town12": 104,
+      "Town13": 47,
+      "Town03": 11,
+      "Town01": 4,
+      "Town02": 4,
+      "Town10HD": 4,
+      "Town11": 7,
+      "Town07": 5,
+      "Town15": 7,
+      "Town06": 6,
+      "Town05": 9,
+      "Town04": 12
+    },
+    "routes_without_weathers": [],
+    "train_key_overlap_count": 19,
+    "train_key_overlap": [
+      {
+        "town": "Town12",
+        "id": "2668",
+        "scenarios": [
+          "ParkedObstacleTwoWays"
+        ]
+      },
+      {
+        "town": "Town12",
+        "id": "2802",
+        "scenarios": [
+          "InvadingTurn"
+        ]
+      },
+      {
+        "town": "Town12",
+        "id": "2847",
+        "scenarios": [
+          "OppositeVehicleRunningRedLight"
+        ]
+      },
+      {
+        "town": "Town12",
+        "id": "2881",
+        "scenarios": [
+          "NonSignalizedJunctionLeftTurn"
+        ]
+      },
+      {
+        "town": "Town12",
+        "id": "3048",
+        "scenarios": [
+          "MergerIntoSlowTraffic"
+        ]
+      },
+      {
+        "town": "Town12",
+        "id": "3178",
+        "scenarios": [
+          "VanillaNonSignalizedTurn"
+        ]
+      },
+      {
+        "town": "Town13",
+        "id": "3514",
+        "scenarios": [
+          "ParkingExit"
+        ]
+      },
+      {
+        "town": "Town13",
+        "id": "3520",
+        "scenarios": [
+          "ParkingExit"
+        ]
+      },
+      {
+        "town": "Town13",
+        "id": "3564",
+        "scenarios": [
+          "InvadingTurn"
+        ]
+      },
+      {
+        "town": "Town13",
+        "id": "3572",
+        "scenarios": [
+          "InvadingTurn"
+        ]
+      },
+      {
+        "town": "Town13",
+        "id": "3813",
+        "scenarios": [
+          "HighwayCutIn"
+        ]
+      },
+      {
+        "town": "Town12",
+        "id": "23659",
+        "scenarios": [
+          "HighwayExit"
+        ]
+      },
+      {
+        "town": "Town12",
+        "id": "23687",
+        "scenarios": [
+          "HighwayExit"
+        ]
+      },
+      {
+        "town": "Town13",
+        "id": "23901",
+        "scenarios": [
+          "InterurbanActorFlow"
+        ]
+      },
+      {
+        "town": "Town13",
+        "id": "23918",
+        "scenarios": [
+          "InterurbanActorFlow"
+        ]
+      },
+      {
+        "town": "Town12",
+        "id": "23930",
+        "scenarios": [
+          "InterurbanActorFlow"
+        ]
+      },
+      {
+        "town": "Town01",
+        "id": "24211",
+        "scenarios": [
+          "DynamicObjectCrossing"
+        ]
+      },
+      {
+        "town": "Town11",
+        "id": "25865",
+        "scenarios": [
+          "ParkedObstacleTwoWays"
+        ]
+      },
+      {
+        "town": "Town06",
+        "id": "26401",
+        "scenarios": [
+          "MergerIntoSlowTrafficV2"
+        ]
+      }
+    ],
+    "eval_scenes_missing_from_train": []
+  },
+  "new_vs_old_val": {
+    "key_overlap_count": 2,
+    "key_overlap": [
+      {
+        "town": "Town12",
+        "id": "4183"
+      },
+      {
+        "town": "Town03",
+        "id": "26990"
+      }
+    ]
+  },
+  "train_extra_scenes_vs_004_val": [
+    "HighwayExit",
+    "InterurbanAdvancedActorFlow"
+  ],
+  "notes": [
+    "0.0.4 train and 0.0.4 val have 0 overlapping (town, route id) keys at manifest level",
+    "old 220 has 19 (town, route id) keys also present in the 0.0.4 1100-clip training manifest; geometry/waypoint check required before treating old 220 as held-out after 0.0.4 training",
+    "0.0.4 val routes 4, 12, 24, 28 (Town12, InterurbanActorFlow) have no <weathers> element; parsers must tolerate missing weathers",
+    "0.0.4 val has 42 scenario types; all are covered by the 44-scene training manifest; HighwayExit and InterurbanAdvancedActorFlow are train-only",
+    "route id alone is not globally unique across datasets; this check keys on (town, route id)"
+  ]
+}

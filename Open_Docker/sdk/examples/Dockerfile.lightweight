@@ -1,0 +1,12 @@
+FROM python:3.10-slim-bookworm
+WORKDIR /app
+COPY sdk/requirements-lightweight.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && useradd -m -u 1000 participant
+COPY sdk/ /app/sdk/
+COPY sdk/examples/ivfc_agent /app/ivfc_agent
+COPY sdk/examples/agent_lightweight.py /app/agent.py
+COPY lightweight_136m/weights/policy.onnx /app/policy.onnx
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp \
+    IVFC_LIGHT_ONNX=/app/policy.onnx
+USER 1000:1000
+ENTRYPOINT ["python", "-m", "sdk.server", "--agent", "/app/agent.py"]

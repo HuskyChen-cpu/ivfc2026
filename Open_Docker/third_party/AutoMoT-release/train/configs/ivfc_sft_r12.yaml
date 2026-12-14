@@ -1,0 +1,109 @@
+# IVFC r12 混合增量 SFT —— 在 r11 基础上扩大数据、降低 turn 权重、加权采样
+#
+# 数据：sft_data/r12_mixed.jsonl（本地+工作站两端 passed case 特征 + r10 基线去重）
+# 起点：sft_out_r11_rank32/final（r11 LoRA rank16→32 零填充，alpha64，初始功能等价）
+# r11 val 基线：CE=0.1793 / L1=0.1250 (n=206)；本轮对比目标就是低于它。
+# 关键变化：lr 1.5e-5、epochs 2、grad_accum 16（有效 batch 16）、val 固定 3 个 case。
+# 类别权重 turn 从 r11 的 3.0 降到 1.5，避免和 sampler 的 turn×10 叠加过猛。
+# 用法：cd third_party/AutoMoT-release && python -u train/ivfc_sft.py --config train/configs/ivfc_sft_r12.yaml
+# --- 数据 / 输出 ---
+data_jsonl: /home/root1/桌面/autocar/Open_Docker/sft_data/r12_mixed.jsonl
+checkpoint: /home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/Automot/checkpoints
+qwen3vl_path: ""                              # 空 = 用 checkpoint 里的 config.json / tokenizer
+output_dir: /home/root1/桌面/autocar/Open_Docker/sft_out_r12
+config: ""
+init_lora: /home/root1/桌面/autocar/Open_Docker/sft_out_r11_rank32/final   # rank32/alpha64 零填充，scale=2 不变
+save_steps: 2000
+
+# --- 优化：micro-batch 1 + 梯度累积 16（effective batch 16；lr 1.5e-5）---
+lr: 1.5e-5       # 比 r11 更保守，避免大数据上过冲
+epochs: 2
+batch_size: 1
+grad_accum: 16   # 有效 batch 16
+traj_weight: 1.0                              # L = CE(decision) + traj_weight * L1(traj[6,2])
+max_length: 2048
+seed: 42
+replay_ratio: 0.20                            # 仅记录；实际抽样用 ivfc_incremental --replay-ratio 0.20
+
+# --- 按 case 分组的验证集（不按帧随机切，防过拟合）---
+val_num_cases: 3                              # 留出 3 个 case（seed=42 可复现）
+val_cases: S2-0035,S2-0122,S2-0153
+val_field: case_id
+
+# --- 冻结范围：UE / AE / BEV 原始权重全冻结，只更新 r5 LoRA 的增量 ---
+freeze_ue: true
+freeze_ae: true
+freeze_base: true
+train_bev_only: false
+bev_channels: 6
+
+# --- LoRA：继续训练 r5 的 AE 注意力投影 LoRA（rank16）---
+no_lora: false
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+ae_attention_lora_only: true
+lora_target_modules: q_proj_mot_gen,k_proj_mot_gen,v_proj_mot_gen,o_proj_mot_gen
+lora_target_regex: ""
+
+# --- 显存 / 稳定性 ---
+gradient_checkpointing: true
+mmap_features: true
+bev_cache_size: 8
+empty_cache_steps: 50
+num_workers: 2
+
+# --- 决策监督：B 方案（整串 decision CE 落在 reasoning query 位置）---
+prompt_field: prompt
+decision_field: decision_token
+traj_field: traj
+bev_field: bev_feature
+traj_steps: 6
+decision_vocab: ""
+decision_gen_segment: true
+
+# --- 类别权重（r7 修正映射）---
+# 权重键是「类别名」，由 class_weight_substrings 映射到 decision_token 里的英文子串：
+#   straight -> straight（直行）；stop -> stop（刹车/停）；
+#   turn -> left / right（左右转，合并为一个类别）；slow -> slow（减速）。
+# 一条 decision 文本同时命中多个类别时取**最大**权重（稀有危险动作优先），例如
+# "stop+straight, ..." 命中 stop=1.5 与 straight=0.5，取 1.5。
+class_weights: "straight=0.5,turn=1.5,stop=1.5,slow=1.0"
+class_weights_by_substring: true
+class_weight_substrings: '{"straight": ["straight"], "turn": ["left", "right"], "stop": ["stop"], "slow": ["slow"]}'
+# 保留英文 decision_class_ids 作为可读映射（子串模式下仅作兜底；不再用中文「刹车」）。
+decision_class_ids: "stop=stop,straight=straight,left=left,right=right,slow=slow"
+class_weights_vocab_size: 151936              # 运行时以 lm_head.out_features 为准
+
+# --- BEV 真实前向 + 导出 ---
+bev_real_forward: true
+export_bev_adapter: true
+bev_adapter_module: mot.modeling.bev_encoder.ivfc_bev_adapter
+bev_adapter_factory: IVFCBEVEncoderAdapter
+bev_config: ""
+
+# --- 官方 loader 参数（必须使用 MoT decoder layer）---
+layer_module: Qwen3VLMoTDecoderLayer
+llm_path: /home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/Automot/checkpoints
+vit_path: ""
+llm_qk_norm: true
+tie_word_embeddings: true
+mot_num_attention_heads: 16
+mot_num_key_value_heads: 4
+mot_intermediate_size: 4864
+visual_und: true
+vit_max_num_patch_per_side: 70
+connector_act: gelu_pytorch_tanh
+interpolate_pos: false
+reasoning_query_dim: 588
+reasoning_query_tokens: 8
+action_query_dim: 588
+action_query_tokens: 26
+finetune_from_hf: false
+copy_init_mot: false
+
+# --- 骨架开关 ---
+dry_run: false
+sample_weight_turn: 10       # 转弯样本过采样；与 class_weight turn=1.5 配合，不要叠加 3.0
+sample_weight_left_aux: 8    # left_aux 辅助左转过采样
+sample_weight_stop: 2        # 停车/起步样本过采样

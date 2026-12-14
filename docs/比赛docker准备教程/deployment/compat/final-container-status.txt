@@ -1,0 +1,4 @@
+vad-sdk-baseline vad_base:v1 Exited (137) About a minute ago
+vad-sdk-compat-check ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc:environment-public-v20261026 Exited (0) 4 minutes ago
+vad-sdk-compat vad_base:v1 Exited (137) About a minute ago
+vad-base-v1 vad_base:v1 Up About an hour

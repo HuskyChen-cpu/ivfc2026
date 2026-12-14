@@ -1,0 +1,50 @@
+{
+  "checked": "2026-12-14",
+  "hipad": {
+    "repo": "nullmax-vision/HiP-AD",
+    "requirements_pin": "flash-attn==2.7.0.post2",
+    "attention_file": "repos/ad_models/hipad/attention.py",
+    "imports": [
+      "flash_attn.flash_attn_interface.flash_attn_varlen_kvpacked_func (fallback name; old unpadded name tried first)",
+      "flash_attn.bert_padding.unpad_input",
+      "flash_attn.bert_padding.pad_input",
+      "flash_attn.bert_padding.index_first_axis"
+    ],
+    "call_style": "flash_attn_varlen_kvpacked_func(q, kv, cu_seqlens_q, cu_seqlens_k, max_sq, max_sk, dropout_p, softmax_scale=..., causal=...)"
+  },
+  "fallback": {
+    "version": "flash-attn 2.3.2",
+    "wheel": "flash_attn-2.3.2+cu117torch1.13cxx11abiFALSE-cp38-cp38-linux_x86_64.whl",
+    "size_bytes": 30408788,
+    "url": "https://github.com/Dao-AILab/flash-attention/releases/download/v2.3.2/flash_attn-2.3.2%2Bcu117torch1.13cxx11abiFALSE-cp38-cp38-linux_x86_64.whl",
+    "source_tag": "v2.3.2",
+    "source_files": [
+      "repos/ad_models/hipad/fa232/flash_attn_interface.py",
+      "repos/ad_models/hipad/fa232/bert_padding.py"
+    ],
+    "has_varlen_kvpacked": true,
+    "has_unpad_input": true,
+    "has_pad_input": true,
+    "has_index_first_axis": true,
+    "signature": {
+      "q": "total_q x nheads x headdim",
+      "kv": "total_k x 2 x nheads_k x headdim",
+      "cu_seqlens_q": "int32",
+      "cu_seqlens_k": "int32",
+      "max_seqlen_q": "int",
+      "max_seqlen_k": "int",
+      "dropout_p": 0.0,
+      "softmax_scale": null,
+      "causal": false,
+      "window_size": "(-1, -1)",
+      "return_attn_probs": false
+    }
+  },
+  "decision": "FA2.3.2 cu117/torch1.13/cp38 wheel is a plausible fallback for HiP-AD: all four imported symbols exist and the varlen_kvpacked signature matches the HiP-AD call. This removes the 'no torch1.13 wheel' blocker, but runtime/numerical/performance compatibility is NOT verified; requirements still pin 2.7.0.post2. Needs a 3090 smoke before lifting HiP-AD hold.",
+  "notes": [
+    "FA2.3.2 is older than FA2.7; missing bug fixes/features and different kernels may change results",
+    "HiP-AD's old unpadded name import fails on FA2.3.2, but the try/except falls back to flash_attn_varlen_kvpacked_func",
+    "no wheel installed, no CUDA/GPU run, no model inference",
+    "do not treat this as a confirmed environment; only a candidate to test"
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "observation_shape": [
+    53
+  ],
+  "action_size": 3,
+  "config": {
+    "type": "rebrac",
+    "params": {
+      "batch_size": 256,
+      "gamma": 0.999,
+      "observation_scaler": {
+        "type": "none",
+        "params": {}
+      },
+      "action_scaler": {
+        "type": "none",
+        "params": {}
+      },
+      "reward_scaler": {
+        "type": "none",
+        "params": {}
+      },
+      "compile_graph": false,
+      "actor_learning_rate": 0.001,
+      "critic_learning_rate": 0.001,
+      "actor_optim_factory": {
+        "type": "adam",
+        "params": {
+          "clip_grad_norm": null,
+          "lr_scheduler_factory": {
+            "type": "none",
+            "params": {}
+          },
+          "betas": [
+            0.9,
+            0.999
+          ],
+          "eps": 1e-08,
+          "weight_decay": 0,
+          "amsgrad": false
+        }
+      },
+      "critic_optim_factory": {
+        "type": "adam",
+        "params": {
+          "clip_grad_norm": null,
+          "lr_scheduler_factory": {
+            "type": "none",
+            "params": {}
+          },
+          "betas": [
+            0.9,
+            0.999
+          ],
+          "eps": 1e-08,
+          "weight_decay": 0,
+          "amsgrad": false
+        }
+      },
+      "actor_encoder_factory": {
+        "type": "vector",
+        "params": {
+          "hidden_units": [
+            256,
+            256,
+            256
+          ],
+          "activation": "relu",
+          "use_batch_norm": false,
+          "use_layer_norm": true,
+          "dropout_rate": null,
+          "exclude_last_activation": false,
+          "last_activation": null
+        }
+      },
+      "critic_encoder_factory": {
+        "type": "vector",
+        "params": {
+          "hidden_units": [
+            256,
+            256,
+            256
+          ],
+          "activation": "relu",
+          "use_batch_norm": false,
+          "use_layer_norm": true,
+          "dropout_rate": null,
+          "exclude_last_activation": false,
+          "last_activation": null
+        }
+      },
+      "q_func_factory": {
+        "type": "mean",
+        "params": {
+          "share_encoder": false
+        }
+      },
+      "tau": 0.005,
+      "n_critics": 2,
+      "target_smoothing_sigma": 0.2,
+      "target_smoothing_clip": 0.5,
+      "actor_beta": 0.001,
+      "critic_beta": 0.01,
+      "update_actor_interval": 2
+    }
+  }
+}

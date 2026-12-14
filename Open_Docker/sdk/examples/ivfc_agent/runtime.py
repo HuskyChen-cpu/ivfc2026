@@ -1,0 +1,1024 @@
+# -*- coding: utf-8 -*-
+"""Main runtime: wire the official IVFC request/response contract to the
+modular perception, BEV, policy and control stack.
+
+The class intentionally has no dependency on torch at import time.  The heavy
+AutoMoT backend is created by :func:`ivfc_agent.models.create_backend` and can
+fail over to the rule backend without killing the gRPC server.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import math
+import os
+import time
+import traceback
+from typing import Any
+
+import numpy as np
+
+from .bev import LidarBEVBuilder
+from .config import AgentConfig
+from .contracts import ModelInput, Observation
+from .controller import TrajectoryController, make_stop_control, sanitize_control
+from .detour import ConstructionDetour
+from .ego_encoder import EgoFeatureBuilder
+from .ego_state import EgoStateEstimator
+from .ivfc_bev import IVFC6BEVBuilder, load_pt_bev, reset_adapter_cache
+from .lidar_fusion import fuse_lidar
+from .models import create_backend
+from .parking_assist import ParkingAssist
+from .parking_escape import ParkingEscape
+from .policy import AsyncPolicy
+from .radar import RadarBEVBuilder, RadarFusion
+from .route import RouteTracker
+from .safety_layer import SafetyLayer
+from .safety_trace import SafetyTraceLogger
+from .sensors import (
+    ObservationBuffer,
+    SensorRegistry,
+    decode_history_rgb,
+    decode_observation,
+)
+from .telemetry import EventLogger
+
+
+# 进程级重型模型缓存：官方服务会在同一进程内多次 Reset/Close，
+# AutoMoT 加载一次要数分钟，必须跨 episode / agent 实例复用。
+_SHARED_BACKEND = None
+
+
+def _sample_summary(sample) -> dict[str, Any]:
+    data = sample.data
+    out = {
+        'valid': bool(sample.valid),
+        'frame_id': int(sample.frame_id),
+        'timestamp': float(sample.timestamp),
+        'dtype': str(data.dtype) if isinstance(data, np.ndarray) else None,
+        'shape': list(data.shape) if isinstance(data, np.ndarray) else None,
+    }
+    if isinstance(data, np.ndarray) and data.ndim == 2 and data.shape[-1] == 4:
+        out['points'] = int(data.shape[0])
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 可选输入落盘：只在 IVFC_DUMP_REQUEST=1 时启用，默认完全不改变原有行为。
+# 输出目录是 CARLA_OUTPUT_DIR（容器内 /output，挂载到案例 algorithm_output/）。
+# 落盘失败只告警，不影响 reset / run_step 主链路。
+# ---------------------------------------------------------------------------
+
+def _dump_enabled() -> bool:
+    return os.environ.get('IVFC_DUMP_REQUEST', '') == '1'
+
+
+def _dump_dir() -> str:
+    return os.environ.get('CARLA_OUTPUT_DIR', '/output')
+
+
+def _json_safe(value):
+    """把 ndarray / numpy 标量 / bytes 变成可 JSON 化的元数据，其余原样保留。"""
+    if isinstance(value, np.ndarray):
+        return {
+            '__ndarray__': True,
+            'dtype': str(value.dtype),
+            'shape': list(value.shape),
+            'bytes': int(value.nbytes),
+        }
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, bytes):
+        try:
+            return value.decode('utf-8')
+        except UnicodeDecodeError:
+            return {'__bytes__': True, 'bytes': len(value),
+                    'base64': base64.b64encode(value).decode('ascii')}
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
+def _dump_json(path: str, payload) -> None:
+    """同目录临时文件 + os.replace，避免读到半截 JSON。"""
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(_json_safe(payload), f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    os.replace(tmp, path)
+
+
+def _dump_reset_request(request: dict) -> None:
+    """完整 Reset 请求落盘；map.content 单独写 map.xodr，JSON 只留元数据。"""
+    if not _dump_enabled():
+        return
+    try:
+        out = _dump_dir()
+        os.makedirs(out, exist_ok=True)
+        payload = dict(request)
+        raw_map = request.get('map')
+        if isinstance(raw_map, dict):
+            content = raw_map.get('content')
+            map_meta = {
+                'format': raw_map.get('format'),
+                'encoding': 'utf-8',
+                'bytes': None,
+                'path': None,
+            }
+            if content is not None:
+                if isinstance(content, bytes):
+                    text = content.decode('utf-8')
+                elif isinstance(content, str):
+                    text = content
+                else:
+                    text = None
+                if text is not None:
+                    data = text.encode('utf-8')
+                    map_path = os.path.join(out, 'map.xodr')
+                    with open(map_path + '.tmp', 'wb') as f:
+                        f.write(data)
+                    os.replace(map_path + '.tmp', map_path)
+                    map_meta['bytes'] = len(data)
+                    map_meta['path'] = map_path
+            payload['map'] = map_meta
+        _dump_json(os.path.join(out, 'reset_request.json'), payload)
+    except Exception:  # noqa: BLE001 - 调试钩子绝不能破坏 Reset
+        traceback.print_exc()
+        print('IVFC dump reset request failed', flush=True)
+
+
+def _dump_step_request(self, request: dict) -> None:
+    """首帧 Step 请求落盘；每个 sensor.data 数组只保留 shape/dtype/bytes。"""
+    if not _dump_enabled():
+        return
+    try:
+        payload = dict(request)
+        sensors = request.get('sensors')
+        if isinstance(sensors, dict):
+            slim = {}
+            for sid, sample in sensors.items():
+                if isinstance(sample, dict) and isinstance(sample.get('data'), np.ndarray):
+                    data = sample['data']
+                    item = dict(sample)
+                    item['data'] = {
+                        'dtype': str(data.dtype),
+                        'shape': list(data.shape),
+                        'bytes': int(data.nbytes),
+                    }
+                    slim[sid] = item
+                else:
+                    slim[sid] = sample
+            payload['sensors'] = slim
+        _dump_json(os.path.join(_dump_dir(), 'step_request_0.json'), payload)
+    except Exception:  # noqa: BLE001 - 调试钩子绝不能破坏 Step
+        traceback.print_exc()
+        print('IVFC dump first step request failed', flush=True)
+
+
+class DrivingAgent:
+    """Implementation of the official `Agent` protocol.
+
+    The competition server imports a module and instantiates `Agent()`; this
+    class is subclassed by the thin `/app/agent.py` entry point.
+    """
+
+    def __init__(self):
+        self.config = AgentConfig.from_env()
+        self.dt = 0.05
+        self.step_index = 0
+        self.frame_idx = 0
+        self.last_control = make_stop_control()
+        self.prev_ego = None
+        self.last_obs = None
+        self.last_ego = None
+        self.last_lidar_ego = None
+        self._last_raw_lidar_ego = None
+        self.last_bev = None
+        self.last_radar_bev = None
+        self.last_ivfc_bev = None
+        self.last_bev_source = 'lidar_bev'
+        self.ivfc_bev_builder = None
+        self.case_id = ''
+        self._history_seeded = False
+        self._history_degraded = False
+        self._history_indices: tuple[int, ...] = ()
+        self._error_count = 0
+        self.logger = None
+        self.backend = None
+        self.policy = None
+        self.safety_layer = None
+
+    @staticmethod
+    def _task_snapshot(task: Any) -> str | None:
+        """把 task 变成可比较快照，避免同一 dict 被原地修改后比较失效。"""
+        if task is None:
+            return None
+        try:
+            return json.dumps(task, sort_keys=True, ensure_ascii=False, default=str)
+        except (TypeError, ValueError):
+            return str(task)
+
+    def _maybe_replan_on_task_change(self, request: dict) -> None:
+        """官方任务可能在 Step 中改变（S6 目的地不可用 / 任务改变）。
+
+        第一帧的路线已由 reset() 加载，不重复构造；只有出现新的基线任务
+        且快照与上一帧不同时，才用当前请求的 navigation.dense 重建路线，
+        并同步 EgoStateEstimator 的路线引用。异常路径由 run_step 的 try 兜底。
+        """
+        snapshot = self._task_snapshot(request.get('task'))
+        if self._last_task_snapshot is not None and snapshot != self._last_task_snapshot:
+            # Step 的 navigation 可能缺失（官方固定 rig 不带该字段），此时
+            # 退回 reset 时保存的基线导航，避免把路线替换成空折线。
+            navigation = request.get('navigation') or getattr(self, '_reset_navigation', {}) or {}
+            self.route = RouteTracker(navigation)
+            self.route.reset()
+            self.ego_estimator.route = self.route
+            # 同步 ego 特征原点并让下一帧强制重新推理，避免旧任务预测继续参与控制。
+            if getattr(self, 'ego_feature_builder', None) is not None:
+                self.ego_feature_builder.origin_xy = self.route.start_xy
+            if getattr(self, 'policy', None) is not None:
+                self.policy._prediction = None
+            self._task_change_count += 1
+            if self.logger is not None:
+                self.logger.write({
+                    'type': 'task_change',
+                    'frame_id': request.get('frame_id', self.frame_idx),
+                    'count': self._task_change_count,
+                })
+        self._last_task_snapshot = snapshot
+
+    # ------------------------------------------------------------------
+    # Reset
+    # ------------------------------------------------------------------
+    def reset(self, request: dict) -> None:
+        """新 episode 初始化。
+
+        拆成四步，避免一个 80 行的函数同时处理状态、感知、模型和日志：
+        1. 清理上一 episode 的运行时状态；
+        2. 建立传感器注册表、路线、BEV / ego 编码器；
+        3. 创建后端并按需降级；
+        4. 写 reset 遥测。
+        """
+        _dump_reset_request(request)
+        self.config = AgentConfig.from_env()
+        self.dt = float(request.get('simulation_dt', 0.05))
+        self._reset_runtime_state()
+        self._init_perception(request)
+        self._init_backend()
+        self._log_reset(request)
+
+    def _reset_runtime_state(self) -> None:
+        """清空逐 episode 状态；重型模型 backend 跨 episode 复用。"""
+        # 不要在 Reset 时 close backend：AutoMoT 加载一次需要数分钟，
+        # 而官方 Reset 超时只有 120s。backend 跨 episode 复用，进程退出时由 OS 回收。
+        if self.logger is not None:
+            try:
+                self.logger.close()
+            except Exception:
+                traceback.print_exc()
+        if getattr(self, '_safety_trace', None) is not None:
+            try:
+                self._safety_trace.close()
+            except Exception:
+                pass
+            self._safety_trace = None
+        self.step_index = 0
+        self.frame_idx = 0
+        self.last_control = make_stop_control()
+        self.prev_ego = None
+        self.last_obs = None
+        self.last_ego = None
+        self.last_lidar_ego = None
+        self._last_raw_lidar_ego = None
+        self.last_bev = None
+        self.last_radar_bev = None
+        self.last_ivfc_bev = None
+        self.last_bev_source = 'lidar_bev'
+        self.ivfc_bev_builder = None
+        self._history_seeded = False
+        self._history_degraded = False
+        self._history_indices = ()
+        self._error_count = 0
+        self._last_task_snapshot = None
+        self._task_change_count = 0
+        self._parking = (ParkingEscape()
+                         if getattr(self.config.control, 'use_parking_escape', False) else None)
+        self._detour = ConstructionDetour()
+        self._parking_assist = ParkingAssist()
+        self.policy = None
+        self.safety_layer = None
+        self.logger = None
+
+    def _init_perception(self, request: dict) -> None:
+        """建立与场景无关的感知、路线、BEV 和控制器组件。"""
+        self.registry = SensorRegistry(request.get('sensors', []))
+        # 预计算 .pt 的 case 名优先取显式字段，其次用 episode_id。
+        self.case_id = str(request.get('case_id')
+                           or request.get('episode_id') or '')
+        # 6ch 构造只在显式开启或配置了预计算目录时才创建；默认 1ch 行为不变。
+        if self.config.bev.use_ivfc_bev or self.config.bev.ivfc_bev_pt_dir:
+            reset_adapter_cache()
+            self.ivfc_bev_builder = IVFC6BEVBuilder(
+                self.config.bev, request.get('sensors', []))
+        # 保存 Reset 时的导航：官方 Step 请求不含 navigation，任务变化时
+        # 若 Step 没带新路线，必须退回这份基线，不能构造空折线。
+        self._reset_navigation = request.get('navigation', {}) or {}
+        self.route = RouteTracker(self._reset_navigation)
+        self.ego_estimator = EgoStateEstimator(self.config.sensors, self.route)
+        self.ego_estimator.reset()
+
+        history = self.config.sensors.history_frames
+        stride = self.config.sensors.history_stride
+        self.buffer = ObservationBuffer(
+            model_image_size=self.config.sensors.model_image_size,
+            max_frames=max(32, history * stride + 8),
+        )
+        self.buffer.clear()
+
+        self.lidar_builder = LidarBEVBuilder(self.config.bev)
+        self.radar_builder = RadarBEVBuilder(self.config.bev)
+        self.radar_fusion = RadarFusion(self.config.bev.radar_alpha)
+        self.ego_feature_builder = EgoFeatureBuilder(origin_xy=self.route.start_xy)
+
+        # 容器启动预加载后端时这些对象可能已建好；Reset 时复用同一实例，
+        # 以免 AsyncPolicy 持有被替换掉的 controller/safety。
+        if getattr(self, 'controller', None) is None:
+            self.controller = TrajectoryController(self.config.control)
+        # 单层安全：原 SafetyMonitor 的 GPS/预测/前向障碍/限速/卡死规则
+        # 已合并进 SafetyLayer，这里只创建一个实例，避免两层重复决策。
+        if getattr(self, 'safety_layer', None) is None:
+            self.safety_layer = SafetyLayer(self.config)
+        # 独立 trace：只写安全决策，不参与控制；失败自动降级到 /tmp。
+        if getattr(self, '_safety_trace', None) is None:
+            self._safety_trace = SafetyTraceLogger(episode_id=self.case_id)
+        else:
+            self._safety_trace.set_episode(self.case_id)
+        self.safety_layer.set_trace_logger(self._safety_trace)
+
+    def _init_backend(self) -> None:
+        """创建模型后端并构造策略层。
+
+        工厂返回的是**已加载**的后端；这里绝不重复调用 ``load()``，
+        否则 AutoMoT 的 13 GB 权重会被加载两次。
+        """
+        # 同一服务进程内 Reset 多次时复用已加载的模型；否则每次都要
+        # 重新加载 13 GB 权重，必然超过官方 Reset 120s 超时。
+        global _SHARED_BACKEND
+        expected = str(getattr(self.config.model, 'backend', 'auto') or 'auto').lower()
+
+        def _matches(backend):
+            name = getattr(backend, 'name', '')
+            if expected == 'remote':
+                return name == 'remote'   # remote 必须严格匹配，不能复用残留 rule
+            if expected == 'automot_agent':
+                return name == 'automot_agent'
+            if expected == 'automot':
+                return name in ('automot', 'automot_agent')
+            # auto / rule 及其它：任何已加载的可用后端都可复用。
+            # 旧实现对 auto 只接受 rule，导致权重就绪时每次 Reset 都重新
+            # 加载 13 GB 模型，绕过“跨 episode 复用”（Reset 120s 超时风险）。
+            return name in ('rule', 'automot', 'automot_agent')
+
+        # remote 后端很轻（不发 HTTP 时不占资源），且 _SHARED_BACKEND 可能
+        # 在早期 check/episode 用 rule 创建过；强制重建以保证 env 生效。
+        if expected == 'remote' and getattr(_SHARED_BACKEND, 'name', '') != 'remote':
+            try:
+                _SHARED_BACKEND.close()
+            except Exception:
+                pass
+            _SHARED_BACKEND = None
+
+        if (_SHARED_BACKEND is not None
+                and not getattr(_SHARED_BACKEND, '_closed', False)
+                and _matches(_SHARED_BACKEND)):
+            self.backend = _SHARED_BACKEND
+        else:
+            if _SHARED_BACKEND is not None:
+                try:
+                    _SHARED_BACKEND.close()
+                except Exception:
+                    pass
+            try:
+                self.backend = create_backend(self.config.model)
+            except Exception as exc:  # noqa: BLE001 - 启动阶段最后一道兜底
+                print('IVFC backend unavailable (%s); using rule backend' % exc, flush=True)
+                from .models.rule_backend import RuleBackend
+                self.backend = RuleBackend(self.config.model)
+            _SHARED_BACKEND = self.backend
+
+        # 把控制/安全配置注入后端。automot_agent 的 control_pid 原先写死参数，
+        # 闭环搜索改 IVFC_MAX_SPEED / IVFC_TARGET_SPEED / IVFC_MAX_THROTTLE /
+        # IVFC_AUTOMOT_BRAKE_* 等都无效；这里注入后这些维度才真正可达。
+        # 其他后端没有该方法，直接跳过，行为完全不变。
+        configure = getattr(self.backend, 'configure_control', None)
+        if callable(configure):
+            try:
+                configure(self.config.control, self.config.safety)
+            except Exception:  # noqa: BLE001 - 配置注入失败不能阻断 Reset
+                traceback.print_exc()
+
+        self.policy = AsyncPolicy(
+            backend=self.backend,
+            controller=self.controller,
+            safety=None,
+            settings=self.config.model,
+            control_settings=self.config.control,
+        )
+        self.policy.reset()
+
+    def _log_reset(self, request: dict) -> None:
+        """写 reset 事件并打印一行可读的启动摘要。"""
+        self.logger = EventLogger(self.config.log, request.get('episode_id', ''))
+        if self.safety_layer is not None:
+            self.safety_layer.set_logger(self.logger)
+            self.safety_layer.reset()
+        dense = request.get('navigation', {}).get('routes', {}).get('dense', {})
+        specs = request.get('sensors', [])
+        self.logger.write({
+            'type': 'reset',
+            'frame_id': 0,
+            'episode_id': request.get('episode_id', ''),
+            'sensor_ids': list(self.registry.specs),
+            'sensor_specs': [
+                {k: spec.get(k) for k in
+                 ('id', 'type', 'x', 'y', 'z', 'yaw', 'width', 'height')}
+                for spec in specs
+            ],
+            'route_points': int(len(dense.get('world', []))),
+            'route_length_m': float(self.route.route_length),
+            'map_bytes': len(request.get('map', {}).get('content', '') or ''),
+            'task': request.get('task'),
+            'backend': getattr(self.backend, 'name', type(self.backend).__name__),
+            'bev_shape': [self.config.bev.channels,
+                          self.config.bev.height,
+                          self.config.bev.width],
+            'bev_mode': ('6ch' if self.config.bev.use_ivfc_bev else '1ch'),
+            'bev_pt_dir': self.config.bev.ivfc_bev_pt_dir,
+        })
+        print(
+            'IVFC agent ready: backend=%s route_points=%d route_length=%.1fm cameras=%s'
+            % (getattr(self.backend, 'name', '?'), len(dense.get('world', [])),
+               self.route.route_length, list(self.registry.camera_ids)),
+            flush=True,
+        )
+
+    # ------------------------------------------------------------------
+    # Step
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _is_start_parked_task(request: dict) -> bool:
+        """True only for episodes that start in / exit a parking spot.
+
+        ``park_at_destination`` is NOT a start-parked episode: the car starts
+        on the road and drives to the bay. Applying the official start-parked
+        guard there disables force_move when the car is stuck early.
+        """
+        task = request.get('task') if isinstance(request, dict) else None
+        if not task:
+            return False
+        try:
+            text = json.dumps(task, ensure_ascii=False).lower()
+        except (TypeError, ValueError):
+            text = str(task).lower()
+        return any(k in text for k in (
+            'parking_exit', 'leave parking', 'exit parking', 'start parked',
+            'pull out of', '驶出车位', '车位起步'))
+
+    @staticmethod
+    def _gps_age_seconds(obs: Observation, now: float) -> float | None:
+        """Return GPS age for the unified safety layer; None if unavailable."""
+        try:
+            now = float(now)
+        except (TypeError, ValueError):
+            return None
+        samples = getattr(obs, 'sensor_samples', None) or {}
+        for key, sample in samples.items():
+            if isinstance(sample, dict):
+                kind = str(sample.get('kind', '') or '').lower()
+                sensor_id = str(sample.get('sensor_id', key) or '').lower()
+                raw_ts = sample.get('timestamp')
+            else:
+                kind = str(getattr(sample, 'kind', '') or '').lower()
+                sensor_id = str(getattr(sample, 'sensor_id', key) or '').lower()
+                raw_ts = getattr(sample, 'timestamp', None)
+            if ('gps' not in kind and 'gnss' not in kind
+                    and 'gps' not in sensor_id and 'gnss' not in sensor_id):
+                continue
+            if raw_ts is None:
+                return None
+            try:
+                return float(now) - float(raw_ts)
+            except (TypeError, ValueError):
+                return None
+        return None
+
+    def run_step(self, request: dict) -> dict:
+        started = time.perf_counter()
+        if self.step_index == 0:
+            _dump_step_request(self, request)
+        try:
+            self._maybe_replan_on_task_change(request)
+            decode_started = time.perf_counter()
+            obs = decode_observation(request, self.registry, self.config.sensors)
+            obs.dt = self.dt
+            self._update_history(request, obs)
+            ego = self.ego_estimator.update(
+                obs, self.route, control=self.last_control)
+            decode_ms = (time.perf_counter() - decode_started) * 1000.0
+
+            bev_started = time.perf_counter()
+            lidar_ego, lidar_bev, radar_bev = self._build_bev(obs, ego)
+            ivfc_bev_grid, bev_channel_names = self._resolve_ivfc_bev(
+                request, obs, lidar_ego, lidar_bev)
+            bev_ms = (time.perf_counter() - bev_started) * 1000.0
+
+            model_input = self._make_model_input(
+                request, obs, ego, lidar_bev, ivfc_bev_grid, bev_channel_names)
+
+            policy_started = time.perf_counter()
+            control, telemetry = self.policy.step(
+                model_input, ego, obs, lidar_ego, self.dt)
+            policy_ms = (time.perf_counter() - policy_started) * 1000.0
+            # 记录 6ch BEV 实际来源，便于闭环部署时确认训练权重是否生效。
+            telemetry['bev_source'] = self.last_bev_source
+            # history 范式降级（warmup 官方只给 2 帧）显式进遥测，不伪造帧。
+            telemetry['history_degraded'] = bool(self._history_degraded)
+            telemetry['history_frames_used'] = len(model_input.rgb_sequence)
+            control = sanitize_control(control)
+
+            # 官方停车脱困 / force_move：opt-in，在安全层之前做控制覆盖。
+            if self._parking is not None:
+                ego_pos = (ego.x, ego.y)
+                self._parking.check_start(
+                    ego_pos, self.step_index, 31,
+                    start_parked_guard=self._is_start_parked_task(request))
+                if self._parking.update(ego_pos, ego.yaw, self.step_index):
+                    self._parking.activate(ego_pos, ego.yaw)
+                control = self._parking.override(control, ego_pos, ego.yaw)
+                control = self._parking.update_stuck(
+                    float(getattr(obs, 'speed', 0.0)), control)
+                telemetry['parking_escape'] = {
+                    'active': bool(self._parking.active),
+                    'attempt': int(self._parking.attempt),
+                    'cooldown': int(self._parking.cooldown),
+                    'force_move': int(self._parking.force_move),
+                }
+
+            # 单层安全：模型/控制器输出下发前的最后一道硬约束。
+            # 原 SafetyMonitor 已合并进本层；这里注入 ego 系 LiDAR、GPS 有效性、
+            # 预测年龄和停车脱困状态，所有规则只在一个地方决策。
+            if self.safety_layer is not None:
+                safety_request = dict(request) if isinstance(request, dict) else {}
+                if lidar_ego is not None:
+                    safety_request['lidar_ego'] = lidar_ego
+                now_s = request.get('simulation_time') \
+                    if isinstance(request, dict) else None
+                try:
+                    now_s = float(now_s)
+                except (TypeError, ValueError):
+                    now_s = float(self.step_index) * float(self.dt)
+                safety_request['speed'] = float(getattr(ego, 'speed', 0.0) or 0.0)
+                # 前雷达必须用 ego 系点（应用 RADAR_FRONT 的 +2.0184m 安装偏移）；
+                # 直接读 raw depth 会把 AEB 距离低估约 2m。
+                radar_ego = None
+                try:
+                    for rid in self.registry.radar_ids:
+                        if 'front' not in str(rid).lower():
+                            continue
+                        radar = obs.radars.get(rid) if obs.radars else None
+                        spec = self.registry.specs.get(rid)
+                        if radar is not None and spec is not None:
+                            radar_ego = self.radar_builder.radar_to_ego(radar, spec)
+                            break
+                except Exception:
+                    radar_ego = None
+                if radar_ego is not None:
+                    safety_request['radar_ego'] = radar_ego
+                safety_request['gps_valid'] = bool(
+                    getattr(obs, 'gps_valid', False))
+                safety_request['gps_age'] = self._gps_age_seconds(obs, now_s)
+                safety_request['prediction_valid'] = bool(
+                    telemetry.get('prediction_valid', True))
+                safety_request['prediction_age'] = telemetry.get('prediction_age_s')
+                safety_request['parking'] = telemetry.get('parking_escape')
+                episode_id = getattr(self, 'case_id', '') or (
+                    request.get('episode_id') if isinstance(request, dict) else '')
+                safety_request['episode_id'] = episode_id
+                safety_request['step_index'] = int(self.step_index)
+                safety_request['simulation_time'] = now_s
+                control = self.safety_layer(safety_request, control, None)
+                telemetry['safety_layer'] = self.safety_layer.last_telemetry
+                telemetry['safety'] = self.safety_layer.last_telemetry
+                if self.safety_layer.applied:
+                    telemetry['safety_source'] = 'safety_layer'
+                detour_points = getattr(
+                    self.safety_layer, '_last_ground_points', None)
+                detour_filtered = detour_points is not None
+                if detour_points is None:
+                    detour_points = lidar_ego
+                if self._detour is not None and detour_points is not None:
+                    detour_episode = getattr(self, 'case_id', '') or (
+                        request.get('episode_id') if isinstance(request, dict) else '')
+                    control = self._detour.apply(
+                        control, detour_points,
+                        float(getattr(ego, 'speed', 0.0) or 0.0),
+                        telemetry.get('safety_layer'), detour_episode,
+                        points_filtered=detour_filtered)
+                    telemetry['detour'] = self._detour.last_telemetry
+                    if self._detour.last_telemetry.get('active'):
+                        telemetry['safety_source'] = 'construction_detour'
+                        if (os.environ.get('IVFC_DETOUR_DUMP') == '1'
+                                and self.step_index % 50 == 0):
+                            try:
+                                from PIL import Image
+                                front = obs.cameras.get('front')
+                                frame_dir = '/output/detour_frames'
+                                os.makedirs(frame_dir, exist_ok=True)
+                                if front is not None:
+                                    Image.fromarray(front).save(
+                                        os.path.join(frame_dir,
+                                                     '%06d.jpg' % self.step_index),
+                                        quality=80)
+                            except Exception:  # noqa: BLE001 - debug only
+                                pass
+                if self._parking_assist is not None:
+                    target_yaw = (float(self.route.world_yaw[-1])
+                                  if self.route.world_yaw.size else float(ego.yaw))
+                    control = self._parking_assist.apply(
+                        control, obs.task or request.get('task'),
+                        (float(ego.x), float(ego.y), float(ego.yaw)),
+                        target_yaw, float(getattr(ego, 'speed', 0.0) or 0.0),
+                        telemetry.get('safety_layer'))
+                    telemetry['parking_assist'] = \
+                        self._parking_assist.last_telemetry
+                    if self._parking_assist.last_telemetry.get('active'):
+                        telemetry['safety_source'] = 'parking_assist'
+                        if (os.environ.get('IVFC_PARKING_DUMP') == '1'
+                                and self.step_index % 50 == 0):
+                            try:
+                                from PIL import Image
+                                front = obs.cameras.get('front')
+                                frame_dir = '/output/parking_frames'
+                                os.makedirs(frame_dir, exist_ok=True)
+                                if front is not None:
+                                    Image.fromarray(front).save(
+                                        os.path.join(frame_dir,
+                                                     '%06d.jpg' % self.step_index),
+                                        quality=80)
+                            except Exception:  # noqa: BLE001 - debug only
+                                pass
+
+            self._record_step(request, obs, ego, lidar_ego, lidar_bev,
+                              radar_bev, control)
+
+            total_ms = (time.perf_counter() - started) * 1000.0
+            if self.step_index % self.config.log.log_every_n == 0:
+                self._log_step(
+                    request, obs, ego, lidar_ego, lidar_bev, radar_bev,
+                    telemetry, control, decode_ms, bev_ms, policy_ms, total_ms)
+            if self.step_index % self.config.log.print_every_n == 0:
+                self._print_step(obs, ego, model_input, telemetry, control, total_ms)
+            return control
+        except Exception as exc:  # noqa: BLE001 - Step must never raise
+            self._error_count += 1
+            traceback.print_exc()
+            control = make_stop_control()
+            self.last_control = control
+            if self.logger is not None:
+                self.logger.write({
+                    'type': 'error',
+                    'frame_id': request.get('frame_id', self.frame_idx),
+                    'simulation_time': request.get('simulation_time'),
+                    'error': '%s: %s' % (type(exc).__name__, exc),
+                    'error_count': self._error_count,
+                    'control': control,
+                })
+            return control
+
+    def _update_history(self, request: dict, obs: Observation) -> None:
+        """首次 Step 用请求自带 history 播种，然后逐帧写入 RGB 缓冲。"""
+        if self.config.sensors.use_request_history and not self._history_seeded:
+            for fid, ts, rgb in decode_history_rgb(
+                    request, self.registry, self.config.sensors):
+                self.buffer.push(Observation(
+                    frame_id=fid, simulation_time=ts, dt=self.dt,
+                    cameras={'front': rgb},
+                ))
+            self._history_seeded = True
+        self.buffer.push(obs)
+
+    def _avoid_static_targets(self, target, next_target):
+        """有界横向偏移 target，避开上一帧安全层看到的近距静态障碍。
+
+        只使用安全层已经检测到的 ego 系障碍横向坐标，不伪造障碍；
+        偏移量 = min(max_offset, |lateral| + clearance)，右障碍向左、左障碍向右，
+        保持 route 曲率/车道约束不变。
+        """
+        try:
+            max_offset = float(os.environ.get('IVFC_STATIC_AVOID_OFFSET', '0.0') or 0.0)
+        except (TypeError, ValueError):
+            max_offset = 0.0
+        if max_offset <= 0.0 or self.safety_layer is None:
+            return target, next_target
+        tel = getattr(self.safety_layer, 'last_telemetry', None) or {}
+        distance = tel.get('obstacle_distance')
+        lateral = tel.get('obstacle_lateral_m')
+        kind = str(tel.get('obstacle_kind') or '')
+        try:
+            distance = float(distance)
+            lateral = float(lateral)
+        except (TypeError, ValueError):
+            return target, next_target
+        if not math.isfinite(distance) or not math.isfinite(lateral):
+            return target, next_target
+        if kind == 'dynamic' or distance > 5.0 or abs(lateral) > 2.0:
+            return target, next_target
+        offset = min(max_offset, abs(lateral) + 0.35)
+        # ego 系 +y = CARLA 右侧（不是注释常写的 left）：
+        # 右侧障碍 lateral>0 → target 向 -y（左）偏移；
+        # 左侧障碍 lateral<0 → target 向 +y（右）偏移。
+        offset = offset if lateral < 0.0 else -offset
+        near = np.asarray(target, dtype=np.float32).copy()
+        far = np.asarray(next_target, dtype=np.float32).copy()
+        near[1] = float(np.clip(near[1] + offset, -2.0, 2.0))
+        far[1] = float(np.clip(far[1] + offset, -2.0, 2.0))
+        return near, far
+
+    def _make_model_input(
+        self,
+        request: dict,
+        obs: Observation,
+        ego,
+        lidar_bev: np.ndarray | None,
+        ivfc_bev_grid: np.ndarray | None = None,
+        bev_channel_names: list[str] | None = None,
+    ) -> ModelInput:
+        """把路线、Ego 特征和传感器数据打包成后端输入。
+
+        6ch 字段默认 ``None``，保持旧的直接调用方行为不变；服务端收到
+        ``None`` 时继续走 ``lidar_bev`` 分支。
+        """
+        route_ego = self.route.ego_route(
+            ego, horizon_m=35.0, step_m=1.0,
+            pose_alpha=self.config.control.target_pose_alpha)
+        near_m = float(getattr(
+            self.config.control, 'target_near_m', 10.0) or 10.0)
+        far_m = float(getattr(
+            self.config.control, 'target_far_m', 20.0) or 20.0)
+        target_point, next_target_point = self.route.target_points(
+            ego, near_m=near_m, far_m=far_m,
+            pose_alpha=self.config.control.target_pose_alpha)
+        target_point, next_target_point = self._avoid_static_targets(
+            target_point, next_target_point)
+        # 只限制“原始/融合位姿 vs 路线吸附位姿”的横向差，保留路线曲率。
+        # 用于 L5 等大漂移场景：alpha 混合后仍可能左偏过冲，限幅兜底。
+        clamp_m = float(getattr(
+            self.config.control, 'target_lateral_clamp_m', 0.0) or 0.0)
+        if clamp_m > 0.0:
+            snap_near, snap_far = self.route.target_points(
+                ego, near_m=near_m, far_m=far_m, pose_alpha=0.0)
+            near_arr = np.asarray(target_point, dtype=np.float32).copy()
+            far_arr = np.asarray(next_target_point, dtype=np.float32).copy()
+            for arr, snap in ((near_arr, snap_near), (far_arr, snap_far)):
+                snap_arr = np.asarray(snap, dtype=np.float32).reshape(-1)
+                delta = float(arr[1]) - float(snap_arr[1])
+                arr[1] = float(snap_arr[1]) + float(
+                    np.clip(delta, -clamp_m, clamp_m))
+            target_point, next_target_point = near_arr, far_arr
+        rgb_sequence = self.buffer.rgb_sequence(
+            count=self.config.sensors.history_frames,
+            stride=self.config.sensors.history_stride)
+        # 选帧是否降级（warmup 帧数不足）由 buffer 判定，runtime 只记录。
+        self._history_degraded = bool(self.buffer.last_history_degraded)
+        self._history_indices = tuple(self.buffer.last_history_indices)
+        if not rgb_sequence:
+            front = obs.cameras.get('front')
+            if front is not None:
+                rgb_sequence = [front]
+        ego_features = self.ego_feature_builder.build(
+            ego, self.prev_ego, self.last_control)
+
+        return ModelInput(
+            frame_idx=self.step_index,
+            timestamp=float(request.get('simulation_time', obs.simulation_time)),
+            rgb_sequence=rgb_sequence,
+            bev_rgb=obs.cameras.get('front'),
+            lidar_bev=lidar_bev,
+            ivfc_bev_grid=ivfc_bev_grid,
+            bev_channel_names=bev_channel_names,
+            ego_features=ego_features,
+            target_point=np.asarray(target_point, dtype=np.float32),
+            next_target_point=np.asarray(next_target_point, dtype=np.float32),
+            speed=float(ego.speed),
+            route_ego=np.asarray(route_ego, dtype=np.float32),
+            route_world=np.asarray(self.route.world, dtype=np.float32).copy(),
+            command=self.route.command_at(ego.route_s),
+            task=obs.task,
+            ego_pose=(float(ego.x), float(ego.y), float(ego.yaw)),
+            remaining_distance=float(self.route.remaining_distance(ego.route_s)),
+        )
+
+    def _record_step(self, request, obs, ego, lidar_ego, lidar_bev,
+                     radar_bev, control) -> None:
+        """保存本帧状态，供下一帧 ego 特征和调试使用。"""
+        self.last_control = control
+        self.last_obs = obs
+        self.last_ego = ego
+        self.last_lidar_ego = lidar_ego
+        self.last_bev = lidar_bev
+        self.last_radar_bev = radar_bev
+        self.prev_ego = ego
+        self.frame_idx = int(request.get('frame_id', self.frame_idx + 1))
+        self.step_index += 1
+
+    def _print_step(self, obs, ego, model_input: ModelInput, telemetry,
+                    control, total_ms: float) -> None:
+        """控制台单行摘要；详细数据仍写入 JSONL。"""
+        print(
+            'step=%d t=%.2f speed=%.2f route=%d source=%s bev=%s '
+            'throttle=%.2f brake=%.2f steer=%.2f latency=%.0fms'
+            % (self.step_index, obs.simulation_time, ego.speed,
+               len(model_input.route_ego), telemetry.get('source', '?'),
+               self.last_bev_source,
+               control['throttle'], control['brake'], control['steer'],
+               total_ms),
+            flush=True,
+        )
+
+    # ------------------------------------------------------------------
+    # BEV
+    # ------------------------------------------------------------------
+    def _resolve_ivfc_bev(
+        self,
+        request: dict,
+        obs: Observation,
+        lidar_ego: np.ndarray | None,
+        lidar_bev: np.ndarray | None,
+    ) -> tuple[np.ndarray | None, list[str] | None]:
+        """选择 6ch BEV 来源：实时构造 -> 预计算 .pt -> 旧 lidar_bev。
+
+        所有失败都只降级并记录 ``bev_source``，不影响控制主链路。
+        """
+        self.last_ivfc_bev = None
+        self.last_bev_source = ('lidar_bev' if lidar_bev is not None
+                                else 'unavailable')
+        builder = self.ivfc_bev_builder
+        if builder is not None and self.config.bev.use_ivfc_bev:
+            grid, names, source = builder.build(obs, self.registry,
+                                                lidar_ego=lidar_ego)
+            if grid is not None:
+                self.last_ivfc_bev = grid
+                self.last_bev_source = source
+                return grid, names
+
+        pt_dir = self.config.bev.ivfc_bev_pt_dir
+        if pt_dir:
+            frame_id = int(request.get('frame_id', obs.frame_id))
+            case_id = str(request.get('case_id') or self.case_id or '')
+            grid, names, source = load_pt_bev(pt_dir, frame_id, case_id)
+            if grid is not None:
+                self.last_ivfc_bev = grid
+                self.last_bev_source = source or 'ivfc_bev_pt'
+                return grid, names
+        return None, None
+
+    def _build_bev(self, obs: Observation, ego=None):
+        lidar_ego = None
+        lidar_bev = None
+        radar_bev = None
+        if obs.lidar is None or not obs.lidar_valid or not self.registry.lidar_id:
+            # 失效帧必须清空融合缓存：否则下一帧会用更早的点云配合上一帧
+            # 位姿做相对变换，时间戳/位姿错配且持续失效时误差累积。
+            self._last_raw_lidar_ego = None
+            self.last_ego = None
+            return lidar_ego, lidar_bev, radar_bev
+        try:
+            lidar_spec = self.registry.specs[self.registry.lidar_id]
+            raw_lidar = self.lidar_builder.to_ego(obs.lidar, lidar_spec)
+            lidar_ego = raw_lidar
+            if (self.config.sensors.use_lidar_fusion and ego is not None
+                    and self._last_raw_lidar_ego is not None
+                    and self.last_ego is not None):
+                # 官方范式：上一帧点云用两帧相对位姿对齐到当前帧后拼接。
+                # 只缓存本帧原始点云，避免下一帧把融合点云重复叠加。
+                lidar_ego = fuse_lidar(
+                    self._last_raw_lidar_ego,
+                    (self.last_ego.x, self.last_ego.y, self.last_ego.yaw),
+                    raw_lidar,
+                    (ego.x, ego.y, ego.yaw),
+                )
+            self._last_raw_lidar_ego = raw_lidar
+            lidar_bev = self.lidar_builder.build(lidar_ego)
+        except Exception:
+            traceback.print_exc()
+            return None, None, None
+
+        # 官方 AutoMoT checkpoint 不消费雷达。默认 alpha=0 时跳过 5 路雷达
+        # 的坐标变换与直方图（每步可省几毫秒），只有显式开启融合才计算。
+        if float(self.config.bev.radar_alpha) <= 0.0:
+            return lidar_ego, lidar_bev, None
+
+        radars_ego = {}
+        for radar_id in self.registry.radar_ids:
+            radar = obs.radars.get(radar_id)
+            if radar is None or len(radar) == 0:
+                continue
+            try:
+                radars_ego[radar_id] = self.radar_builder.radar_to_ego(
+                    radar, self.registry.specs[radar_id])
+            except Exception:
+                traceback.print_exc()
+        if radars_ego:
+            try:
+                radar_bev = self.radar_builder.build(radars_ego)
+                lidar_bev = self.radar_fusion.fuse(lidar_bev, radar_bev)
+            except Exception:
+                traceback.print_exc()
+        return lidar_ego, lidar_bev, radar_bev
+
+    # ------------------------------------------------------------------
+    # Telemetry
+    # ------------------------------------------------------------------
+    def _log_step(self, request, obs, ego, lidar_ego, lidar_bev, radar_bev,
+                  telemetry, control, decode_ms, bev_ms, policy_ms, total_ms):
+        if self.logger is None:
+            return
+        sensors = {}
+        for sid, sample in obs.sensor_samples.items():
+            sensors[sid] = _sample_summary(sample)
+        if not sensors:
+            for sid, data in obs.cameras.items():
+                sensors[sid] = {'valid': True, 'shape': list(data.shape)}
+            if obs.lidar is not None:
+                sensors['lidar'] = {'valid': bool(obs.lidar_valid),
+                                    'points': int(len(obs.lidar))}
+            if obs.gps is not None:
+                sensors['gps'] = {'valid': bool(obs.gps_valid),
+                                  'shape': list(obs.gps.shape)}
+
+        def _bev_summary(bev):
+            if bev is None:
+                return None
+            finite = np.isfinite(bev)
+            return {
+                'shape': list(bev.shape),
+                'dtype': str(bev.dtype),
+                'nonzero': float(np.count_nonzero(bev)) / max(1, bev.size),
+                'max': float(np.max(bev[finite])) if np.any(finite) else None,
+            }
+
+        self.logger.write({
+            'type': 'step',
+            'frame_id': int(request.get('frame_id', self.frame_idx)),
+            'simulation_time': float(request.get('simulation_time', obs.simulation_time)),
+            'sensors': sensors,
+            'history_available': int(obs.history_available),
+            # warmup 期官方 history 不足训练 4 帧时显式标记，未重复填帧。
+            'history_degraded': bool(self._history_degraded),
+            'history_indices': list(self._history_indices),
+            'stale': bool(obs.stale),
+            'ego': {
+                'x': float(ego.x), 'y': float(ego.y), 'z': float(ego.z),
+                'yaw': float(ego.yaw), 'speed': float(ego.speed),
+                'accel': float(ego.accel), 'yaw_rate': float(ego.yaw_rate),
+                'valid': bool(ego.valid), 'route_index': int(ego.route_index),
+                'route_s': float(ego.route_s),
+                'drift': getattr(ego, 'drift_debug', None),
+            },
+            'bev': _bev_summary(lidar_bev),
+            'ivfc_bev': _bev_summary(self.last_ivfc_bev),
+            'bev_source': self.last_bev_source,
+            'radar_bev': _bev_summary(radar_bev),
+            'lidar_points': int(len(lidar_ego)) if lidar_ego is not None else 0,
+            'prediction': telemetry.get('prediction'),
+            'control': control,
+            'telemetry': telemetry,
+            'timing_ms': {
+                'decode': round(decode_ms, 3),
+                'bev': round(bev_ms, 3),
+                'policy': round(policy_ms, 3),
+                'total': round(total_ms, 3),
+            },
+        })
+
+    # ------------------------------------------------------------------
+    # Close
+    # ------------------------------------------------------------------
+    def close(self) -> None:
+        """释放日志与策略状态；进程级模型缓存保留到下个 episode。
+
+        官方 SDK 在一轮自检/测试中会多次调用 Close + Reset。AutoMoT
+        加载需要数分钟，若这里释放 backend，下一次 Reset 必然超时。
+        服务端进程退出时操作系统仍会回收显存。
+        """
+        try:
+            if self.logger is not None:
+                self.logger.write({'type': 'close', 'step_index': self.step_index})
+                self.logger.close()
+        except Exception:
+            traceback.print_exc()
+        self.logger = None
+        # 回合级状态在 close 时也清空（与 reset 复用同一函数）；backend 保留给下一回合。
+        self._reset_runtime_state()

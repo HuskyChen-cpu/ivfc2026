@@ -1,0 +1,146 @@
+"""Unit tests for the bounded construction detour."""
+
+import os
+import unittest
+
+import numpy as np
+
+from ivfc_agent.detour import ConstructionDetour, DetourConfig
+
+
+def _grid(x0, x1, y0, y1, z=-0.8, step=0.25):
+    xs = np.arange(x0, x1 + 1e-6, step)
+    ys = np.arange(y0, y1 + 1e-6, step)
+    xx, yy = np.meshgrid(xs, ys)
+    zz = np.full_like(xx, z)
+    return np.stack([xx.ravel(), yy.ravel(), zz.ravel()], axis=1)
+
+
+def _control():
+    return {
+        'throttle': 0.0,
+        'brake': 1.0,
+        'steer': 0.0,
+        'reverse': False,
+        'hand_brake': False,
+    }
+
+
+class TestConstructionDetour(unittest.TestCase):
+    def test_disabled_by_default(self):
+        old = os.environ.pop('IVFC_CONSTRUCTION_DETOUR', None)
+        try:
+            detour = ConstructionDetour()
+            pts = _grid(2.5, 9.0, -0.8, 0.8)
+            out = detour.apply(_control(), pts, 0.0, {}, 'ep')
+            self.assertFalse(detour.last_telemetry.get('active'))
+            self.assertEqual(out['brake'], 1.0)
+        finally:
+            if old is not None:
+                os.environ['IVFC_CONSTRUCTION_DETOUR'] = old
+
+    def test_clear_lane_does_nothing(self):
+        detour = ConstructionDetour(DetourConfig(enabled=True))
+        pts = _grid(2.5, 9.0, 2.2, 3.0)
+        out = detour.apply(_control(), pts, 0.0, {'obstacle_kind': 'static'}, 'ep')
+        self.assertFalse(detour.last_telemetry.get('active'))
+        self.assertEqual(out['brake'], 1.0)
+
+    def test_blocked_center_chooses_left_gap(self):
+        detour = ConstructionDetour(DetourConfig(enabled=True))
+        pts = _grid(2.5, 9.0, -0.9, 0.9)
+        out = detour.apply(_control(), pts, 0.0, {'obstacle_kind': 'static'}, 'ep')
+        tele = detour.last_telemetry
+        self.assertTrue(tele.get('active'))
+        self.assertLess(tele['offset'], -0.6)
+        self.assertLess(out['steer'], 0.0)
+        self.assertEqual(out['brake'], 0.0)
+
+    def test_blocked_left_chooses_right_gap(self):
+        detour = ConstructionDetour(DetourConfig(enabled=True))
+        pts = _grid(2.5, 9.0, -1.2, 0.5)
+        out = detour.apply(_control(), pts, 0.0, {'obstacle_kind': 'static'}, 'ep')
+        tele = detour.last_telemetry
+        self.assertTrue(tele.get('active'))
+        self.assertGreater(tele['offset'], 0.6)
+        self.assertGreater(out['steer'], 0.0)
+
+    def test_full_width_wall_has_no_gap(self):
+        detour = ConstructionDetour(DetourConfig(enabled=True))
+        pts = _grid(2.5, 9.0, -3.2, 3.2)
+        out = detour.apply(_control(), pts, 0.0, {'obstacle_kind': 'static'}, 'ep')
+        self.assertFalse(detour.last_telemetry.get('active'))
+        self.assertEqual(out['brake'], 1.0)
+
+    def test_dynamic_obstacle_disables_detour(self):
+        detour = ConstructionDetour(DetourConfig(enabled=True))
+        pts = _grid(2.5, 9.0, -0.9, 0.9)
+        out = detour.apply(_control(), pts, 0.0, {'obstacle_kind': 'dynamic'}, 'ep')
+        self.assertFalse(detour.last_telemetry.get('active'))
+        self.assertEqual(out['brake'], 1.0)
+
+    def test_parking_yields(self):
+        detour = ConstructionDetour(DetourConfig(enabled=True))
+        pts = _grid(2.5, 9.0, -0.9, 0.9)
+        out = detour.apply(_control(), pts, 0.0,
+                           {'obstacle_kind': 'static', 'parking_active': True}, 'ep')
+        self.assertFalse(detour.last_telemetry.get('active'))
+        self.assertEqual(out['brake'], 1.0)
+
+    def test_path_obstacle_brakes(self):
+        detour = ConstructionDetour(DetourConfig(enabled=True))
+        pts = _grid(2.5, 9.0, -0.9, 0.9)
+        detour.apply(_control(), pts, 0.0, {'obstacle_kind': 'static'}, 'ep')
+        offset = detour.last_telemetry['offset']
+        # Points directly in the chosen detour path must force a stop.
+        blocker = np.array([[2.5, offset, -0.5],
+                            [3.0, offset, -0.5],
+                            [3.5, offset, -0.5]])
+        out = detour.apply(_control(), np.vstack([pts, blocker]), 0.0,
+                           {'obstacle_kind': 'static'}, 'ep')
+        self.assertEqual(out['brake'], 1.0)
+        self.assertEqual(out['throttle'], 0.0)
+
+    def test_nearest_fallback_dodges_away(self):
+        detour = ConstructionDetour(DetourConfig(
+            enabled=True, nearest_fallback=True))
+        safety = {'obstacle_distance': 2.5, 'obstacle_lateral_m': 0.4,
+                  'obstacle_kind': 'static'}
+        out = detour.apply(_control(), np.zeros((0, 3)), 0.0, safety, 'ep')
+        tele = detour.last_telemetry
+        self.assertTrue(tele.get('active'))
+        self.assertEqual(tele.get('mode'), 'nearest')
+        self.assertLess(tele['offset'], -0.6)
+        self.assertLess(out['steer'], 0.0)
+
+    def test_nearest_fallback_locks_first_side(self):
+        detour = ConstructionDetour(DetourConfig(
+            enabled=True, nearest_fallback=True))
+        detour._locked_sign = -1.0
+        safety = {'obstacle_distance': 2.5, 'obstacle_lateral_m': -0.4,
+                  'obstacle_kind': 'static'}
+        out = detour.apply(_control(), np.zeros((0, 3)), 0.0, safety, 'ep')
+        self.assertTrue(detour.last_telemetry.get('active'))
+        self.assertLess(detour.last_telemetry['offset'], -0.6)
+        self.assertLess(out['steer'], 0.0)
+
+    def test_nearest_fallback_ignores_dynamic(self):
+        detour = ConstructionDetour(DetourConfig(
+            enabled=True, nearest_fallback=True))
+        safety = {'obstacle_distance': 2.5, 'obstacle_lateral_m': 0.4,
+                  'obstacle_kind': 'dynamic'}
+        out = detour.apply(_control(), np.zeros((0, 3)), 0.0, safety, 'ep')
+        self.assertFalse(detour.last_telemetry.get('active'))
+        self.assertEqual(out['brake'], 1.0)
+
+    def test_episode_change_resets(self):
+        detour = ConstructionDetour(DetourConfig(enabled=True))
+        pts = _grid(2.5, 9.0, -0.9, 0.9)
+        detour.apply(_control(), pts, 0.0, {'obstacle_kind': 'static'}, 'ep1')
+        self.assertTrue(detour.last_telemetry.get('active'))
+        detour.apply(_control(), np.zeros((0, 3)), 0.0, {}, 'ep2')
+        self.assertFalse(detour.last_telemetry.get('active'))
+
+
+if __name__ == '__main__':
+    unittest.main()

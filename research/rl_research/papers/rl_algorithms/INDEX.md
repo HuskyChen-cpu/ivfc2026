@@ -1,0 +1,124 @@
+# 论文索引：RL 算法 / 框架 / CARLA / 安全与混合方法
+
+更新：2026-12-14。链接以 arXiv 为主；代码列给出官方或主流实现。  
+“优先级”是相对 IVFC 的调研优先级，不是论文质量。
+
+## 1. 基础/在线 RL
+
+| 优先级 | 论文 | 链接 | 代码/实现 | 一句话 |
+|---|---|---|---|---|
+| P0 | PPO: Proximal Policy Optimization Algorithms | https://arxiv.org/abs/1707.06347 | CleanRL / SB3 / Tianshou | clipped surrogate，on-policy 稳定基线 |
+| P0 | SAC: Soft Actor-Critic | https://arxiv.org/abs/1801.01290 | SB3 / CleanRL / Tianshou | 最大熵 off-policy，连续控制样本效率高 |
+| P0 | SAC v2 / 自动熵 | https://arxiv.org/abs/1812.05905 | 同上 | 自动 α、稳定训练 |
+| P1 | TD3: Addressing Function Approximation Error | https://arxiv.org/abs/1802.09477 | SB3 / CleanRL / Tianshou | twin critic + target smoothing + delayed policy |
+| P3 | TQC: Truncated Quantile Critics | https://arxiv.org/abs/2005.04269 | sb3-contrib | 分布式 quantile critic，抑制过估计 |
+| P3 | CrossQ: Batch Norm for Sample Efficiency | https://arxiv.org/abs/1902.05605 | sb3-contrib | batch norm + 高更新比，样本效率 |
+| P1 | DQN: Human-level control through deep RL | https://www.nature.com/articles/nature14236 | CleanRL / SB3 / Tianshou | replay + target network；离散动作 |
+| P2 | A3C: Asynchronous Methods for Deep RL | https://arxiv.org/abs/1602.01783 | SB3 A2C / Tianshou | 异步 actor-critic；A2C 是同步版 |
+| P2 | IMPALA: Scalable Distributed Deep-RL | https://arxiv.org/abs/1802.01561 | RLlib / Acme | actor-learner + V-trace |
+| P2 | GRPO: DeepSeekMath | https://arxiv.org/abs/2402.03300 | 项目 `train/ivfc_grpo.py` | 组相对优势、无 critic；大模型微调 |
+
+## 2. 框架/系统
+
+| 优先级 | 名称 | 链接 | 代码 | 备注 |
+|---|---|---|---|---|
+| P0 | Stable-Baselines3 (JMLR) | https://jmlr.org/papers/v22/20-1364.html | https://github.com/DLR-RM/stable-baselines3 | 工程稳定，第一版首选 |
+| P0 | CleanRL（ docs, 无正式论文） | https://docs.cleanrl.dev/ | https://github.com/vwxyzjn/cleanrl | 单文件参考实现 |
+| P1 | Tianshou | https://arxiv.org/abs/2107.14171 | https://github.com/thu-ml/tianshou | 模块化，在线+部分离线 |
+| P1 | d3rlpy（离线 RL 库，无正式论文） | https://github.com/takuseno/d3rlpy | 同上 | 离线算法最全 |
+| P2 | RLlib | https://arxiv.org/abs/1712.09381 | https://github.com/ray-project/ray | 分布式/多智能体 |
+| P2 | Acme | https://arxiv.org/abs/2006.00979 | https://github.com/google-deepmind/acme | DeepMind 研究框架 |
+| P2 | Sample Factory | https://arxiv.org/abs/2006.11751 | https://github.com/alex-petrenko/sample-factory | 高吞吐 PPO/APPO |
+| P2 | TorchRL | https://arxiv.org/abs/2306.00577 | https://github.com/pytorch/rl | TensorDict + 统一算法栈 |
+| P3 | CORL（离线 RL 单文件库，无正式论文） | https://github.com/tinkoff-ai/CORL | 同上 | 已归档；读 loss 实现 |
+| P2 | OmniSafe（安全 RL 基础设施） | http://jmlr.org/papers/v25/23-0681.html | https://github.com/PKU-Alignment/omnisafe | PPOLag/CPO/PID-Lag 参考 |
+| P3 | DI-engine（国产 RL 框架，文档） | https://di-engine-docs.readthedocs.io/ | https://github.com/opendilab/DI-engine | 算法/环境广；核心无 CARLA |
+
+## 3. Model-based
+
+| 优先级 | 论文 | 链接 | 代码 | 备注 |
+|---|---|---|---|---|
+| P2 | DreamerV3: Mastering Diverse Domains through World Models | https://arxiv.org/abs/2301.04104 | https://github.com/danijar/dreamerv3 | RSSM + imagination；Nature 2025 |
+| P2 | TD-MPC2: Scalable, Robust World Models for Continuous Control | https://arxiv.org/abs/2310.16828 | https://github.com/nicklashansen/tdmpc2 | latent dynamics + MPC；单任务 5M 参数 |
+| P3 | MOReL: Model-Based Offline Reinforcement Learning | https://arxiv.org/abs/2005.05951 | 官方 TF；CORL/d3rlpy 无 | ensemble dynamics + pessimistic MDP；需 reward |
+| P2 | MOPO: Model-based Offline Policy Optimization | https://arxiv.org/abs/2007.03141 | 官方 PyTorch；CORL 无 | ensemble + `r-λu` + 短 rollout；model-based offline 首选 |
+| P2 | COMBO: Conservative Offline Model-Based Policy Optimization | https://arxiv.org/abs/2102.08363 | 官方 PyTorch；CORL 无 | dynamics + conservative Q；不显式依赖 uncertainty |
+| P3 | RAMBO: Robust Adversarial Model-Based Offline RL | https://arxiv.org/abs/2107.00661 | 官方实现；CORL 无 | adversarial dynamics + robust MDP；重 |
+
+## 4. 离线 RL
+
+| 优先级 | 论文 | 链接 | 代码 | 备注 |
+|---|---|---|---|---|
+| P0 | IQL: Offline RL with Implicit Q-Learning | https://arxiv.org/abs/2110.06169 | d3rlpy / CORL / TorchRL | 不查 OOD 动作，稳 |
+| P0 | TD3+BC: A Minimalist Approach to Offline RL | https://arxiv.org/abs/2106.06860 | d3rlpy / CORL / Tianshou | 最简强 baseline |
+| P1 | CQL: Conservative Q-Learning | https://arxiv.org/abs/2006.04779 | d3rlpy / CORL / Tianshou / TorchRL | 保守 Q，适合安全 critic |
+| P1 | EDAC: Uncertainty-Based Offline RL with Diversified Q-Ensemble | https://arxiv.org/abs/2110.01548 | CORL | Q-ensemble + gradient diversity；d3rlpy 无实现 |
+| P2 | FQL: Flow Q-Learning | https://arxiv.org/abs/2502.02538 | https://github.com/seohongpark/fql （JAX, MIT） | flow BC + one-step distill + Q；ICML 2025；alpha 关键；r16 需 reward |
+| P2 | TD7: For SALE — State-Action Representation Learning | https://arxiv.org/abs/2306.02451 | https://github.com/sfujim/TD7 | SALE + LAP + checkpoints + BC；d3rlpy/CORL 无实现 |
+| P1 | AWAC: Accelerating Online RL with Offline Datasets | https://arxiv.org/abs/2006.09359 | d3rlpy / CORL | 优势加权 BC，offline-to-online |
+| P2 | Cal-QL: Calibrated Offline RL Pre-Training | https://arxiv.org/abs/2303.05479 | d3rlpy / CORL | 校准保守性，适合先离线后在线 |
+| P3 | Decision Transformer: RL via Sequence Modeling | https://arxiv.org/abs/2106.01345 | d3rlpy / CORL | 轨迹序列 + return-to-go；需奖励/回报 |
+
+## 4b. 轨迹生成/规划
+
+| 优先级 | 论文 | 链接 | 代码 | 备注 |
+|---|---|---|---|---|
+| P3 | Trajectory Transformer: Offline RL as One Big Sequence Modeling Problem | https://arxiv.org/abs/2106.02039 | https://github.com/jannerm/trajectory-transformer | 离散 token + GPT + beam search；规划器，不是 policy |
+| P2 | Diffuser: Planning with Diffusion for Flexible Behavior Synthesis | https://arxiv.org/abs/2205.09991 | https://github.com/jannerm/diffuser | 整段轨迹扩散 + 引导；采样慢，无硬安全保证 |
+| P2 | Decision Diffuser: Is Conditional Generative Modeling all you need for Decision-Making? | https://arxiv.org/abs/2211.15657 | https://github.com/anuragajay/decision-diffuser | return/constraint-conditioned diffusion policy；软约束，采样慢 |
+
+## 5. 安全/约束、残差、分层、模仿+RL
+
+| 方向 | 论文 | 链接 | 备注 |
+|---|---|---|---|
+| 约束 RL | CPO: Constrained Policy Optimization | https://arxiv.org/abs/1705.10528 | 约束 MDP；实现复杂，先用 Lagrangian PPO |
+| 约束 RL | PID Lagrangian（Responsive Safety in RL） | https://arxiv.org/abs/2007.03964 | PID 控制 λ；OmniSafe PPOPID/TD3PID 等 |
+| 离线约束 | COptiDICE: Offline Constrained RL via Stationary Distribution Correction | https://arxiv.org/abs/2204.08957 | ICLR 2022；cost-conservative DICE；需 cost 标签 |
+| 离线约束 | PDCA: A Primal-Dual-Critic Algorithm for Offline Constrained RL | https://arxiv.org/abs/2306.07818 | 理论向；primal-dual critic；near saddle point |
+| 离线约束 | Semi-gradient DICE for Offline Constrained RL | https://arxiv.org/abs/2506.08644 | 2025；修正 DICE cost 估计；DSRL SOTA（论文声称） |
+| 约束 RL | Lagrangian PPO + Safety Shield（项目笔记） | `notes/rl_algorithms/safe_rl_note.md` | cost 设计、λ 更新、shield on/off 评估 |
+| 残差 RL | Residual RL for Robot Control | https://arxiv.org/abs/1812.03201 | base + residual，IVFC P0 的核心 |
+| 残差策略 | Residual Policy Learning | https://arxiv.org/abs/1812.06298 | 另一条 residual 路线 |
+| 分层 RL | Data-Efficient Hierarchical RL (HIRO) | https://arxiv.org/abs/1805.08296 | 双层、off-policy + subgoal relabeling |
+| 分层 RL | Learning Multi-Level Hierarchies with Hindsight (HAC) | https://arxiv.org/abs/1712.00948 | 多层、hindsight/nested goals |
+| 分层 RL | The Option-Critic Architecture | https://arxiv.org/abs/1609.05140 | 端到端 option/termination；termination 易塌缩 |
+| 分层 RL | FeUdal Networks (FuN) | https://arxiv.org/abs/1703.01161 | manager latent goal + worker；goal 不可解释 |
+| 模仿+RL | DAgger: A Reduction of Imitation Learning ... | https://arxiv.org/abs/1011.0686 | 学生执行、专家纠正 |
+| 模仿+RL | AWAC / IQL / Cal-QL | 见离线部分 | BC+RL / offline-to-online |
+| 大模型 RL | GRPO | https://arxiv.org/abs/2402.03300 | 项目已有骨架 |
+
+## 5b. 在线适应 / 观测校准
+
+| 优先级 | 论文 | 链接 | 备注 |
+|---|---|---|---|
+| P1 | RMA: Rapid Motor Adaptation for Legged Robots | https://arxiv.org/abs/2107.04034 | 特权环境因子 + history adaptation；适合动力学，不解决绝对横向 bias |
+| P1 | Online Self-Calibration for Visual-Inertial Navigation Systems | https://arxiv.org/abs/2201.09170 | 可观测性/退化运动；地面车辆直线/匀速下在线标定不可靠 |
+| P2 | Online IMU-odometer Calibration using GNSS Measurements | https://arxiv.org/abs/2510.08880 | 地面车辆在线外参/尺度；需要 GNSS/激励 |
+| P2 | Degenerate Motions of Multisensor Fusion-based Navigation | https://www.chuchuchen.net/s/Lee2024ICRA.pdf | 退化运动对多传感器融合标定的影响 |
+
+## 6. CARLA / 自动驾驶
+
+| 优先级 | 论文/项目 | 链接 | 代码 | 备注 |
+|---|---|---|---|---|
+| P0 | CARLA: An Open Urban Driving Simulator | https://arxiv.org/abs/1711.03938 | https://github.com/carla-simulator/carla | 0.9.16，项目环境 |
+| P1 | Roach: End-to-End Urban Driving by Imitating a RL Coach | https://arxiv.org/abs/2108.08265 | https://github.com/zhejz/carla-roach | RL coach + IL；旧版 CARLA，需核实 |
+| P2 | CIRL: Controllable Imitative RL for Vision-based Self-driving | https://arxiv.org/abs/1807.03776 | 旧版 CARLA | IL+RL 早期工作 |
+| P1 | CARLA Leaderboard | https://leaderboard.carla.org/ | https://github.com/carla-simulator/leaderboard | 官方评测 |
+| P1 | ScenarioRunner | https://scenario-runner.readthedocs.io/ | https://github.com/carla-simulator/scenario_runner | 场景执行 |
+
+## 7. 阅读顺序建议
+
+1. PPO + SAC（先懂 on-policy/off-policy 和连续控制）；
+2. IQL + TD3+BC（离线最小集）；
+3. Roach（CARLA RL 的观测/动作/奖励设计）；
+4. 项目 `ivfc_grpo.py` + `ivfc_rewards.py`（已有资产）；
+5. 需要时再看 CQL/Cal-QL、FQL（flow + one-step distill）、DreamerV3/TD-MPC2、CPO/分层；
+6. 有离线 cost/reward 标签后再看 offline model-based（MOReL/MOPO/COMBO/RAMBO）和 offline safe（COptiDICE/PDCA/Semi-gradient DICE）；
+7. 轨迹生成/规划（Trajectory Transformer / Diffuser / Decision Diffuser）只做 tiny 重建/延迟探针，不直接上 CARLA；
+8. HRL 先做“规则高层 + 固定低层”的 mock 对照，再考虑 HIRO/Option-Critic。
+
+## 8. 备注
+
+- arXiv 链接可能随版本更新；引用时记录版本号/日期。
+- 代码链接以官方仓库为准；第三方复现（如 CORL/d3rlpy）只作为实现参考。
+- 未列入的 TransFuser/InterFuser/Think2Drive 等主要是 IL/规划路线，不在本线范围；需要时另开笔记。

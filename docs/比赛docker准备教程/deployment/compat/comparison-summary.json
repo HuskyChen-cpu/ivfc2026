@@ -1,0 +1,10 @@
+{
+  "baseline_numpy": "1.20.0",
+  "candidate_numpy": "1.23.5",
+  "episodes": 2,
+  "frames": 6,
+  "values": 432,
+  "max_abs_difference": 0.0,
+  "mean_abs_difference": 0.0,
+  "allclose_rtol_1e5_atol_1e5": true
+}

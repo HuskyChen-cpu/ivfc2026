@@ -1,0 +1,77 @@
+# IVFC 阶段一 SFT —— 示例配置
+# 用法：python Automot/train/ivfc_sft.py --config train/configs/ivfc_sft.yaml
+# 说明：CLI 显式给出的参数优先于本文件；未显式给出的参数由本文件覆盖默认值。
+
+# --- 数据 / 输出 ---
+data_jsonl: /path/to/auto_labeled_sft.jsonl   # 另一子代理产出的 SFT 数据（JSONL）
+checkpoint: /path/to/AutoMoT-checkpoint        # 含 config.json / tokenizer / model-*.safetensors
+qwen3vl_path: ""                               # 空 = 使用 checkpoint 目录里的 config/tokenizer
+output_dir: /path/to/sft_stage1_out
+config: ""                                     # 一般不再嵌套其它 yaml
+
+# --- 优化 ---
+lr: 1.0e-4          # 默认学习率，LoRA 与全量微调都从 1e-4 起步
+epochs: 3
+batch_size: 4
+grad_accum: 4
+traj_weight: 1.0    # L = CE(decision) + traj_weight * L1(traj_6x2)
+max_length: 2048    # prompt token 上限
+seed: 42
+
+# --- mmap / OOM 守卫（Phase 3，默认值即可，无需显式写出）---
+# mmap_features: true      # BEV .pt 走 torch.load(mmap=True, weights_only=True) 按需读取
+# bev_cache_size: 8        # 进程内 BEV payload LRU（0 关闭）
+# empty_cache_steps: 50    # 每 N step / 每 epoch 末 empty_cache 并打印显存峰值
+# num_workers: 2           # 未来 DataLoader；IVFC_NUM_WORKERS 环境变量可覆盖，告警时自动降 0
+
+# --- 冻结范围（阶段一只训练 BEV 编码器 + AE）---
+freeze_ue: true     # 冻结 Qwen3-VL-4B 理解专家（language_model / visual / vision_model）
+bev_channels: 3     # 输入 BEV 栅格通道数 C
+
+# --- LoRA ---
+# 有 peft 时走 LoRA（只训 AE/BEV 上的 adapter，显存最省）
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+no_lora: false      # true => 全量训练 BEV+AE
+train_bev_only: false  # 仅当 no_lora: true 时生效：只训 BEV，冻结 AE
+
+# --- SFT JSONL 字段映射 ---
+prompt_field: prompt            # 模型输入：文本或 input_ids 数组
+decision_field: decision_token  # 决策 token：字符串（查 decision_vocab / tokenizer）或整数 id
+traj_field: traj                # 轨迹：形状 [6, 2]
+bev_field: bev_feature          # BEV 文件路径 / 预计算特征引用
+traj_steps: 6                   # 轨迹点数 T（6x2）
+decision_vocab: ""              # 可选 JSON 文件：{"左转": 0, "直行": 1, ...}
+# decision_gen_segment: true    # B 方案：decision 整串 token 作为 gen 段多位置 CE（默认 false = 旧行为）
+
+# --- BEV 适配模块接口（另一子代理负责实现，本脚本只按接口调用）---
+bev_adapter_module: mot.modeling.bev_encoder.ivfc_bev_adapter
+bev_adapter_factory: IVFCBEVEncoderAdapter
+bev_config: ""                  # 空 = 使用 checkpoint 目录里的 bev_config.json
+# 已落地接口：IVFCBEVEncoderAdapter(config=checkpoint_dir, input_channels=bev_channels)
+# 返回 None 表示原地修改 model；否则挂到 model.ivfc_bev_adapter
+# 非 nn.Module 包装类时，其 backbone/stem 会注册为 ivfc_bev_backbone / ivfc_bev_stem
+
+# --- 官方 loader 参数（复用 AutoMoT 默认，不要随意改）---
+llm_path: Qwen/Qwen3-4B-Thinking-2507
+vit_path: ""
+layer_module: Qwen3VLDecoderLayer
+llm_qk_norm: true
+tie_word_embeddings: true
+mot_num_attention_heads: 16
+mot_num_key_value_heads: 4
+mot_intermediate_size: 4864
+visual_und: true
+vit_max_num_patch_per_side: 70
+connector_act: gelu_pytorch_tanh
+interpolate_pos: false
+reasoning_query_dim: 588
+reasoning_query_tokens: 8
+action_query_dim: 588
+action_query_tokens: 26
+finetune_from_hf: false
+copy_init_mot: false
+
+# --- 骨架开关 ---
+dry_run: false      # true => 只打印解析后的配置，不加载模型、不训练

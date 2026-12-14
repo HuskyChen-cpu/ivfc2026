@@ -1,0 +1,2 @@
+FROM myteam/model:move-v1
+COPY sdk/examples/probe_agent.py /app/agent.py

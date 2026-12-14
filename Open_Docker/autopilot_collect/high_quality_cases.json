@@ -1,0 +1,1337 @@
+{
+  "schema_version": 1,
+  "source_image": "competition-environment:public-v1",
+  "source_image_id": "1c54ec8042a1",
+  "source_catalog": "/opt/benchmark/cases.json (1300 cases, read-only extract)",
+  "generated_at": "2026-11-30T07:23:42+08:00",
+  "selection_target_per_category": 18,
+  "excluded_validation_case_ids": [
+    "S1-0001",
+    "S1-0047",
+    "S1-0068",
+    "S1-0094",
+    "S1-0130",
+    "S2-0001",
+    "S2-0032",
+    "S2-0133",
+    "S2-0244",
+    "S2-0005",
+    "S3-0001",
+    "S3-0227",
+    "S3-0243",
+    "S3-0299",
+    "S3-0005",
+    "S4-0001",
+    "S4-0042",
+    "S4-0053",
+    "S4-0134",
+    "S4-0155"
+  ],
+  "excluded_validation_count": 20,
+  "warnings": [
+    "official catalog contains NO pedestrian/walker path keyword: pedestrian_crossing category is EMPTY (0 cases). The SFT doc claim about ped*/walker* is a TODO/unverified note, not present in cases.json.",
+    "official catalog contains NO literal traffic_light/signal/tl path keyword. traffic_light category uses S6 (destination-unavailable scene with ego traffic-light green coordination) as a PROXY only; it is NOT a dedicated red-light violation/response challenge. S4 forces all lights green and is excluded.",
+    "no simulation was run; no official metrics are available (set to null / omitted, not fabricated)."
+  ],
+  "categories": {
+    "pedestrian_crossing": {
+      "label_zh": "行人闯入",
+      "rule": "path keyword ped*/walker*/pedestrian; official catalog has NO such cases",
+      "candidate_count_in_catalog": 0,
+      "selected_count": 0,
+      "cases": []
+    },
+    "traffic_light": {
+      "label_zh": "红绿灯",
+      "rule": "proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog",
+      "candidate_count_in_catalog": 140,
+      "selected_count": 18,
+      "cases": [
+        {
+          "case_id": "S6-0001",
+          "scene": "S6",
+          "level": "L1",
+          "town": "Town03",
+          "path": "cases/S6/Town03/a001_Town03/L1/clear/seed_0000",
+          "route_sha256": "245b2caa83b87a4d8af6abf6af22c665d2955e383e39ad3ae32934262538f404",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0084",
+          "scene": "S6",
+          "level": "L2",
+          "town": "Town04",
+          "path": "cases/S6/Town04/a002_Town04/L2/clear/seed_0002",
+          "route_sha256": "4debb6289ac7407ad2929cbbdcc0120b39932961389d5c6bff338fd4b82a8d99",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0220",
+          "scene": "S6",
+          "level": "L3",
+          "town": "Town05",
+          "path": "cases/S6/Town05/a003_Town05/L3/clear/seed_0000",
+          "route_sha256": "253e2d23f9b713fbec5a8367a90667d375890595ef3c4d516935badfac1681d0",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0017",
+          "scene": "S6",
+          "level": "L4",
+          "town": "Town03",
+          "path": "cases/S6/Town03/a005_Town03/L4/clear/seed_0000",
+          "route_sha256": "1382fba5625350e32bb9f09df3b822310856f64ae6ccb6eaa8423f8b49b60ec6",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0025",
+          "scene": "S6",
+          "level": "L5",
+          "town": "Town03",
+          "path": "cases/S6/Town03/a006_Town03/L5/clear/seed_0000",
+          "route_sha256": "c492b566bcc0f0dd116d81d79aad4747e0a75ad6d6265d8b2aac194d78a90e26",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0027",
+          "scene": "S6",
+          "level": "L1",
+          "town": "Town03",
+          "path": "cases/S6/Town03/a010_Town03/L1/clear/seed_0003",
+          "route_sha256": "431a122dbabc6596980092777970c582d5a585f969122db63b298ef0bd8b332e",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0039",
+          "scene": "S6",
+          "level": "L2",
+          "town": "Town03",
+          "path": "cases/S6/Town03/a018_Town03/L2/clear/seed_0001",
+          "route_sha256": "1cf6f239d27ad43fd9e43aea1a35f3ac7de20ab673d4ef74c6e136476f835d9f",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0051",
+          "scene": "S6",
+          "level": "L3",
+          "town": "Town03",
+          "path": "cases/S6/Town03/a028_Town03/L3/clear/seed_0002",
+          "route_sha256": "086efebb31295c5280b119e671b93419274cad761b89c2ea84554c61c24fd264",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0068",
+          "scene": "S6",
+          "level": "L4",
+          "town": "Town03",
+          "path": "cases/S6/Town03/a031_Town03/L4/clear/seed_0003",
+          "route_sha256": "a3513ddc773fc72bc90fba0ba3ffbf3e548511da7680fc29de83c7a5ba3bd371",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0080",
+          "scene": "S6",
+          "level": "L5",
+          "town": "Town03",
+          "path": "cases/S6/Town03/a037_Town03/L5/clear/seed_0001",
+          "route_sha256": "e5d57bad343cefd907774767994939011d17bd8b47ba3fbede6f2f5476d754dc",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0096",
+          "scene": "S6",
+          "level": "L1",
+          "town": "Town04",
+          "path": "cases/S6/Town04/a007_Town04/L1/clear/seed_0000",
+          "route_sha256": "04c35ee048a17a4b661704eeb461ace26696532a86e0adc129a59fb13dc9b8f3",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0104",
+          "scene": "S6",
+          "level": "L2",
+          "town": "Town04",
+          "path": "cases/S6/Town04/a011_Town04/L2/clear/seed_0003",
+          "route_sha256": "2181ab5de68aa05979fa7e400317033e866aacf48abc718f442f62e2f9beccf7",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0125",
+          "scene": "S6",
+          "level": "L3",
+          "town": "Town04",
+          "path": "cases/S6/Town04/a015_Town04/L3/clear/seed_0000",
+          "route_sha256": "ec4e58a26033b76e8f4e245c79dee8861b452323dd3f641c9d04e7ae7a8d6f17",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0134",
+          "scene": "S6",
+          "level": "L4",
+          "town": "Town04",
+          "path": "cases/S6/Town04/a016_Town04/L4/clear/seed_0000",
+          "route_sha256": "7ab6aa0741651a0383882382a0ddea1cf5a2856c5c5403d2bc49096f7b30e53e",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0145",
+          "scene": "S6",
+          "level": "L5",
+          "town": "Town04",
+          "path": "cases/S6/Town04/a025_Town04/L5/clear/seed_0000",
+          "route_sha256": "bce1b2d70118de9004987d2d5721b4feb55ba889c4c734178db2bd697112135e",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0147",
+          "scene": "S6",
+          "level": "L1",
+          "town": "Town04",
+          "path": "cases/S6/Town04/a026_Town04/L1/clear/seed_0002",
+          "route_sha256": "9d7a9e4133d7464d5137733c23137204a8437074b9761c913337bbd61b17c3eb",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0162",
+          "scene": "S6",
+          "level": "L2",
+          "town": "Town04",
+          "path": "cases/S6/Town04/a029_Town04/L2/clear/seed_0000",
+          "route_sha256": "3381a1a9fd550fee6baaa4213f6702ba8f0a43f97f8d2a930961df8248633024",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        },
+        {
+          "case_id": "S6-0171",
+          "scene": "S6",
+          "level": "L3",
+          "town": "Town04",
+          "path": "cases/S6/Town04/a032_Town04/L3/clear/seed_0003",
+          "route_sha256": "f18d899948aae919fa10132617dadea48e5548d27bbd11cd94a243d7abffca47",
+          "tags": [
+            "traffic_light",
+            "scene_proxy",
+            "S6",
+            "scene:S6",
+            "weather:clear",
+            "scene_semantics:scene6_destination_unavailable"
+          ],
+          "quality_reason": "category_rule=proxy: S6 scene6_destination_unavailable keeps next ego traffic light green; no literal traffic_light/signal/tl path keyword in catalog; scene_semantics=scene6_destination_unavailable: traffic-light green coordination for ego"
+        }
+      ]
+    },
+    "unprotected_left_turn": {
+      "label_zh": "无保护左转",
+      "rule": "S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm)",
+      "candidate_count_in_catalog": 90,
+      "selected_count": 18,
+      "cases": [
+        {
+          "case_id": "S1-0011",
+          "scene": "S1",
+          "level": "L1",
+          "town": "Town01",
+          "path": "cases/S1/Town01/junction_0110_a01_ego_r3_lp1_opp_r2_lm1/L1/clear_day/none/seed_0000",
+          "route_sha256": "5f8e6134621d96c35f7e64af31a2d7ec2c85adc6e3af50b80fe17b4ccadf5a64",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0057",
+          "scene": "S1",
+          "level": "L2",
+          "town": "Town02",
+          "path": "cases/S1/Town02/junction_0349_a01_ego_r19_lp1_opp_r18_lm1/L2/clear_day/none/seed_0000",
+          "route_sha256": "d49c70be5182741c31fdd7d09642646c9b06edd3e0f1a0c3b29b16eefe406b84",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0083",
+          "scene": "S1",
+          "level": "L3",
+          "town": "Town03",
+          "path": "cases/S1/Town03/junction_0861_a01_ego_r3_lm2_opp_r4_lp2/L3/clear_day/none/seed_0000",
+          "route_sha256": "97618e80c6669acecc7c298dae6c290ef29d7f0e0ac4479ac3e0585251c3469d",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0104",
+          "scene": "S1",
+          "level": "L4",
+          "town": "Town04",
+          "path": "cases/S1/Town04/junction_0335_a01_ego_r25_lm1_opp_r26_lp1/L4/clear_day/none/seed_0000",
+          "route_sha256": "10acd8cae834e3e1e4e64f69eb32d002ca10cfe332ba6e6830eacb205ba0574d",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0140",
+          "scene": "S1",
+          "level": "L5",
+          "town": "Town05",
+          "path": "cases/S1/Town05/junction_0838_a01_ego_r43_lm1_opp_r44_lp1/L5/clear_day/none/seed_0000",
+          "route_sha256": "4d51bbed6bb476b5a81bf48c01a9ff1d9f381b9f15258d239e0c0c80a77101c7",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0161",
+          "scene": "S1",
+          "level": "L1",
+          "town": "Town07",
+          "path": "cases/S1/Town07/junction_0123_a01_ego_r0_lm1_opp_r1_lp1/L1/clear_day/none/seed_0000",
+          "route_sha256": "e553dd27d6910a9b61a895ca73f6a49a148272d2a1f87e8127ff251210fb7f9b",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0197",
+          "scene": "S1",
+          "level": "L2",
+          "town": "Town10HD_Opt",
+          "path": "cases/S1/Town10HD_Opt/junction_0719_a01_ego_r5_lm1_opp_r6_lp1/L2/clear_day/none/seed_0000",
+          "route_sha256": "1cdecc7d82d034c30813f6417af7686b02f7b431b2cb59e4c2ba70f32944f922",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0003",
+          "scene": "S1",
+          "level": "L3",
+          "town": "Town01",
+          "path": "cases/S1/Town01/junction_0026_a01_ego_r1_lp1_opp_r0_lm1/L3/clear_day/none/seed_0000",
+          "route_sha256": "08df4fa9ee39a7bb11f49042fa181def1cfff32ec01cf3b287d1c4dff0679184",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0024",
+          "scene": "S1",
+          "level": "L4",
+          "town": "Town01",
+          "path": "cases/S1/Town01/junction_0171_a01_ego_r22_lp1_opp_r21_lm1/L4/clear_day/none/seed_0000",
+          "route_sha256": "add343fb1314fa5ce7889ec6cf749741c10a6e7f0b404213e9559032b9eebe26",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0035",
+          "scene": "S1",
+          "level": "L5",
+          "town": "Town01",
+          "path": "cases/S1/Town01/junction_0278_a01_ego_r17_lm1_opp_r18_lp1/L5/clear_day/none/seed_0000",
+          "route_sha256": "a83bebcce15f740101f27251f4bbd086ff9df7c5791c47881f49b0952566a201",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0046",
+          "scene": "S1",
+          "level": "L1",
+          "town": "Town02",
+          "path": "cases/S1/Town02/junction_0242_a01_ego_r15_lp1_opp_r14_lm1/L1/clear_day/none/seed_0000",
+          "route_sha256": "5491a858d09d1e09a8e5c21dcc48af97af120855baeb0eed4464f70200f863bb",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0067",
+          "scene": "S1",
+          "level": "L2",
+          "town": "Town03",
+          "path": "cases/S1/Town03/junction_0238_a01_ego_r69_lm1_opp_r4_lm1/L2/clear_day/none/seed_0000",
+          "route_sha256": "54b5333379888fc709a6ff43424ca3e02f2d94298c324851ab30bc2b09820aa4",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0093",
+          "scene": "S1",
+          "level": "L3",
+          "town": "Town04",
+          "path": "cases/S1/Town04/junction_0148_a01_ego_r15_lm1_opp_r16_lp1/L3/clear_day/none/seed_0000",
+          "route_sha256": "d7f86ae7639c758ad8836fdae0d31a5ca42abad8155c6e56d587df5b5f519f47",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0114",
+          "scene": "S1",
+          "level": "L4",
+          "town": "Town04",
+          "path": "cases/S1/Town04/junction_0785_a01_ego_r10_lm1_opp_r11_lp1/L4/clear_day/none/seed_0000",
+          "route_sha256": "11fc28a69d95160c81cb1a02c3ebe74bc5496b7cc0cc0e7b820c15eeb678122f",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0150",
+          "scene": "S1",
+          "level": "L5",
+          "town": "Town05",
+          "path": "cases/S1/Town05/junction_1126_a01_ego_r7_lp2_opp_r6_lm1/L5/clear_day/none/seed_0000",
+          "route_sha256": "4f33b50e49d2701bb3e41512afc0ca49c122299f8cbdb7af766e4398ef36b034",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0126",
+          "scene": "S1",
+          "level": "L1",
+          "town": "Town05",
+          "path": "cases/S1/Town05/junction_0359_a01_ego_r19_lm1_opp_r20_lp1/L1/clear_day/none/seed_0000",
+          "route_sha256": "83948e4bfdfd9ed8120b48d3aaf41cec66e602a57712c1e533787cb5aad3aed3",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0172",
+          "scene": "S1",
+          "level": "L2",
+          "town": "Town07",
+          "path": "cases/S1/Town07/junction_0260_a01_ego_r56_lp1_opp_r55_lm1/L2/clear_day/none/seed_0000",
+          "route_sha256": "dc6c28f1ce813411ada119343f94de0927ae6d4a2ec13e6c2a1c7cdfc034b62b",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        },
+        {
+          "case_id": "S1-0183",
+          "scene": "S1",
+          "level": "L3",
+          "town": "Town07",
+          "path": "cases/S1/Town07/junction_0430_a01_ego_r59_lp1_opp_r58_lm1/L3/clear_day/none/seed_0000",
+          "route_sha256": "712451452196229ae8d88fc04c96030b4a92a8bb9fbcb6b44f593ad781a300bb",
+          "tags": [
+            "left_turn",
+            "junction",
+            "unprotected",
+            "S1",
+            "scene:S1",
+            "weather:clear_day",
+            "scene_semantics:s1_opposing_left_turn"
+          ],
+          "quality_reason": "category_rule=S1 s1_opposing_left_turn; junction path with ego/opp turn lanes (lp/lm); scene_semantics=s1_opposing_left_turn: junction, ego vs opposing vehicle left turn"
+        }
+      ]
+    },
+    "cut_in_merge": {
+      "label_zh": "加塞/汇入",
+      "rule": "S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation",
+      "candidate_count_in_catalog": 280,
+      "selected_count": 18,
+      "cases": [
+        {
+          "case_id": "S2-0011",
+          "scene": "S2",
+          "level": "L1",
+          "town": "Town03",
+          "path": "cases/S2/Town03/site_03_town03_road67_egop3_intrp2_s184_dec/L1/clear_day/none/seed_0000",
+          "route_sha256": "7a8ef77a34faaf201e71b5f530322e95383817eea0c72de54e501ec8def9751e",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0042",
+          "scene": "S2",
+          "level": "L2",
+          "town": "Town04",
+          "path": "cases/S2/Town04/site_07_town04_road45_egom4_intrm3_s404_inc/L2/clear_day/none/seed_0000",
+          "route_sha256": "5e881b124b74154dff093d71ffdba43b20a23c41527c52627aeabe49f9a55d13",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0143",
+          "scene": "S2",
+          "level": "L3",
+          "town": "Town05",
+          "path": "cases/S2/Town05/site_22_town05_road34_egom3_intrm2_s96_inc/L3/clear_day/none/seed_0000",
+          "route_sha256": "292c1efd3dfa89cd02efb65511ee0a850a80632c8ef2d973ae487ef3696e06a7",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0254",
+          "scene": "S2",
+          "level": "L4",
+          "town": "Town06",
+          "path": "cases/S2/Town06/site_35_town06_road40_egom7_intrm6_s288_inc/L4/clear_day/none/seed_0000",
+          "route_sha256": "5fb318beb7ea272e6b6a12e3412299498177fedddc77aa217dc0beef3e785be1",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S3-0015",
+          "scene": "S3",
+          "level": "L5",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_03_town01_road8_lanep1_s268/L5/heavy_rain/medium/seed_0002",
+          "route_sha256": "a8377791b0e3c45201c1f69b58ae9206b40e67c0ba1a10a47ed05eddb29e635f",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S3",
+            "weather:heavy_rain",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0226",
+          "scene": "S3",
+          "level": "L1",
+          "town": "Town02",
+          "path": "cases/S3/Town02/site_30_town02_road12_lanep1_s140/L1/overcast/none/seed_0001",
+          "route_sha256": "cccfcc1146c676b01333d841d021a5f8a2763c80b0911e5d8f92f9612571d9eb",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S3",
+            "weather:overcast",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0297",
+          "scene": "S3",
+          "level": "L2",
+          "town": "Town07",
+          "path": "cases/S3/Town07/site_41_town07_road62_lanem1_s60/L2/clear_day/medium/seed_0000",
+          "route_sha256": "96d993013ab65933d4e1bca053b7d182153f78f2ce333a8cda5d603701062ac0",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S3",
+            "weather:clear_day",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S2-0003",
+          "scene": "S2",
+          "level": "L3",
+          "town": "Town03",
+          "path": "cases/S2/Town03/site_01_town03_road67_egom2_intrm1_s128_inc/L3/clear_day/none/seed_0000",
+          "route_sha256": "c5e47323444b429187133241203acbd34bbf1409c3b19494e54b70f6fb668d46",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0024",
+          "scene": "S2",
+          "level": "L4",
+          "town": "Town03",
+          "path": "cases/S2/Town03/site_42_town03_road65_egom2_intrm1_s60_inc/L4/clear_day/none/seed_0000",
+          "route_sha256": "efb397fd62c8dd84381a83aaf157be5ad04a2067fe4e0a7c9750af701e295d5d",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0035",
+          "scene": "S2",
+          "level": "L5",
+          "town": "Town04",
+          "path": "cases/S2/Town04/site_05_town04_road45_egom4_intrm3_s4_inc/L5/clear_day/none/seed_0000",
+          "route_sha256": "ccd26e991aaddd0dea635a2c38b59be5a901712feeac8ce409f5d3438e17df22",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0051",
+          "scene": "S2",
+          "level": "L1",
+          "town": "Town04",
+          "path": "cases/S2/Town04/site_09_town04_road41_egom3_intrm2_s4_inc/L1/clear_day/none/seed_0000",
+          "route_sha256": "1e4f7f59927efecbd39db2c8c99d992c9c2c50c8fe2164f1b4671ee8fcba1b06",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0067",
+          "scene": "S2",
+          "level": "L2",
+          "town": "Town04",
+          "path": "cases/S2/Town04/site_12_town04_road22_egom3_intrm2_s176_inc/L2/clear_day/none/seed_0000",
+          "route_sha256": "f6193bfe57b67bd973a1a407d8a7484525910d577f0e142bb9d0e4bfc16af966",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0078",
+          "scene": "S2",
+          "level": "L3",
+          "town": "Town04",
+          "path": "cases/S2/Town04/site_14_town04_road40_egop6_intrp5_s184_dec/L3/clear_day/none/seed_0000",
+          "route_sha256": "2307995909cdcd9b81f2d6e23c0712b11b704d5a19c1193df446bc051596679b",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0089",
+          "scene": "S2",
+          "level": "L4",
+          "town": "Town04",
+          "path": "cases/S2/Town04/site_16_town04_road35_egop6_intrp5_s284_dec/L4/clear_day/none/seed_0000",
+          "route_sha256": "ee16c48f9ae4d2af744cfda38c020a20721f37b050d7262368274924d687d63d",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0100",
+          "scene": "S2",
+          "level": "L5",
+          "town": "Town04",
+          "path": "cases/S2/Town04/site_18_town04_road45_egop6_intrp5_s484_dec/L5/clear_day/none/seed_0000",
+          "route_sha256": "9766b148e9695d6211452826b12ee121a355fce552d0eb6a04f665d27197bf4f",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0106",
+          "scene": "S2",
+          "level": "L1",
+          "town": "Town04",
+          "path": "cases/S2/Town04/site_51_town04_road23_egom3_intrm2_s84_inc/L1/clear_day/none/seed_0000",
+          "route_sha256": "963dc022646fd73a563ecec38b2f2522ab86a956da0bb09d94d919d6732d87ae",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0122",
+          "scene": "S2",
+          "level": "L2",
+          "town": "Town04",
+          "path": "cases/S2/Town04/site_57_town04_road45_egop6_intrp5_s332_dec/L2/clear_day/none/seed_0000",
+          "route_sha256": "7bacc4b358f2d4c28244ef9d8d55df5b6136c028c086f0694eb22459cfb3acdc",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        },
+        {
+          "case_id": "S2-0153",
+          "scene": "S2",
+          "level": "L3",
+          "town": "Town05",
+          "path": "cases/S2/Town05/site_24_town05_road37_egom3_intrm2_s12_inc/L3/clear_day/none/seed_0000",
+          "route_sha256": "929080440e412f69f06f2b4aa648e413de74eca5bfa36feb275b30c667f7779b",
+          "tags": [
+            "cut_in",
+            "merge",
+            "intruder",
+            "S2/S3",
+            "scene:S2",
+            "weather:clear_day",
+            "scene_semantics:s2_lane_change_negotiation"
+          ],
+          "quality_reason": "category_rule=S2 s2_lane_change_negotiation (intruder intr_* cut-in, inc/dec); S3 narrow-road merge negotiation; scene_semantics=s2_lane_change_negotiation: state-triggered intruder cut-in / merge (inc/dec)"
+        }
+      ]
+    },
+    "weather_lighting_challenge": {
+      "label_zh": "天气/光照挑战",
+      "rule": "long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.",
+      "candidate_count_in_catalog": 477,
+      "selected_count": 18,
+      "cases": [
+        {
+          "case_id": "S3-0011",
+          "scene": "S3",
+          "level": "L1",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_03_town01_road8_lanep1_s268/L1/heavy_rain/medium/seed_0002",
+          "route_sha256": "a4ac1e6de866c85582d7755605fa1b6babd8e0bf9ce39a01f385587e9ed7e506",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:heavy_rain",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0242",
+          "scene": "S3",
+          "level": "L2",
+          "town": "Town03",
+          "path": "cases/S3/Town03/site_31_town03_road67_lanep3_s268/L2/heavy_rain/low/seed_0002",
+          "route_sha256": "3294518af9c9a6daab22d1f32caa7065469c326730a16aca1572945cb1c26512",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:heavy_rain",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0228",
+          "scene": "S3",
+          "level": "L3",
+          "town": "Town02",
+          "path": "cases/S3/Town02/site_30_town02_road12_lanep1_s140/L3/overcast/none/seed_0001",
+          "route_sha256": "c9aa242ea7e30b14832b39e7965e289f9e6adf025ceb40f383d0d5eda5505ef3",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:overcast",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S4-0144",
+          "scene": "S4",
+          "level": "L4",
+          "town": "Town04",
+          "path": "cases/S4/Town04/site_18_town04_j1452_road1465_lanep1_x259_y-173/L4/overcast/low/seed_0001",
+          "route_sha256": "d3b92bf684c7d7edba61301b4f24b3fa478622a32181d15df58f2de355ab3e41",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S4",
+            "weather:overcast",
+            "scene_semantics:s4_road_closure_replan"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s4_road_closure_replan: junction detour (all traffic lights forced green)"
+        },
+        {
+          "case_id": "S4-0165",
+          "scene": "S4",
+          "level": "L5",
+          "town": "Town05",
+          "path": "cases/S4/Town05/site_22_town05_j53_road68_lanem1_x-113_y-142/L5/overcast/medium/seed_0001",
+          "route_sha256": "7bddf52e732c9a84b9fc5b2832af9b15b49f23a4e5bb3480740880d3e8265361",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S4",
+            "weather:overcast",
+            "scene_semantics:s4_road_closure_replan"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s4_road_closure_replan: junction detour (all traffic lights forced green)"
+        },
+        {
+          "case_id": "S4-0251",
+          "scene": "S4",
+          "level": "L1",
+          "town": "Town07",
+          "path": "cases/S4/Town07/site_35_town07_j515_road533_lanep1_x-140_y-96/L1/heavy_rain/medium/seed_0002",
+          "route_sha256": "3c758bcf4de6fa1c23098c9794090e8af405848e31c76fcbbc0c0baeb555d874",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S4",
+            "weather:heavy_rain",
+            "scene_semantics:s4_road_closure_replan"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s4_road_closure_replan: junction detour (all traffic lights forced green)"
+        },
+        {
+          "case_id": "S4-0297",
+          "scene": "S4",
+          "level": "L2",
+          "town": "Town10HD_Opt",
+          "path": "cases/S4/Town10HD_Opt/site_40_town10hd_opt_j532_road566_lanem1_x106_y90/L2/foggy_dawn/none/seed_0003",
+          "route_sha256": "7aba9be9570ab01288aee919742b9d0f0b79239a82bacb228334769916123213",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S4",
+            "weather:foggy_dawn",
+            "scene_semantics:s4_road_closure_replan"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s4_road_closure_replan: junction detour (all traffic lights forced green)"
+        },
+        {
+          "case_id": "S5-0263",
+          "scene": "S5",
+          "level": "L3",
+          "town": "Town06",
+          "path": "cases/S5/Town06/town06_road40_inner/L3/foggy_dusk/none/seed_0000",
+          "route_sha256": "5bc1169b8b03762758aa28b9debc2990acdd2bff3806bbfd63836be7b48d46cf",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S5",
+            "weather:foggy_dusk",
+            "scene_semantics:s5_temporary_lane_shift"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s5_temporary_lane_shift: temporary lane shift"
+        },
+        {
+          "case_id": "S3-0034",
+          "scene": "S3",
+          "level": "L4",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_07_town01_road1_lanep1_s120/L4/heavy_rain/high/seed_0002",
+          "route_sha256": "fc79b0812159529a75f55c8e1fca718f6e158859eb74d97d360159cc803a46a8",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:heavy_rain",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0055",
+          "scene": "S3",
+          "level": "L5",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_11_town01_road10_lanep1_s120/L5/heavy_rain/none/seed_0002",
+          "route_sha256": "4423ddcefd1f5e0f7c45d4cfc131bd05c7199c5861160836d3a3e6c4ca886e96",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:heavy_rain",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0066",
+          "scene": "S3",
+          "level": "L1",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_14_town01_road4_lanep1_s124/L1/overcast/none/seed_0001",
+          "route_sha256": "fc9f26061dfaaa6931db120de25391071868f32bad5090acccee91819d57a8b7",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:overcast",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0077",
+          "scene": "S3",
+          "level": "L2",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_16_town01_road10_lanem1_s44/L2/foggy_dawn/medium/seed_0003",
+          "route_sha256": "c68633363ff8a9d25ef3f31cbc71ac72f24c8e582b0a0a12b814965402cadb31",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:foggy_dawn",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0088",
+          "scene": "S3",
+          "level": "L3",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_18_town01_road8_lanep1_s216/L3/overcast/low/seed_0001",
+          "route_sha256": "0c9156d836aa9702c764943b3f70b03447a8c93ab8594fa05a0bf26e9add55d1",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:overcast",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0099",
+          "scene": "S3",
+          "level": "L4",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_20_town01_road15_lanep1_s216/L4/foggy_dawn/high/seed_0003",
+          "route_sha256": "ff96787d47ae61a8256a68ee0bb2fde9abb0de06bc34395dfa9205cc5c492e01",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:foggy_dawn",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0110",
+          "scene": "S3",
+          "level": "L5",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_22_town01_road6_lanem1_s40/L5/overcast/medium/seed_0001",
+          "route_sha256": "acacc7c70d18f38fe2a0040c275239ae83de5f5ff5155134c2c82596a2987b43",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:overcast",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0131",
+          "scene": "S3",
+          "level": "L1",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_27_town01_road15_lanem1_s184/L1/heavy_rain/none/seed_0002",
+          "route_sha256": "ec15814f1e98c587e4c893878c0361c25bedc05b360648227e18aae4c9429605",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:heavy_rain",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0152",
+          "scene": "S3",
+          "level": "L2",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_47_town01_road8_lanem1_s188/L2/heavy_rain/low/seed_0002",
+          "route_sha256": "e487418c8a41b567e7921f27f417b01efcf3bce353daa421718a2358f0fdabc5",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:heavy_rain",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        },
+        {
+          "case_id": "S3-0173",
+          "scene": "S3",
+          "level": "L3",
+          "town": "Town01",
+          "path": "cases/S3/Town01/site_51_town01_road15_lanep1_s236/L3/heavy_rain/medium/seed_0002",
+          "route_sha256": "2632a2e35ad0d8f658539a74304432f473b06759c3ef387f18038df0fdcde823",
+          "tags": [
+            "weather",
+            "lighting",
+            "long_tail",
+            "scene:S3",
+            "weather:heavy_rain",
+            "scene_semantics:s3_narrow_road_negotiation"
+          ],
+          "quality_reason": "category_rule=long-tail weather/lighting in path weather segment: heavy_rain / foggy* / night / overcast etc.; scene_semantics=s3_narrow_road_negotiation: narrow-road lateral merge / negotiation"
+        }
+      ]
+    }
+  }
+}

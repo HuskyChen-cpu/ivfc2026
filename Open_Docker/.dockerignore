@@ -1,0 +1,9 @@
+.git/
+runs/
+images/
+release/
+**/__pycache__/
+**/*.pyc
+*.tar
+*.zip
+*.log

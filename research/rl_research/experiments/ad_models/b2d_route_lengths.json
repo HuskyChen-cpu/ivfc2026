@@ -1,0 +1,2832 @@
+{
+  "checked": "2026-12-14",
+  "method": "sum of 3D Euclidean distances between consecutive XML waypoints; approximate polyline length, not CARLA arc length",
+  "sets": {
+    "old_220": {
+      "routes": 220,
+      "total_km": 23.107,
+      "min_m": 48.855,
+      "median_m": 104.328,
+      "mean_m": 105.033,
+      "max_m": 222.273,
+      "town_total_km": {
+        "Town01": 0.509,
+        "Town02": 0.42,
+        "Town03": 1.252,
+        "Town04": 1.282,
+        "Town05": 1.038,
+        "Town06": 0.808,
+        "Town07": 0.391,
+        "Town10HD": 0.462,
+        "Town11": 0.713,
+        "Town12": 10.16,
+        "Town13": 5.276,
+        "Town15": 0.797
+      },
+      "longest": [
+        {
+          "id": "3785",
+          "town": "Town13",
+          "waypoints": 25,
+          "length_m": 222.273
+        },
+        {
+          "id": "3800",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 181.968
+        },
+        {
+          "id": "23670",
+          "town": "Town13",
+          "waypoints": 26,
+          "length_m": 165.559
+        },
+        {
+          "id": "3048",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 163.812
+        },
+        {
+          "id": "24041",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 161.447
+        }
+      ],
+      "shortest": [
+        {
+          "id": "25975",
+          "town": "Town07",
+          "waypoints": 17,
+          "length_m": 48.855
+        },
+        {
+          "id": "3144",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 50.726
+        },
+        {
+          "id": "25968",
+          "town": "Town07",
+          "waypoints": 18,
+          "length_m": 50.794
+        },
+        {
+          "id": "3876",
+          "town": "Town13",
+          "waypoints": 18,
+          "length_m": 51.359
+        },
+        {
+          "id": "2416",
+          "town": "Town12",
+          "waypoints": 17,
+          "length_m": 51.824
+        }
+      ],
+      "routes_detail": [
+        {
+          "id": "1711",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.06
+        },
+        {
+          "id": "1773",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.01
+        },
+        {
+          "id": "1790",
+          "town": "Town12",
+          "waypoints": 61,
+          "length_m": 120.022
+        },
+        {
+          "id": "1792",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.064
+        },
+        {
+          "id": "1825",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.012
+        },
+        {
+          "id": "1833",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.051
+        },
+        {
+          "id": "1852",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.02
+        },
+        {
+          "id": "1956",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.06
+        },
+        {
+          "id": "2050",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 73.983
+        },
+        {
+          "id": "2082",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 78.387
+        },
+        {
+          "id": "2084",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 73.824
+        },
+        {
+          "id": "2086",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 73.999
+        },
+        {
+          "id": "2091",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 72.713
+        },
+        {
+          "id": "2115",
+          "town": "Town12",
+          "waypoints": 25,
+          "length_m": 68.375
+        },
+        {
+          "id": "2127",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 72.857
+        },
+        {
+          "id": "2129",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 76.711
+        },
+        {
+          "id": "2143",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 73.822
+        },
+        {
+          "id": "2144",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 71.23
+        },
+        {
+          "id": "2164",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 69.9
+        },
+        {
+          "id": "2201",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 78.531
+        },
+        {
+          "id": "2204",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 69.854
+        },
+        {
+          "id": "2215",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 69.29
+        },
+        {
+          "id": "2273",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 138.409
+        },
+        {
+          "id": "2283",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 139.526
+        },
+        {
+          "id": "2286",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 106.07
+        },
+        {
+          "id": "2373",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 60.841
+        },
+        {
+          "id": "2390",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 59.7
+        },
+        {
+          "id": "2397",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 60.493
+        },
+        {
+          "id": "2403",
+          "town": "Town12",
+          "waypoints": 19,
+          "length_m": 62.233
+        },
+        {
+          "id": "2416",
+          "town": "Town12",
+          "waypoints": 17,
+          "length_m": 51.824
+        },
+        {
+          "id": "2509",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 135.087
+        },
+        {
+          "id": "2513",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.055
+        },
+        {
+          "id": "2534",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.142
+        },
+        {
+          "id": "2539",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.391
+        },
+        {
+          "id": "2554",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.06
+        },
+        {
+          "id": "2606",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.01
+        },
+        {
+          "id": "2643",
+          "town": "Town12",
+          "waypoints": 53,
+          "length_m": 104.057
+        },
+        {
+          "id": "2664",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.103
+        },
+        {
+          "id": "2668",
+          "town": "Town12",
+          "waypoints": 58,
+          "length_m": 113.668
+        },
+        {
+          "id": "2709",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.621
+        },
+        {
+          "id": "2715",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.01
+        },
+        {
+          "id": "2790",
+          "town": "Town12",
+          "waypoints": 52,
+          "length_m": 100.382
+        },
+        {
+          "id": "2802",
+          "town": "Town12",
+          "waypoints": 58,
+          "length_m": 114.1
+        },
+        {
+          "id": "2844",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 78.052
+        },
+        {
+          "id": "2847",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 84.017
+        },
+        {
+          "id": "2881",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 73.626
+        },
+        {
+          "id": "2903",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 78.142
+        },
+        {
+          "id": "2913",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 74.732
+        },
+        {
+          "id": "2943",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 71.23
+        },
+        {
+          "id": "2989",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 71.124
+        },
+        {
+          "id": "3048",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 163.812
+        },
+        {
+          "id": "3072",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 138.003
+        },
+        {
+          "id": "3074",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 107.519
+        },
+        {
+          "id": "3080",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 137.003
+        },
+        {
+          "id": "3086",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 78.791
+        },
+        {
+          "id": "3090",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 78.992
+        },
+        {
+          "id": "3093",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 81.678
+        },
+        {
+          "id": "3099",
+          "town": "Town12",
+          "waypoints": 29,
+          "length_m": 80.421
+        },
+        {
+          "id": "3100",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 76.027
+        },
+        {
+          "id": "3144",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 50.726
+        },
+        {
+          "id": "3178",
+          "town": "Town12",
+          "waypoints": 17,
+          "length_m": 57.959
+        },
+        {
+          "id": "3184",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 58.184
+        },
+        {
+          "id": "3189",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 56.716
+        },
+        {
+          "id": "3248",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.065
+        },
+        {
+          "id": "3255",
+          "town": "Town13",
+          "waypoints": 60,
+          "length_m": 118.065
+        },
+        {
+          "id": "3307",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.032
+        },
+        {
+          "id": "3364",
+          "town": "Town13",
+          "waypoints": 53,
+          "length_m": 104.047
+        },
+        {
+          "id": "3373",
+          "town": "Town13",
+          "waypoints": 53,
+          "length_m": 104.085
+        },
+        {
+          "id": "3378",
+          "town": "Town13",
+          "waypoints": 53,
+          "length_m": 104.035
+        },
+        {
+          "id": "3380",
+          "town": "Town13",
+          "waypoints": 53,
+          "length_m": 104.571
+        },
+        {
+          "id": "3410",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 133.445
+        },
+        {
+          "id": "3436",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.027
+        },
+        {
+          "id": "3457",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.052
+        },
+        {
+          "id": "3464",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.05
+        },
+        {
+          "id": "3472",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 133.99
+        },
+        {
+          "id": "3476",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.06
+        },
+        {
+          "id": "3482",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 131.648
+        },
+        {
+          "id": "3514",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.087
+        },
+        {
+          "id": "3520",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.037
+        },
+        {
+          "id": "3540",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 136.244
+        },
+        {
+          "id": "3561",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 133.247
+        },
+        {
+          "id": "3564",
+          "town": "Town13",
+          "waypoints": 53,
+          "length_m": 104.05
+        },
+        {
+          "id": "3572",
+          "town": "Town13",
+          "waypoints": 52,
+          "length_m": 102.102
+        },
+        {
+          "id": "3575",
+          "town": "Town13",
+          "waypoints": 53,
+          "length_m": 104.036
+        },
+        {
+          "id": "3666",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 71.196
+        },
+        {
+          "id": "3670",
+          "town": "Town13",
+          "waypoints": 26,
+          "length_m": 68.659
+        },
+        {
+          "id": "3676",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 69.44
+        },
+        {
+          "id": "3697",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 72.899
+        },
+        {
+          "id": "3708",
+          "town": "Town13",
+          "waypoints": 25,
+          "length_m": 63.355
+        },
+        {
+          "id": "3712",
+          "town": "Town13",
+          "waypoints": 29,
+          "length_m": 75.362
+        },
+        {
+          "id": "3717",
+          "town": "Town13",
+          "waypoints": 26,
+          "length_m": 72.167
+        },
+        {
+          "id": "3731",
+          "town": "Town13",
+          "waypoints": 29,
+          "length_m": 75.209
+        },
+        {
+          "id": "3737",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 69.745
+        },
+        {
+          "id": "3749",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 82.026
+        },
+        {
+          "id": "3785",
+          "town": "Town13",
+          "waypoints": 25,
+          "length_m": 222.273
+        },
+        {
+          "id": "3800",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 181.968
+        },
+        {
+          "id": "3813",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 142.027
+        },
+        {
+          "id": "3865",
+          "town": "Town13",
+          "waypoints": 18,
+          "length_m": 60.172
+        },
+        {
+          "id": "3869",
+          "town": "Town13",
+          "waypoints": 18,
+          "length_m": 56.857
+        },
+        {
+          "id": "3876",
+          "town": "Town13",
+          "waypoints": 18,
+          "length_m": 51.359
+        },
+        {
+          "id": "3890",
+          "town": "Town13",
+          "waypoints": 18,
+          "length_m": 59.145
+        },
+        {
+          "id": "3904",
+          "town": "Town13",
+          "waypoints": 19,
+          "length_m": 55.251
+        },
+        {
+          "id": "3905",
+          "town": "Town13",
+          "waypoints": 19,
+          "length_m": 60.407
+        },
+        {
+          "id": "3936",
+          "town": "Town12",
+          "waypoints": 29,
+          "length_m": 77.811
+        },
+        {
+          "id": "4183",
+          "town": "Town12",
+          "waypoints": 25,
+          "length_m": 68.458
+        },
+        {
+          "id": "4468",
+          "town": "Town12",
+          "waypoints": 29,
+          "length_m": 74.505
+        },
+        {
+          "id": "4669",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 73.28
+        },
+        {
+          "id": "4683",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 72.725
+        },
+        {
+          "id": "4937",
+          "town": "Town12",
+          "waypoints": 25,
+          "length_m": 62.32
+        },
+        {
+          "id": "10857",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 72.571
+        },
+        {
+          "id": "11381",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 72.58
+        },
+        {
+          "id": "11715",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 86.216
+        },
+        {
+          "id": "11755",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 82.127
+        },
+        {
+          "id": "14194",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 75.71
+        },
+        {
+          "id": "14842",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 53.864
+        },
+        {
+          "id": "14862",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 57.239
+        },
+        {
+          "id": "14909",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 55.753
+        },
+        {
+          "id": "17563",
+          "town": "Town12",
+          "waypoints": 24,
+          "length_m": 117.176
+        },
+        {
+          "id": "17569",
+          "town": "Town12",
+          "waypoints": 24,
+          "length_m": 117.16
+        },
+        {
+          "id": "17598",
+          "town": "Town12",
+          "waypoints": 25,
+          "length_m": 122.444
+        },
+        {
+          "id": "17635",
+          "town": "Town12",
+          "waypoints": 24,
+          "length_m": 117.42
+        },
+        {
+          "id": "17655",
+          "town": "Town12",
+          "waypoints": 25,
+          "length_m": 122.306
+        },
+        {
+          "id": "17752",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.124
+        },
+        {
+          "id": "18252",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.087
+        },
+        {
+          "id": "18305",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.017
+        },
+        {
+          "id": "18311",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.037
+        },
+        {
+          "id": "18356",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.018
+        },
+        {
+          "id": "20920",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.018
+        },
+        {
+          "id": "23658",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 105.669
+        },
+        {
+          "id": "23659",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 100.135
+        },
+        {
+          "id": "23670",
+          "town": "Town13",
+          "waypoints": 26,
+          "length_m": 165.559
+        },
+        {
+          "id": "23687",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 154.282
+        },
+        {
+          "id": "23695",
+          "town": "Town13",
+          "waypoints": 29,
+          "length_m": 154.254
+        },
+        {
+          "id": "23700",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 113.166
+        },
+        {
+          "id": "23708",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 148.286
+        },
+        {
+          "id": "23771",
+          "town": "Town12",
+          "waypoints": 25,
+          "length_m": 145.889
+        },
+        {
+          "id": "23901",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 159.42
+        },
+        {
+          "id": "23910",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 106.261
+        },
+        {
+          "id": "23918",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 133.924
+        },
+        {
+          "id": "23930",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 111.94
+        },
+        {
+          "id": "24041",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 161.447
+        },
+        {
+          "id": "24071",
+          "town": "Town13",
+          "waypoints": 29,
+          "length_m": 154.254
+        },
+        {
+          "id": "24078",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 113.166
+        },
+        {
+          "id": "24092",
+          "town": "Town13",
+          "waypoints": 26,
+          "length_m": 151.157
+        },
+        {
+          "id": "24098",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 106.261
+        },
+        {
+          "id": "24206",
+          "town": "Town03",
+          "waypoints": 67,
+          "length_m": 134.005
+        },
+        {
+          "id": "24211",
+          "town": "Town01",
+          "waypoints": 68,
+          "length_m": 134.0
+        },
+        {
+          "id": "24224",
+          "town": "Town02",
+          "waypoints": 68,
+          "length_m": 134.002
+        },
+        {
+          "id": "24240",
+          "town": "Town10HD",
+          "waypoints": 48,
+          "length_m": 102.266
+        },
+        {
+          "id": "24252",
+          "town": "Town11",
+          "waypoints": 68,
+          "length_m": 134.597
+        },
+        {
+          "id": "24258",
+          "town": "Town07",
+          "waypoints": 68,
+          "length_m": 132.486
+        },
+        {
+          "id": "24294",
+          "town": "Town02",
+          "waypoints": 53,
+          "length_m": 104.005
+        },
+        {
+          "id": "24330",
+          "town": "Town10HD",
+          "waypoints": 48,
+          "length_m": 102.266
+        },
+        {
+          "id": "24333",
+          "town": "Town15",
+          "waypoints": 68,
+          "length_m": 133.963
+        },
+        {
+          "id": "24340",
+          "town": "Town10HD",
+          "waypoints": 48,
+          "length_m": 102.266
+        },
+        {
+          "id": "24367",
+          "town": "Town06",
+          "waypoints": 68,
+          "length_m": 134.0
+        },
+        {
+          "id": "24757",
+          "town": "Town06",
+          "waypoints": 68,
+          "length_m": 134.115
+        },
+        {
+          "id": "24759",
+          "town": "Town05",
+          "waypoints": 68,
+          "length_m": 136.776
+        },
+        {
+          "id": "24781",
+          "town": "Town01",
+          "waypoints": 66,
+          "length_m": 130.0
+        },
+        {
+          "id": "24784",
+          "town": "Town02",
+          "waypoints": 53,
+          "length_m": 104.005
+        },
+        {
+          "id": "24785",
+          "town": "Town04",
+          "waypoints": 68,
+          "length_m": 146.033
+        },
+        {
+          "id": "24795",
+          "town": "Town04",
+          "waypoints": 68,
+          "length_m": 142.521
+        },
+        {
+          "id": "24816",
+          "town": "Town03",
+          "waypoints": 64,
+          "length_m": 126.265
+        },
+        {
+          "id": "24841",
+          "town": "Town01",
+          "waypoints": 67,
+          "length_m": 132.0
+        },
+        {
+          "id": "25300",
+          "town": "Town04",
+          "waypoints": 68,
+          "length_m": 155.527
+        },
+        {
+          "id": "25318",
+          "town": "Town05",
+          "waypoints": 68,
+          "length_m": 143.178
+        },
+        {
+          "id": "25358",
+          "town": "Town06",
+          "waypoints": 68,
+          "length_m": 139.252
+        },
+        {
+          "id": "25378",
+          "town": "Town03",
+          "waypoints": 49,
+          "length_m": 96.247
+        },
+        {
+          "id": "25381",
+          "town": "Town05",
+          "waypoints": 68,
+          "length_m": 135.533
+        },
+        {
+          "id": "25383",
+          "town": "Town15",
+          "waypoints": 68,
+          "length_m": 139.688
+        },
+        {
+          "id": "25424",
+          "town": "Town11",
+          "waypoints": 55,
+          "length_m": 107.985
+        },
+        {
+          "id": "25439",
+          "town": "Town15",
+          "waypoints": 68,
+          "length_m": 129.456
+        },
+        {
+          "id": "25845",
+          "town": "Town15",
+          "waypoints": 54,
+          "length_m": 106.115
+        },
+        {
+          "id": "25854",
+          "town": "Town03",
+          "waypoints": 68,
+          "length_m": 132.384
+        },
+        {
+          "id": "25857",
+          "town": "Town05",
+          "waypoints": 68,
+          "length_m": 131.382
+        },
+        {
+          "id": "25863",
+          "town": "Town07",
+          "waypoints": 28,
+          "length_m": 86.011
+        },
+        {
+          "id": "25865",
+          "town": "Town11",
+          "waypoints": 52,
+          "length_m": 102.225
+        },
+        {
+          "id": "25896",
+          "town": "Town03",
+          "waypoints": 68,
+          "length_m": 132.384
+        },
+        {
+          "id": "25928",
+          "town": "Town11",
+          "waypoints": 52,
+          "length_m": 102.038
+        },
+        {
+          "id": "25951",
+          "town": "Town04",
+          "waypoints": 68,
+          "length_m": 136.313
+        },
+        {
+          "id": "25955",
+          "town": "Town05",
+          "waypoints": 68,
+          "length_m": 136.498
+        },
+        {
+          "id": "25968",
+          "town": "Town07",
+          "waypoints": 18,
+          "length_m": 50.794
+        },
+        {
+          "id": "25975",
+          "town": "Town07",
+          "waypoints": 17,
+          "length_m": 48.855
+        },
+        {
+          "id": "26393",
+          "town": "Town03",
+          "waypoints": 68,
+          "length_m": 136.392
+        },
+        {
+          "id": "26394",
+          "town": "Town06",
+          "waypoints": 26,
+          "length_m": 136.983
+        },
+        {
+          "id": "26396",
+          "town": "Town05",
+          "waypoints": 68,
+          "length_m": 135.785
+        },
+        {
+          "id": "26401",
+          "town": "Town06",
+          "waypoints": 27,
+          "length_m": 124.414
+        },
+        {
+          "id": "26405",
+          "town": "Town15",
+          "waypoints": 68,
+          "length_m": 135.6
+        },
+        {
+          "id": "26406",
+          "town": "Town04",
+          "waypoints": 68,
+          "length_m": 146.033
+        },
+        {
+          "id": "26408",
+          "town": "Town06",
+          "waypoints": 27,
+          "length_m": 138.983
+        },
+        {
+          "id": "26418",
+          "town": "Town11",
+          "waypoints": 68,
+          "length_m": 134.053
+        },
+        {
+          "id": "26435",
+          "town": "Town03",
+          "waypoints": 68,
+          "length_m": 132.384
+        },
+        {
+          "id": "26456",
+          "town": "Town03",
+          "waypoints": 68,
+          "length_m": 132.384
+        },
+        {
+          "id": "26458",
+          "town": "Town07",
+          "waypoints": 27,
+          "length_m": 72.639
+        },
+        {
+          "id": "26944",
+          "town": "Town04",
+          "waypoints": 30,
+          "length_m": 87.908
+        },
+        {
+          "id": "26950",
+          "town": "Town03",
+          "waypoints": 27,
+          "length_m": 73.462
+        },
+        {
+          "id": "26956",
+          "town": "Town05",
+          "waypoints": 27,
+          "length_m": 70.07
+        },
+        {
+          "id": "26966",
+          "town": "Town05",
+          "waypoints": 28,
+          "length_m": 73.957
+        },
+        {
+          "id": "26990",
+          "town": "Town03",
+          "waypoints": 27,
+          "length_m": 80.016
+        },
+        {
+          "id": "27018",
+          "town": "Town15",
+          "waypoints": 29,
+          "length_m": 74.374
+        },
+        {
+          "id": "27494",
+          "town": "Town04",
+          "waypoints": 30,
+          "length_m": 81.896
+        },
+        {
+          "id": "27506",
+          "town": "Town05",
+          "waypoints": 28,
+          "length_m": 74.575
+        },
+        {
+          "id": "27515",
+          "town": "Town03",
+          "waypoints": 29,
+          "length_m": 76.537
+        },
+        {
+          "id": "27529",
+          "town": "Town04",
+          "waypoints": 26,
+          "length_m": 66.474
+        },
+        {
+          "id": "27532",
+          "town": "Town11",
+          "waypoints": 27,
+          "length_m": 67.271
+        },
+        {
+          "id": "27582",
+          "town": "Town11",
+          "waypoints": 26,
+          "length_m": 65.097
+        },
+        {
+          "id": "28035",
+          "town": "Town01",
+          "waypoints": 25,
+          "length_m": 112.891
+        },
+        {
+          "id": "28048",
+          "town": "Town02",
+          "waypoints": 28,
+          "length_m": 77.886
+        },
+        {
+          "id": "28087",
+          "town": "Town04",
+          "waypoints": 27,
+          "length_m": 75.16
+        },
+        {
+          "id": "28093",
+          "town": "Town04",
+          "waypoints": 29,
+          "length_m": 77.485
+        },
+        {
+          "id": "28099",
+          "town": "Town04",
+          "waypoints": 29,
+          "length_m": 80.446
+        },
+        {
+          "id": "28111",
+          "town": "Town04",
+          "waypoints": 31,
+          "length_m": 86.55
+        },
+        {
+          "id": "28154",
+          "town": "Town10HD",
+          "waypoints": 28,
+          "length_m": 154.885
+        },
+        {
+          "id": "28198",
+          "town": "Town15",
+          "waypoints": 26,
+          "length_m": 77.968
+        },
+        {
+          "id": "28210",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 76.787
+        },
+        {
+          "id": "28219",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 76.735
+        },
+        {
+          "id": "28229",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 82.948
+        },
+        {
+          "id": "28241",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 73.234
+        },
+        {
+          "id": "28243",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 78.399
+        },
+        {
+          "id": "28330",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 82.228
+        }
+      ]
+    },
+    "v004_val": {
+      "routes": 220,
+      "total_km": 24.061,
+      "min_m": 46.193,
+      "median_m": 129.225,
+      "mean_m": 109.37,
+      "max_m": 246.733,
+      "town_total_km": {
+        "Town01": 0.205,
+        "Town02": 0.121,
+        "Town03": 0.629,
+        "Town04": 0.646,
+        "Town05": 0.683,
+        "Town06": 0.367,
+        "Town07": 0.283,
+        "Town10HD": 0.222,
+        "Town11": 0.939,
+        "Town12": 13.33,
+        "Town13": 5.409,
+        "Town15": 1.227
+      },
+      "longest": [
+        {
+          "id": "37223",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 246.733
+        },
+        {
+          "id": "36792",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 210.464
+        },
+        {
+          "id": "37969",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 199.261
+        },
+        {
+          "id": "24151",
+          "town": "Town13",
+          "waypoints": 26,
+          "length_m": 165.559
+        },
+        {
+          "id": "24099",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 161.661
+        }
+      ],
+      "shortest": [
+        {
+          "id": "16508",
+          "town": "Town12",
+          "waypoints": 17,
+          "length_m": 46.193
+        },
+        {
+          "id": "16486",
+          "town": "Town12",
+          "waypoints": 17,
+          "length_m": 48.059
+        },
+        {
+          "id": "15612",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 48.269
+        },
+        {
+          "id": "16390",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 48.42
+        },
+        {
+          "id": "27787",
+          "town": "Town11",
+          "waypoints": 17,
+          "length_m": 48.447
+        }
+      ],
+      "routes_detail": [
+        {
+          "id": "26537",
+          "town": "Town15",
+          "waypoints": 68,
+          "length_m": 132.904
+        },
+        {
+          "id": "22535",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.065
+        },
+        {
+          "id": "34183",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 80.376
+        },
+        {
+          "id": "2667",
+          "town": "Town12",
+          "waypoints": 51,
+          "length_m": 100.065
+        },
+        {
+          "id": "19832",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.07
+        },
+        {
+          "id": "22983",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.06
+        },
+        {
+          "id": "23470",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.09
+        },
+        {
+          "id": "3483",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 133.613
+        },
+        {
+          "id": "26872",
+          "town": "Town11",
+          "waypoints": 25,
+          "length_m": 80.014
+        },
+        {
+          "id": "21992",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.032
+        },
+        {
+          "id": "26828",
+          "town": "Town15",
+          "waypoints": 68,
+          "length_m": 134.17
+        },
+        {
+          "id": "11658",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 70.429
+        },
+        {
+          "id": "37969",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 199.261
+        },
+        {
+          "id": "17749",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.032
+        },
+        {
+          "id": "19753",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.015
+        },
+        {
+          "id": "3475",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.037
+        },
+        {
+          "id": "18073",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.052
+        },
+        {
+          "id": "32221",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.06
+        },
+        {
+          "id": "29893",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.06
+        },
+        {
+          "id": "25783",
+          "town": "Town04",
+          "waypoints": 55,
+          "length_m": 108.027
+        },
+        {
+          "id": "21037",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.025
+        },
+        {
+          "id": "10364",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 75.625
+        },
+        {
+          "id": "16390",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 48.42
+        },
+        {
+          "id": "24416",
+          "town": "Town03",
+          "waypoints": 68,
+          "length_m": 132.384
+        },
+        {
+          "id": "28387",
+          "town": "Town13",
+          "waypoints": 53,
+          "length_m": 104.032
+        },
+        {
+          "id": "469",
+          "town": "Town15",
+          "waypoints": 53,
+          "length_m": 103.867
+        },
+        {
+          "id": "24721",
+          "town": "Town01",
+          "waypoints": 68,
+          "length_m": 134.0
+        },
+        {
+          "id": "7616",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 71.934
+        },
+        {
+          "id": "25538",
+          "town": "Town04",
+          "waypoints": 53,
+          "length_m": 115.056
+        },
+        {
+          "id": "31045",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.03
+        },
+        {
+          "id": "2520",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.048
+        },
+        {
+          "id": "36792",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 210.464
+        },
+        {
+          "id": "29770",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 133.97
+        },
+        {
+          "id": "18344",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.007
+        },
+        {
+          "id": "2608",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.012
+        },
+        {
+          "id": "11177",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 70.28
+        },
+        {
+          "id": "5423",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 66.5
+        },
+        {
+          "id": "3816",
+          "town": "Town13",
+          "waypoints": 26,
+          "length_m": 149.842
+        },
+        {
+          "id": "24944",
+          "town": "Town02",
+          "waypoints": 28,
+          "length_m": 121.067
+        },
+        {
+          "id": "4721",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 68.746
+        },
+        {
+          "id": "25612",
+          "town": "Town05",
+          "waypoints": 53,
+          "length_m": 103.835
+        },
+        {
+          "id": "13674",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 72.453
+        },
+        {
+          "id": "36360",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 78.597
+        },
+        {
+          "id": "2797",
+          "town": "Town12",
+          "waypoints": 58,
+          "length_m": 114.137
+        },
+        {
+          "id": "17564",
+          "town": "Town12",
+          "waypoints": 25,
+          "length_m": 120.648
+        },
+        {
+          "id": "4104",
+          "town": "Town12",
+          "waypoints": 29,
+          "length_m": 76.351
+        },
+        {
+          "id": "25215",
+          "town": "Town15",
+          "waypoints": 68,
+          "length_m": 134.321
+        },
+        {
+          "id": "24497",
+          "town": "Town06",
+          "waypoints": 68,
+          "length_m": 134.115
+        },
+        {
+          "id": "27392",
+          "town": "Town11",
+          "waypoints": 27,
+          "length_m": 68.351
+        },
+        {
+          "id": "9196",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 69.852
+        },
+        {
+          "id": "10255",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 68.229
+        },
+        {
+          "id": "34391",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 76.869
+        },
+        {
+          "id": "19324",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.082
+        },
+        {
+          "id": "29183",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.08
+        },
+        {
+          "id": "16529",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 51.943
+        },
+        {
+          "id": "22651",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.085
+        },
+        {
+          "id": "27005",
+          "town": "Town03",
+          "waypoints": 27,
+          "length_m": 80.016
+        },
+        {
+          "id": "6999",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 72.024
+        },
+        {
+          "id": "18174",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.025
+        },
+        {
+          "id": "17615",
+          "town": "Town12",
+          "waypoints": 25,
+          "length_m": 122.227
+        },
+        {
+          "id": "23842",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 133.303
+        },
+        {
+          "id": "12791",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 73.931
+        },
+        {
+          "id": "19186",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.04
+        },
+        {
+          "id": "334",
+          "town": "Town07",
+          "waypoints": 30,
+          "length_m": 81.927
+        },
+        {
+          "id": "25613",
+          "town": "Town11",
+          "waypoints": 68,
+          "length_m": 134.067
+        },
+        {
+          "id": "27907",
+          "town": "Town03",
+          "waypoints": 28,
+          "length_m": 89.946
+        },
+        {
+          "id": "7841",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 69.765
+        },
+        {
+          "id": "12933",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 76.176
+        },
+        {
+          "id": "33202",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.047
+        },
+        {
+          "id": "19681",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 132.856
+        },
+        {
+          "id": "18868",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 130.987
+        },
+        {
+          "id": "22531",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.005
+        },
+        {
+          "id": "16508",
+          "town": "Town12",
+          "waypoints": 17,
+          "length_m": 46.193
+        },
+        {
+          "id": "30202",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.072
+        },
+        {
+          "id": "29538",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.02
+        },
+        {
+          "id": "2299",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 121.815
+        },
+        {
+          "id": "35243",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 77.833
+        },
+        {
+          "id": "31938",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.135
+        },
+        {
+          "id": "3740",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 70.976
+        },
+        {
+          "id": "35418",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 76.766
+        },
+        {
+          "id": "31100",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 133.99
+        },
+        {
+          "id": "8859",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 71.636
+        },
+        {
+          "id": "15102",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 59.955
+        },
+        {
+          "id": "2787",
+          "town": "Town12",
+          "waypoints": 51,
+          "length_m": 100.105
+        },
+        {
+          "id": "35330",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 75.137
+        },
+        {
+          "id": "11333",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 74.49
+        },
+        {
+          "id": "30939",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.01
+        },
+        {
+          "id": "16486",
+          "town": "Town12",
+          "waypoints": 17,
+          "length_m": 48.059
+        },
+        {
+          "id": "32517",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.032
+        },
+        {
+          "id": "7157",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 68.58
+        },
+        {
+          "id": "15612",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 48.269
+        },
+        {
+          "id": "25051",
+          "town": "Town01",
+          "waypoints": 27,
+          "length_m": 70.889
+        },
+        {
+          "id": "18512",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.422
+        },
+        {
+          "id": "26023",
+          "town": "Town06",
+          "waypoints": 28,
+          "length_m": 115.532
+        },
+        {
+          "id": "13231",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 69.699
+        },
+        {
+          "id": "27870",
+          "town": "Town04",
+          "waypoints": 18,
+          "length_m": 55.206
+        },
+        {
+          "id": "24207",
+          "town": "Town06",
+          "waypoints": 24,
+          "length_m": 117.208
+        },
+        {
+          "id": "28180",
+          "town": "Town11",
+          "waypoints": 28,
+          "length_m": 114.851
+        },
+        {
+          "id": "19359",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.079
+        },
+        {
+          "id": "26723",
+          "town": "Town15",
+          "waypoints": 68,
+          "length_m": 129.526
+        },
+        {
+          "id": "22590",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.157
+        },
+        {
+          "id": "21188",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 133.942
+        },
+        {
+          "id": "2724",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.012
+        },
+        {
+          "id": "25169",
+          "town": "Town05",
+          "waypoints": 68,
+          "length_m": 134.236
+        },
+        {
+          "id": "9646",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 66.347
+        },
+        {
+          "id": "4183",
+          "town": "Town12",
+          "waypoints": 25,
+          "length_m": 68.458
+        },
+        {
+          "id": "22606",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.062
+        },
+        {
+          "id": "24519",
+          "town": "Town05",
+          "waypoints": 68,
+          "length_m": 131.607
+        },
+        {
+          "id": "25753",
+          "town": "Town11",
+          "waypoints": 57,
+          "length_m": 111.572
+        },
+        {
+          "id": "6673",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 73.641
+        },
+        {
+          "id": "23697",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 117.009
+        },
+        {
+          "id": "27043",
+          "town": "Town15",
+          "waypoints": 28,
+          "length_m": 70.345
+        },
+        {
+          "id": "29073",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.752
+        },
+        {
+          "id": "17921",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 133.984
+        },
+        {
+          "id": "17892",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.075
+        },
+        {
+          "id": "21546",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.03
+        },
+        {
+          "id": "18777",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.13
+        },
+        {
+          "id": "14955",
+          "town": "Town12",
+          "waypoints": 17,
+          "length_m": 52.452
+        },
+        {
+          "id": "23299",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.02
+        },
+        {
+          "id": "11215",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 72.016
+        },
+        {
+          "id": "24151",
+          "town": "Town13",
+          "waypoints": 26,
+          "length_m": 165.559
+        },
+        {
+          "id": "24162",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 128.923
+        },
+        {
+          "id": "34436",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 75.142
+        },
+        {
+          "id": "9102",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 73.594
+        },
+        {
+          "id": "19486",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.09
+        },
+        {
+          "id": "24679",
+          "town": "Town05",
+          "waypoints": 68,
+          "length_m": 136.4
+        },
+        {
+          "id": "28147",
+          "town": "Town10HD",
+          "waypoints": 26,
+          "length_m": 90.119
+        },
+        {
+          "id": "15071",
+          "town": "Town12",
+          "waypoints": 17,
+          "length_m": 55.349
+        },
+        {
+          "id": "24948",
+          "town": "Town07",
+          "waypoints": 26,
+          "length_m": 66.157
+        },
+        {
+          "id": "3502",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.583
+        },
+        {
+          "id": "17280",
+          "town": "Town12",
+          "waypoints": 17,
+          "length_m": 53.65
+        },
+        {
+          "id": "22331",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.05
+        },
+        {
+          "id": "14382",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 75.765
+        },
+        {
+          "id": "21009",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.106
+        },
+        {
+          "id": "30691",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.05
+        },
+        {
+          "id": "4",
+          "town": "Town12",
+          "waypoints": 31,
+          "length_m": 130.27
+        },
+        {
+          "id": "12",
+          "town": "Town12",
+          "waypoints": 30,
+          "length_m": 128.27
+        },
+        {
+          "id": "24",
+          "town": "Town12",
+          "waypoints": 31,
+          "length_m": 130.263
+        },
+        {
+          "id": "28",
+          "town": "Town12",
+          "waypoints": 30,
+          "length_m": 128.363
+        },
+        {
+          "id": "2614",
+          "town": "Town12",
+          "waypoints": 52,
+          "length_m": 102.04
+        },
+        {
+          "id": "10791",
+          "town": "Town12",
+          "waypoints": 29,
+          "length_m": 72.217
+        },
+        {
+          "id": "22622",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.154
+        },
+        {
+          "id": "4734",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 72.561
+        },
+        {
+          "id": "30596",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.082
+        },
+        {
+          "id": "18647",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.092
+        },
+        {
+          "id": "16502",
+          "town": "Town12",
+          "waypoints": 19,
+          "length_m": 63.408
+        },
+        {
+          "id": "9218",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 75.572
+        },
+        {
+          "id": "10552",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 74.319
+        },
+        {
+          "id": "30313",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.067
+        },
+        {
+          "id": "34867",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 77.13
+        },
+        {
+          "id": "37223",
+          "town": "Town13",
+          "waypoints": 28,
+          "length_m": 246.733
+        },
+        {
+          "id": "21994",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.144
+        },
+        {
+          "id": "29629",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.125
+        },
+        {
+          "id": "18551",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 131.226
+        },
+        {
+          "id": "18543",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.057
+        },
+        {
+          "id": "6951",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 73.66
+        },
+        {
+          "id": "21496",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.037
+        },
+        {
+          "id": "26365",
+          "town": "Town03",
+          "waypoints": 66,
+          "length_m": 127.266
+        },
+        {
+          "id": "17965",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.128
+        },
+        {
+          "id": "27916",
+          "town": "Town05",
+          "waypoints": 17,
+          "length_m": 53.696
+        },
+        {
+          "id": "24099",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 161.661
+        },
+        {
+          "id": "18160",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.01
+        },
+        {
+          "id": "16522",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 64.576
+        },
+        {
+          "id": "30283",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.057
+        },
+        {
+          "id": "18907",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.01
+        },
+        {
+          "id": "27823",
+          "town": "Town15",
+          "waypoints": 27,
+          "length_m": 146.115
+        },
+        {
+          "id": "18857",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.898
+        },
+        {
+          "id": "21411",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.032
+        },
+        {
+          "id": "25134",
+          "town": "Town10HD",
+          "waypoints": 27,
+          "length_m": 131.983
+        },
+        {
+          "id": "23199",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.297
+        },
+        {
+          "id": "21102",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.112
+        },
+        {
+          "id": "18490",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.085
+        },
+        {
+          "id": "7165",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 73.575
+        },
+        {
+          "id": "29856",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.08
+        },
+        {
+          "id": "24622",
+          "town": "Town11",
+          "waypoints": 51,
+          "length_m": 100.073
+        },
+        {
+          "id": "26990",
+          "town": "Town03",
+          "waypoints": 27,
+          "length_m": 80.016
+        },
+        {
+          "id": "4027",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 77.304
+        },
+        {
+          "id": "15483",
+          "town": "Town12",
+          "waypoints": 19,
+          "length_m": 50.319
+        },
+        {
+          "id": "22584",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.075
+        },
+        {
+          "id": "23469",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 131.709
+        },
+        {
+          "id": "37447",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 132.886
+        },
+        {
+          "id": "21503",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.007
+        },
+        {
+          "id": "24758",
+          "town": "Town07",
+          "waypoints": 68,
+          "length_m": 135.374
+        },
+        {
+          "id": "25774",
+          "town": "Town11",
+          "waypoints": 51,
+          "length_m": 100.031
+        },
+        {
+          "id": "4582",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 74.392
+        },
+        {
+          "id": "20999",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.012
+        },
+        {
+          "id": "30008",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.08
+        },
+        {
+          "id": "18027",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.085
+        },
+        {
+          "id": "7230",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 75.59
+        },
+        {
+          "id": "35907",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 76.766
+        },
+        {
+          "id": "7456",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 71.587
+        },
+        {
+          "id": "37391",
+          "town": "Town13",
+          "waypoints": 27,
+          "length_m": 151.285
+        },
+        {
+          "id": "2460",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.06
+        },
+        {
+          "id": "31736",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.075
+        },
+        {
+          "id": "27787",
+          "town": "Town11",
+          "waypoints": 17,
+          "length_m": 48.447
+        },
+        {
+          "id": "26370",
+          "town": "Town15",
+          "waypoints": 68,
+          "length_m": 135.509
+        },
+        {
+          "id": "10089",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 68.229
+        },
+        {
+          "id": "25727",
+          "town": "Town04",
+          "waypoints": 58,
+          "length_m": 116.913
+        },
+        {
+          "id": "19207",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 134.035
+        },
+        {
+          "id": "9395",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 72.397
+        },
+        {
+          "id": "26153",
+          "town": "Town15",
+          "waypoints": 53,
+          "length_m": 106.494
+        },
+        {
+          "id": "27994",
+          "town": "Town11",
+          "waypoints": 27,
+          "length_m": 117.961
+        },
+        {
+          "id": "27297",
+          "town": "Town11",
+          "waypoints": 25,
+          "length_m": 63.645
+        },
+        {
+          "id": "11738",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 69.931
+        },
+        {
+          "id": "31654",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.035
+        },
+        {
+          "id": "16542",
+          "town": "Town12",
+          "waypoints": 18,
+          "length_m": 50.059
+        },
+        {
+          "id": "24906",
+          "town": "Town03",
+          "waypoints": 68,
+          "length_m": 119.721
+        },
+        {
+          "id": "35623",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 72.863
+        },
+        {
+          "id": "4621",
+          "town": "Town12",
+          "waypoints": 28,
+          "length_m": 74.442
+        },
+        {
+          "id": "10793",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 73.605
+        },
+        {
+          "id": "17853",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 133.778
+        },
+        {
+          "id": "4619",
+          "town": "Town12",
+          "waypoints": 27,
+          "length_m": 70.048
+        },
+        {
+          "id": "24693",
+          "town": "Town15",
+          "waypoints": 68,
+          "length_m": 134.084
+        },
+        {
+          "id": "24955",
+          "town": "Town04",
+          "waypoints": 68,
+          "length_m": 142.521
+        },
+        {
+          "id": "28008",
+          "town": "Town05",
+          "waypoints": 26,
+          "length_m": 122.802
+        },
+        {
+          "id": "31124",
+          "town": "Town13",
+          "waypoints": 68,
+          "length_m": 134.08
+        },
+        {
+          "id": "23604",
+          "town": "Town12",
+          "waypoints": 68,
+          "length_m": 133.842
+        },
+        {
+          "id": "25986",
+          "town": "Town04",
+          "waypoints": 55,
+          "length_m": 108.027
+        },
+        {
+          "id": "11010",
+          "town": "Town12",
+          "waypoints": 25,
+          "length_m": 70.48
+        },
+        {
+          "id": "10220",
+          "town": "Town12",
+          "waypoints": 26,
+          "length_m": 67.454
+        }
+      ]
+    }
+  },
+  "comparison": {
+    "total_km_delta_pct": 4.13,
+    "median_m_delta_pct": 23.86,
+    "max_m_delta": 24.46,
+    "notes": [
+      "0.0.4 median is longer; total km only slightly higher",
+      "Town12/Town15 total km increase; Town01-07 mostly decrease",
+      "length is waypoint-polyline approximation"
+    ]
+  }
+}

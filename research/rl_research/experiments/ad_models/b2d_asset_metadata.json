@@ -1,0 +1,23 @@
+{
+  "checked": "2026-12-14",
+  "carla": {
+    "CARLA_0.9.15.tar.gz": {"url": "https://carla-releases.s3.us-east-005.backblazeb2.com/Linux/CARLA_0.9.15.tar.gz", "size_bytes": 8386636048},
+    "AdditionalMaps_0.9.15.tar.gz": {"url": "https://carla-releases.s3.us-east-005.backblazeb2.com/Linux/AdditionalMaps_0.9.15.tar.gz", "size_bytes": 7375946087}
+  },
+  "bench2drive_base": {
+    "repo": "rethinklab/Bench2Drive",
+    "files": 1002,
+    "total_bytes": 334866900094
+  },
+  "bench2drive_004": {
+    "repo": "rethinklab/Bench2Drive-V0.0.4",
+    "files": 1102,
+    "total_bytes": 415362203051,
+    "status": "ok"
+  },
+  "weights": {
+    "sparsedrivev2_stage2": 887103732,
+    "hipad_stage2": 1173535966,
+    "aligndrive": null
+  }
+}

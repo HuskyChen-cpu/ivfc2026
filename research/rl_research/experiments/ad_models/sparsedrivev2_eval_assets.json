@@ -1,0 +1,59 @@
+{
+  "checked": "2026-12-14",
+  "repo": "wenchaosun/SparseDriveV2",
+  "total_bytes": 6279914505,
+  "total_gib": 5.8486,
+  "files": {
+    ".gitattributes": 1519,
+    "README.md": 1890,
+    "b2d_infos_train.pkl": 3113168056,
+    "b2d_infos_val.pkl": 186099275,
+    "kmeans_det_900.npy": 79328,
+    "kmeans_map_100.npy": 32128,
+    "kmeans_motion_6.npy": 11648,
+    "path_1024.npy": 1228928,
+    "path_1m_pts_15_1024_b2d_new_ego.npy": 245888,
+    "sparsedrive_navsimv1_92p2.ckpt": 536373288,
+    "sparsedrive_navsimv2_90p3.ckpt": 542724808,
+    "sparsedrive_small_b2d_stage1.pth": 907962561,
+    "sparsedrive_small_b2d_stage2.pth": 887103732,
+    "trajectory_1024_256.npz": 67109400,
+    "trajectory_1024_256_b2d.npz": 37749272,
+    "vel_seq_K256_t30.npy": 6272,
+    "velocity_256.npy": 16512
+  },
+  "b2d_closed_loop_eval_subset": {
+    "files": {
+      "sparsedrive_small_b2d_stage2.pth": 887103732,
+      "path_1m_pts_15_1024_b2d_new_ego.npy": 245888,
+      "vel_seq_K256_t30.npy": 6272,
+      "trajectory_1024_256_b2d.npz": 37749272,
+      "kmeans_det_900.npy": 79328,
+      "kmeans_map_100.npy": 32128,
+      "kmeans_motion_6.npy": 11648
+    },
+    "total_bytes": 925228268,
+    "gib": 0.8617,
+    "notes": [
+      "checkpoint + B2D anchors only; CARLA agent does not load b2d_infos_*.pkl",
+      "anchors must be placed at data/kmeans/ relative to the repo/config, or paths patched",
+      "environment still needs mmcv/mmdet3d/torch; not checked here"
+    ]
+  },
+  "not_needed_for_carla_inference": {
+    "b2d_infos_train.pkl": 3113168056,
+    "b2d_infos_val.pkl": 186099275,
+    "navsim_ckpts": 1079098096,
+    "other_assets": 68354840
+  },
+  "code_evidence": {
+    "agent": "team_code/sparsedrive_b2d_agent.py: Config.fromfile + build_detector + load_checkpoint(strict=True); no build_dataset/ann_file",
+    "config": "projects/configs/sparsedrive_stage2.py: anchors under data/kmeans/; ann_file only under data.train/val/test"
+  },
+  "notes": [
+    "full HF repo includes training infos and NAVSIM checkpoints; do not download all for B2D CARLA inference",
+    "eval subset 925,228,268 B = 0.862 GiB",
+    "training/fine-tuning or offline scoring may still need b2d_infos_*.pkl",
+    "no weights downloaded; sizes from HF API only"
+  ]
+}

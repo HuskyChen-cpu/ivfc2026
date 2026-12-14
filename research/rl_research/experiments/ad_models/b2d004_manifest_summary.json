@@ -1,0 +1,38 @@
+{
+  "repo": "rethinklab/Bench2Drive-V0.0.4",
+  "clips": 1100,
+  "scenes": 44,
+  "per_scene_counts": [
+    25
+  ],
+  "uniform_44x25": true,
+  "town_counts": {
+    "10HD": 6,
+    "01": 2,
+    "02": 6,
+    "03": 27,
+    "04": 18,
+    "05": 24,
+    "06": 31,
+    "07": 9,
+    "11": 41,
+    "12": 598,
+    "13": 314,
+    "15": 24
+  },
+  "timestamped_clips": 1100,
+  "unique_route_ids": 1078,
+  "duplicate_route_id_clips": 22,
+  "naming": "ScenarioName_TownID_RouteID_WeatherID_TimeStamp.tar.gz",
+  "notes": [
+    "training set: 44 scenarios x 25 routes = 1100 clips, uniform (README)",
+    "6 clips use Town10HD, which does not match a digits-only Town regex",
+    "route ID alone is not globally unique: 22 repeated clips",
+    "evaluation 220 routes are separate from this 1100-clip training set",
+    "HF card says Apache-2.0, but official GitHub LICENSE is CC BY-NC-ND 4.0; keep restrictive until clarified"
+  ],
+  "town10hd_clips": 6,
+  "hf_card_license": "apache-2.0",
+  "official_github_license": "CC BY-NC-ND 4.0",
+  "license_conflict": true
+}

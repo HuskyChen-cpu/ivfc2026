@@ -1,0 +1,81 @@
+{
+  "task": "r10 tuned safety rest",
+  "generated_at": "2026-12-01T01:39:34.561243+00:00",
+  "health": "up",
+  "runs": [
+    {
+      "case_id": "S2-0024",
+      "rc": 0,
+      "driving": {
+        "case_id": "S2-0024",
+        "scene": "S2",
+        "level": "L4",
+        "town": "Town03",
+        "runtime_town": "Town03_Opt",
+        "path": "cases/S2/Town03/site_42_town03_road65_egom2_intrm1_s60_inc/L4/clear_day/none/seed_0000",
+        "route_sha256": "efb397fd62c8dd84381a83aaf157be5ad04a2067fe4e0a7c9750af701e295d5d",
+        "status": "task_failed",
+        "runner_return": false
+      },
+      "summary": {
+        "case_id": "S2-0024",
+        "controller_rc": 0,
+        "driving_status": "task_failed",
+        "steps": 6911,
+        "fps": 20.0,
+        "bev_source": "ivfc_bev_live",
+        "weights_source": "base",
+        "safety_layer_interventions": 73,
+        "control_5field_invalid": 0,
+        "report": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r10_tuned_S2-0024/20261201T084028-S2-0024/0001-S2-0024/report.json",
+        "output": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r10_tuned_S2-0024"
+      },
+      "tests": [
+        "│ ivfc.mkz_final (id=109)   │ RouteCompletionTest (Req.)        │ FAILURE │ 22.13        │ 100           │",
+        "│ ivfc.mkz_final (id=109)   │ CollisionTest (Req.)              │ FAILURE │ 4            │ 0             │",
+        "│ ivfc.mkz_final (id=109)   │ AgentBlockedTest (Req.)           │ SUCCESS │ 0            │ 0             │",
+        "│ ivfc.mkz_final (id=109)   │ S2BatchMergeInteraction (Req.)    │ FAILURE │ 21.845       │ 0             │",
+        "│ audi.tt (id=110)          │ S2BatchIntruderCollision (Req.)   │ SUCCESS │ 0            │ 0             │",
+        "│ lincoln.mkz_2020 (id=111) │ S2BatchSlowLeaderCollision (Req.) │ SUCCESS │ 0            │ 0             │",
+        "│                           │ GLOBAL RESULT                     │ FAILURE │              │               │"
+      ]
+    },
+    {
+      "case_id": "S2-0143",
+      "rc": 0,
+      "driving": {
+        "case_id": "S2-0143",
+        "scene": "S2",
+        "level": "L3",
+        "town": "Town05",
+        "runtime_town": "Town05_Opt",
+        "path": "cases/S2/Town05/site_22_town05_road34_egom3_intrm2_s96_inc/L3/clear_day/none/seed_0000",
+        "route_sha256": "292c1efd3dfa89cd02efb65511ee0a850a80632c8ef2d973ae487ef3696e06a7",
+        "status": "task_failed",
+        "runner_return": false
+      },
+      "summary": {
+        "case_id": "S2-0143",
+        "controller_rc": 0,
+        "driving_status": "task_failed",
+        "steps": 631,
+        "fps": 20.0,
+        "bev_source": "ivfc_bev_live",
+        "weights_source": "base",
+        "safety_layer_interventions": 13,
+        "control_5field_invalid": 0,
+        "report": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r10_tuned_S2-0143/20261201T093416-S2-0143/0001-S2-0143/report.json",
+        "output": "/home/husky/IdeaProjects/ivfc2026/Open_Docker/autopilot_collect/closed_loop_runs/r10_tuned_S2-0143"
+      },
+      "tests": [
+        "│ ivfc.mkz_final (id=138)   │ RouteCompletionTest (Req.)        │ SUCCESS │ 100          │ 100           │",
+        "│ ivfc.mkz_final (id=138)   │ CollisionTest (Req.)              │ SUCCESS │ 0            │ 0             │",
+        "│ ivfc.mkz_final (id=138)   │ AgentBlockedTest (Req.)           │ SUCCESS │ 0            │ 0             │",
+        "│ ivfc.mkz_final (id=138)   │ S2BatchMergeInteraction (Req.)    │ SUCCESS │ 24.182       │ 0             │",
+        "│ audi.tt (id=139)          │ S2BatchIntruderCollision (Req.)   │ SUCCESS │ 0            │ 0             │",
+        "│ lincoln.mkz_2020 (id=140) │ S2BatchSlowLeaderCollision (Req.) │ SUCCESS │ 0            │ 0             │",
+        "│                           │ GLOBAL RESULT                     │ FAILURE │              │               │"
+      ]
+    }
+  ]
+}

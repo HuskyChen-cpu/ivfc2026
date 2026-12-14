@@ -1,0 +1,150 @@
+{
+  "checked": "2026-12-14",
+  "repos": {
+    "rethinklab/Bench2Drive-Map": {
+      "files_total": 13,
+      "files_maps": 12,
+      "total_bytes": 5166864475,
+      "map_bytes": 5166862168,
+      "gib": 4.812,
+      "maps": [
+        {
+          "file": "Town01_HD_map.npz",
+          "size_bytes": 7613637
+        },
+        {
+          "file": "Town02_HD_map.npz",
+          "size_bytes": 3402020
+        },
+        {
+          "file": "Town03_HD_map.npz",
+          "size_bytes": 22363949
+        },
+        {
+          "file": "Town04_HD_map.npz",
+          "size_bytes": 46218932
+        },
+        {
+          "file": "Town05_HD_map.npz",
+          "size_bytes": 32596186
+        },
+        {
+          "file": "Town06_HD_map.npz",
+          "size_bytes": 25207808
+        },
+        {
+          "file": "Town07_HD_map.npz",
+          "size_bytes": 12676403
+        },
+        {
+          "file": "Town10HD_HD_map.npz",
+          "size_bytes": 7088557
+        },
+        {
+          "file": "Town11_HD_map.npz",
+          "size_bytes": 1617193283
+        },
+        {
+          "file": "Town12_HD_map.npz",
+          "size_bytes": 1407426107
+        },
+        {
+          "file": "Town13_HD_map.npz",
+          "size_bytes": 1900238552
+        },
+        {
+          "file": "Town15_HD_map.npz",
+          "size_bytes": 84836734
+        }
+      ],
+      "license": "undeclared (no cardData license, no README)"
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4": {
+      "files_total": 13,
+      "files_maps": 12,
+      "total_bytes": 3146327686,
+      "map_bytes": 3146325182,
+      "gib": 2.9302,
+      "maps": [
+        {
+          "file": "Town01_HD_map.npz",
+          "size_bytes": 5124306
+        },
+        {
+          "file": "Town02_HD_map.npz",
+          "size_bytes": 2483888
+        },
+        {
+          "file": "Town03_HD_map.npz",
+          "size_bytes": 15752978
+        },
+        {
+          "file": "Town04_HD_map.npz",
+          "size_bytes": 38020105
+        },
+        {
+          "file": "Town05_HD_map.npz",
+          "size_bytes": 25761230
+        },
+        {
+          "file": "Town06_HD_map.npz",
+          "size_bytes": 24150654
+        },
+        {
+          "file": "Town07_HD_map.npz",
+          "size_bytes": 8380616
+        },
+        {
+          "file": "Town10HD_HD_map.npz",
+          "size_bytes": 6154195
+        },
+        {
+          "file": "Town11_HD_map.npz",
+          "size_bytes": 917205088
+        },
+        {
+          "file": "Town12_HD_map.npz",
+          "size_bytes": 864693601
+        },
+        {
+          "file": "Town13_HD_map.npz",
+          "size_bytes": 1164420488
+        },
+        {
+          "file": "Town15_HD_map.npz",
+          "size_bytes": 74178033
+        }
+      ],
+      "license": "undeclared (no cardData license, no README)"
+    }
+  },
+  "towns": [
+    "Town01",
+    "Town02",
+    "Town03",
+    "Town04",
+    "Town05",
+    "Town06",
+    "Town07",
+    "Town10HD",
+    "Town11",
+    "Town12",
+    "Town13",
+    "Town15"
+  ],
+  "disk_totals": {
+    "carla_bytes": 15762582135,
+    "base_routes_bytes": 334866900094,
+    "new_routes_bytes": 415362203051,
+    "base_routes_carla_maps_bytes": 355796346704,
+    "new_routes_carla_maps_bytes": 434271112872,
+    "both_routes_carla_maps_bytes": 774304877441
+  },
+  "notes": [
+    "base maps 4.81 GiB; 0.0.4 maps 2.93 GiB; both 7.74 GiB (full repo incl .gitattributes)",
+    "both map repos have no declared license; treat as restrictive until clarified",
+    "12 towns per map set; same town coverage",
+    "maps are required by B2D/CARLA and Bench2Drive-Plan preprocessing",
+    "no map data downloaded"
+  ]
+}

@@ -1,0 +1,4 @@
+case_id	scene	level	town	category	tags	path	backend
+S5-0001	S5	L1	Town03	S5	s5_temporary_lane_shift_clear	cases/S5/Town03/town03_road67_east/L1/clear_day/none/seed_0000	basic_agent
+S5-0004	S5	L2	Town03	S5	s5_temporary_lane_shift_clear	cases/S5/Town03/town03_road67_east/L2/clear_day/none/seed_0000	basic_agent
+S5-0007	S5	L3	Town03	S5	s5_temporary_lane_shift_clear	cases/S5/Town03/town03_road67_east/L3/clear_day/none/seed_0000	basic_agent

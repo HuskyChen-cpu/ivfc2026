@@ -1,0 +1,19 @@
+[+] Building 5.9s (15/15) FINISHED docker:default
+[internal] load build definition from Dockerfile: 2.22kB
+[internal] load metadata for docker.io/library/vad_base:v1
+[internal] load build context: 17.26MB
+[1/10] FROM docker.io/library/vad_base:v1
+[2/10] COPY NumPy wheel /tmp/vad-wheels/
+[3/10] COPY wheel-sha256.txt /tmp/vad-wheels/wheel-sha256.txt
+[4/10] COPY patch_requirements.py /opt/ivfc/patch_requirements.py
+[5/10] WORKDIR /root/Bench2DriveZoo
+[6/10] RUN wheel verification, NumPy install, source dependency patch, egg_info, pip check
+[7/10] COPY sdk/ /opt/ivfc/sdk/
+[8/10] COPY algorithm/vad/ /opt/ivfc/algorithm/vad/
+[9/10] WORKDIR /opt/ivfc
+[10/10] RUN SDK dependency requirements check
+exporting to image
+writing image sha256:7c6e29e1499bbc2e3f31d7761d758130d9e533f963933a27f5b0f9bdbde3e9e8
+naming to docker.io/myteam/vad:sdk-v1
+
+镜像ID=sha256:7c6e29e1499bbc2e3f31d7761d758130d9e533f963933a27f5b0f9bdbde3e9e8 工作目录=/opt/ivfc 入口=["/root/miniconda3/envs/b2d_zoo/bin/python","-m","sdk.server","--agent","/opt/ivfc/algorithm/vad/agent.py"] 默认命令=null

@@ -1,0 +1,50 @@
+{
+  "checked": "2026-12-14",
+  "parser": "Bench2Drive-Plan b2d_plan/scene_pipeline/map_processing.py: MapStore.process_map_logic",
+  "maps": {
+    "rethinklab/Bench2Drive-Map/Town01_HD_map.npz": {
+      "items": 98,
+      "lane_entries": 124,
+      "lane_keys": {"-1": 62, "1": 62},
+      "trigger_volumes": 36,
+      "lanes_without_center": 0,
+      "segments_missing_topology": 0,
+      "segments_missing_points": 0,
+      "type_combos": {"Broken+Center+NONE": 95, "Center+NONE": 29},
+      "trigger_types": {"TrafficLight": 36}
+    },
+    "rethinklab/Bench2Drive-Map-V0.0.4/Town01_HD_map.npz": {
+      "items": 98,
+      "lane_entries": 124,
+      "lane_keys": {"-1": 62, "1": 62},
+      "trigger_volumes": 36,
+      "lanes_without_center": 0,
+      "segments_missing_topology": 0,
+      "segments_missing_points": 0,
+      "type_combos": {"Broken+Center+NONE": 95, "Center+NONE": 29},
+      "trigger_types": {"TrafficLight": 36}
+    }
+  },
+  "parser_assumptions": [
+    "data['arr'] items are [road_id, value_dict]",
+    "lane_id != 'Trigger_Volumes' value is a list of segment dicts",
+    "each segment has Points/Type/Topology",
+    "each lane has at least one Center segment (otherwise parser continues/skips)",
+    "Trigger_Volumes items have Type/Points/ParentActor_Location; all Type=TrafficLight, so parser skips them",
+    "Point coordinates are (x, y, z) and parser negates y"
+  ],
+  "validation": {
+    "base_town01_pass": true,
+    "v004_town01_pass": true,
+    "missing_topology": 0,
+    "missing_points": 0,
+    "lanes_without_center": 0,
+    "trigger_type_non_trafficlight": 0
+  },
+  "decision": "Parser assumptions match actual Town01 arr for both base and 0.0.4 at the schema level; no full MapStore.from_npz run (shapely/scipy/geometry assembly not exercised).",
+  "notes": [
+    "only Town01 validated; other towns may differ in counts but should share format",
+    "B2D-Plan code is CC BY-NC-ND; maps license undeclared; research/reference only",
+    "no CARLA/GPU/MapStore execution"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "requirements": [
+    {
+      "name": "grpcio",
+      "version": "1.70.0",
+      "requirement": "<2,>=1.60"
+    },
+    {
+      "name": "numpy",
+      "version": "1.23.5",
+      "requirement": "<2,>=1.23"
+    }
+  ],
+  "numpy": "1.23.5",
+  "torch": "2.4.0+cu118",
+  "numba": "0.48.0",
+  "grpc": "1.70.0",
+  "opencv": "5.0.0",
+  "mmcv_numpy": [
+    "numpy==1.23.5"
+  ],
+  "jit": true,
+  "numpy_torch_roundtrip": true,
+  "sdk_array_roundtrip": true
+}

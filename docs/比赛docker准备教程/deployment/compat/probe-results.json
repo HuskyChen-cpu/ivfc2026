@@ -1,0 +1,230 @@
+[
+  {
+    "episode": "public-check-1",
+    "frame": 1,
+    "seconds": 3.0576907499998924,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1550.0
+  },
+  {
+    "episode": "public-check-1",
+    "frame": 2,
+    "seconds": 0.9565457120042993,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1704.9
+  },
+  {
+    "episode": "public-check-1",
+    "frame": 4,
+    "seconds": 0.9817049389966996,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1705.9
+  },
+  {
+    "episode": "public-check-1",
+    "frame": 5,
+    "seconds": 0.9828044370005955,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1705.9
+  },
+  {
+    "episode": "public-check-1",
+    "frame": 6,
+    "seconds": 0.9075747070019133,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1705.9
+  },
+  {
+    "episode": "public-check-1",
+    "frame": 8,
+    "seconds": 0.9746316199962166,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1705.9
+  },
+  {
+    "episode": "public-check-2",
+    "frame": 1,
+    "seconds": 0.9072475900029531,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1705.9
+  },
+  {
+    "episode": "public-check-2",
+    "frame": 2,
+    "seconds": 0.9191433480009437,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1705.9
+  },
+  {
+    "episode": "public-check-2",
+    "frame": 4,
+    "seconds": 1.0082986080014962,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1705.9
+  },
+  {
+    "episode": "public-check-2",
+    "frame": 5,
+    "seconds": 0.942422012994939,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1705.9
+  },
+  {
+    "episode": "public-check-2",
+    "frame": 6,
+    "seconds": 0.953169936001359,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1705.9
+  },
+  {
+    "episode": "public-check-2",
+    "frame": 8,
+    "seconds": 1.2838783059996786,
+    "prediction_shape": [
+      6,
+      6,
+      2
+    ],
+    "finite": true,
+    "control": {
+      "steer": 0.0,
+      "throttle": 0.75,
+      "brake": 0.0,
+      "reverse": false,
+      "hand_brake": false
+    },
+    "peak_allocated_mib": 1705.9
+  }
+]
