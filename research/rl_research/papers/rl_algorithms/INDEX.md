@@ -98,6 +98,16 @@
 | P2 | Online IMU-odometer Calibration using GNSS Measurements | https://arxiv.org/abs/2510.08880 | 地面车辆在线外参/尺度；需要 GNSS/激励 |
 | P2 | Degenerate Motions of Multisensor Fusion-based Navigation | https://www.chuchuchen.net/s/Lee2024ICRA.pdf | 退化运动对多传感器融合标定的影响 |
 
+## 5c. 逆强化学习 / 奖励学习（补充，2026-12-15）
+
+| 优先级 | 论文 | 链接 | 代码/实现 | 备注 |
+|---|---|---|---|---|
+| P2 | MaxEnt IRL: Maximum Entropy Inverse Reinforcement Learning | AAAI 2008（无 arXiv） | 经典实现参考；无统一官方库 | 最大熵路径分布 + 线性 reward feature；需内层 RL；reward 歧义；仅作理论起点 |
+| P2 | AIRL: Learning Robust Rewards with Adversarial Inverse Reinforcement Learning | https://arxiv.org/abs/1710.11248 | imitation 库有 AIRL 参考 | 对抗判别器 + potential shaping，试图提 dynamics 稳健 reward；需 online 采样/难稳 |
+| P2 | IQ-Learn: Inverse soft-Q Learning for Imitation | https://arxiv.org/abs/2106.12142 | https://github.com/Div-Infinity/IQ-Learn （research-only license） | NeurIPS 2021 Spotlight；单 Q 隐式 reward+policy；非对抗；offline χ² 目标 Eq.12；本地 gridworld smoke reward AUC .99/clean、.83/noisy |
+| P2 | LS-IQ: Implicit Reward Regularization for Inverse RL | https://arxiv.org/abs/2303.00599 | https://github.com/robfiras/ls-iq （MIT） | 平方 reward 正则=平方 Bellman error+有界 χ²；修正 absorbing states；observation-only 逆动力学；r16 无动作方向相关 |
+| P3 | Deep RL from Human Preferences / DPO（相邻） | https://arxiv.org/abs/1706.03741 / https://arxiv.org/abs/2305.18290 | 无统一控制库 | 从成对偏好学 reward；需人工/规则比较数据，不是 r16 现有数据形态 |
+
 ## 6. CARLA / 自动驾驶
 
 | 优先级 | 论文/项目 | 链接 | 代码 | 备注 |
@@ -114,7 +124,7 @@
 2. IQL + TD3+BC（离线最小集）；
 3. Roach（CARLA RL 的观测/动作/奖励设计）；
 4. 项目 `ivfc_grpo.py` + `ivfc_rewards.py`（已有资产）；
-5. 需要时再看 CQL/Cal-QL、FQL（flow + one-step distill）、Q-chunking（动作块 RL，FQL 的 h-step 扩展）、DQC（长 critic + 短 reactive 策略，Q-chunking 后续）、DreamerV3/TD-MPC2、CPO/分层；
+5. 需要时再看 CQL/Cal-QL、FQL（flow + one-step distill）、Q-chunking（动作块 RL，FQL 的 h-step 扩展）、DQC（长 critic + 短 reactive 策略，Q-chunking 后续）、DreamerV3/TD-MPC2、CPO/分层；缺 reward 时可评估 IRL（IQ-Learn/LS-IQ），但只作辅助、不替代 cost/shield；
 6. 有离线 cost/reward 标签后再看 offline model-based（MOReL/MOPO/COMBO/RAMBO）和 offline safe（COptiDICE/PDCA/Semi-gradient DICE）；
 7. 轨迹生成/规划（Trajectory Transformer / Diffuser / Decision Diffuser）只做 tiny 重建/延迟探针，不直接上 CARLA；
 8. HRL 先做“规则高层 + 固定低层”的 mock 对照，再考虑 HIRO/Option-Critic。

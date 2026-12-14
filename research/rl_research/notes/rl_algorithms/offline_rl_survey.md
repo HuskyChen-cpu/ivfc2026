@@ -107,6 +107,12 @@
 - 再延伸 **Decoupled Q-Chunking（DQC，arXiv:2512.10926，2025-12）**：解耦 critic chunk h（如 25）与 policy chunk ha（1/5），expectile 蒸馏 partial critic + best-of-N 抽取；6 个最难 OGBench GCRL 任务比 SHARSA/QC 强（DQC 98/92/34/92/96/83）；理论依赖 OLC/BOV；本地 loss smoke finite（0.50 s）；IVFC 的 per-step shield/反应性更匹配，但仍 P2/P3、需 r16 reward；详见 `decoupled_q_chunking_survey.md`、`experiments/rl_algorithms/dqc_loss_smoke/`。
 - IVFC 优先级：**P2/P3**，等 r16 transitions/reward 可用后，先做 PyTorch FQL 小数据对照 ReBRAC/CQL；第一版仍 IQL/CQL/Cal-QL/ReBRAC。
 
+## 5d. IRL / 奖励学习（补充，2026-12-15）
+
+- r16 缺可靠 reward/cost 标签 → 调研 IRL 作为“从专家轨迹反推 reward”的补充路线：MaxEnt IRL（Ziebart 2008，Entropy/线性 feature/内层 RL 贵）、AIRL（arXiv:1710.11248，对抗+shaping）、**IQ-Learn**（NeurIPS 2021 Spotlight，arXiv:2106.12142，单 Q 隐式 reward+policy，非对抗，offline χ² 目标 Eq.12 等价 zero-reward CQL；官方 repo research-only license）、**LS-IQ**（arXiv:2303.00599，隐式 reward 平方正则=平方 Bellman error+有界 χ²；处理 absorbing states；逆动力学可 observation-only；MIT 代码）。
+- 本地 toy smoke（`experiments/rl_algorithms/iqlearn_gridworld_smoke/`）：5×5 tabular GridWorld，clean 专家 reward Pearson .84 / AUC .99 / goal_gap +.11–.16；noisy eps=.1 Pearson .30 / AUC .83 / gap +.38–.49；IQ 策略 24/24 到 goal（但 BC 也 24/24）；11.09 s CPU。**仅 toy，非官方实现，非 IVFC**。
+- 结论：IRL 不能直接解决 r16 —— 专家控制器不保证 IRL 假设下的最优、缺原始动作/dynamics、无碰撞/off-road 失败数据（不能生成 cost）、reward 仅排序可辨识且 dynamics-dependent；官方 IQ-Learn 许可限制；排 **P2/P3**，仅作 reward 诊断/辅助，不替代 cost 标签审计与 BC/PPO/SAC + shield 第一版。详见 `inverse_rl_reward_learning_survey.md`。
+
 ## 6. 算法对比
 
 | 算法 | 是否查 OOD 动作 | 关键超参 | 数据要求 | 稳定性 | 离线-to-online | IVFC 优先级 |
