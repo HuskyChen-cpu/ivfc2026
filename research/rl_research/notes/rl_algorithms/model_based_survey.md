@@ -136,3 +136,10 @@
 - 详见 `offline_model_based_survey.md`。
 - 本地 uncertainty 校准（`mb_uncertainty_calibration_mock`，2 seeds）：clean Spearman .699/.753、lat+0.5 .599/.405、head+0.1 -.182/+0.717；**MOPO 的 `r-λu` 在 systematic heading bias 下不可靠**，r16 上先复现再决定。
 - 本地一步 model-aug CQL（`model_aug_cql_mock`）：20k 一步模型增广与 real-only 指标完全一致（37.79/33.4/84.8）；无收益，不是 COMBO/MOPO。
+
+
+## 10. 补充：iLQR / DDP / 轨迹优化（2026-12-15）
+
+- 新增 `ilqr_ddp_survey.md`：DDP（Mayne 1966）、iLQR/iLQG（Todorov & Li 2005）、control-limited DDP/boxQP（Tassa 2014）、AL-iLQR/ALTRO（Howell 2019）、online trajectory optimization/MPC；与 PETS/MBPO/TD-MPC2/DreamerV3 的采样/actor-critic 规划互补。
+- 本地 2D double-integrator + 软障碍 smoke（`ilqr_double_integrator_smoke/`，4 初始轨迹，0.74 s）：J 1280→271.90、goal pos err .046、max|u|=1.0、min_obs_dist .687<R=.8（软罚穿透）、final speed .206；说明反向/线搜索链路可用但软罚/clip 不是硬约束，终点速度需更强终端约束；不是 control-limited DDP。
+- IVFC：iLQR/DDP 可作已知/可微车辆模型下的专家轨迹/舒适规划/低维 MPC 对照（P3）；缺可靠 dynamics/动作/实时闭环、非凸/模型误差/约束安全风险；第一版仍 PPO/SAC residual + 硬参数/shield，不接 CARLA。

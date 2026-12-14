@@ -190,6 +190,18 @@
 | P3 | High-Confidence OPE / FQE | AAAI 2015（Thomas et al.）等 | 参考实现分散 | OPE 置信界/Fitted Q Evaluation；安全策略筛选；方差大/模型依赖 |
 | P2 | 本地 smoke: ope_contextual_bandit_smoke | `experiments/rl_algorithms/ope_contextual_bandit_smoke/` | — | true .6300；DM misspec bias -.28；p_b .5/.1/.05：IPS std .032/.075/.112、SNIPS .030/.053/.075、DR .022/.037/.054；0.28 s；仅 contextual bandit |
 
+## 5j. iLQR / DDP / 轨迹优化（补充 2026-12-15）
+
+| 优先级 | 论文/方法 | 链接 | 代码/实现 | 备注 |
+|---|---|---|---|---|
+| P3 | DDP: second-order gradient method for optimal trajectories | Mayne 1966 | 无统一库 | DDP 原始；二阶 dynamics 展开；局部二次收敛但实现/非正定处理复杂 |
+| P3 | iLQR/iLQG: generalized iterative LQG | Todorov & Li, ACC 2005 | 多个开源实现 | Gauss-Newton 近似（忽略 f 二阶导）；反向 Riccati + 前向线搜索；局部最优、需 dynamics/cost |
+| P3 | Control-Limited DDP | Tassa/Mansard/Todorov, ICML 2014 | 作者参考实现分散 | 反向 box-QP 处理控制界 `u_min≤u≤u_max`；实际机器人常用 |
+| P3 | Online trajectory optimization / iLQG++ | Tassa/Erez/Todorov, IROS 2012 | — | receding-horizon trajectory optimization / MPC |
+| P3 | ALTRO: Fast Solver for Constrained Trajectory Optimization | Howell et al., IROS 2019 | 参考实现分散 | AL-iLQR 约束轨迹优化；状态/控制约束；实现/调参复杂 |
+| P3 | MPC survey: Constrained MPC | Mayne et al., Automatica 2000 | — | receding horizon/稳定性/约束理论背景 |
+| P3 | 本地 smoke: ilqr_double_integrator_smoke | `experiments/rl_algorithms/ilqr_double_integrator_smoke/` | — | 2D double integrator + 软障碍；4 runs J 1280→271.90、goal err .046、min_obs_dist .687<R=.8、final speed .206、max|u|=1.0；0.74 s；仅 toy |
+
 ## 6. CARLA / 自动驾驶
 
 | 优先级 | 论文/项目 | 链接 | 代码 | 备注 |
@@ -216,6 +228,7 @@
 12. 多目标/Pareto 评估与偏好条件策略可看 `multi_objective_rl_survey.md`（Envelope Q-learning/PGMORL/ε-constraint）；安全仍是约束+shield，不是可 trade-off 目标；排 P3。
 13. r16 无原始动作的候选路线可看 `observation_only_imitation_survey.md`（BCO/VPT/LAPO/IDM）；需少量动作标注/CARLA/mock 对齐与可辨识动力学，仍解决不了 reward/cost，排 P3。
 14. 离线候选筛选/OPE 可看 `off_policy_evaluation_survey.md`（IS/SNIPS/DR/FQE/DICE/DualDICE/COBS）；需要 reward/动作/propensity/support，不能替代安全/闭环，排 P2/P3 评估工具。
+15. 经典模型基轨迹优化可看 `ilqr_ddp_survey.md`（iLQR/DDP/control-limited DDP/ALTRO/MPC）；需可靠 dynamics+cost，约束/非凸/实时风险，排 P3 专家/规划参考。
 
 ## 8. 备注
 

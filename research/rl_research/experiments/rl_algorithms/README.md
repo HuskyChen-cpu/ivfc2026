@@ -201,6 +201,7 @@ envs/rl_smoke/bin/pip install stable-baselines3==2.9.2 gymnasium==0.29.1 tyro te
 | 2026-12-15 | `morl_pareto_front_smoke` | MORL vector-Q regression + linear scalarization vs ε-constraint on 4-action 2-objective bandit | 4 动作/2 目标；离线 6000 条 σ=.05 | MLP 4→64→64→2；800 steps；3 seeds | true front A/B/C；预测 MAE .0026；linear w 只选 A/C（B 0/3，coverage .67，HV .3600）；ε-constraint 选 A/B/C（B 3/3，coverage 1.00，HV .4825=true）；1.08 s；仅 toy | 1.08 s | `run.log` |
 | 2026-12-15 | `bco_inverse_dynamics_smoke` | BCO-style IDM (s,s')->a + BC on observation-only expert demos (2D point-mass) | 状态 4D/动作 2D；det vs noise .05 | 20k 探索带动作；IDM 1200 步；300×20 专家 state-only；BC 800 步；3 seeds | det: IDM expert MSE .0033、BC(inferred) .0041 vs oracle .0013、闭环 dist .043 vs expert .035；noise .05: IDM .0182、BC(inferred) .0063；10.90 s；仅 toy | 10.90 s | `run.log` |
 | 2026-12-15 | `ope_contextual_bandit_smoke` | DM (misspecified) / IPS / SNIPS / DR off-policy evaluation on contextual bandit | 合成 x~N(0,1)/2 动作；n=2000 | 200 reps×3 seeds；p_b=.5/.1/.05；β_known | true .6300；DM bias -.281/-.280/-.279（RMSE .282）；p_b .5/.1/.05：IPS std .032/.075/.112，SNIPS .030/.053/.075，DR std .022/.037/.054；0.28 s；仅 bandit | 0.28 s | `run.log` |
+| 2026-12-15 | `ilqr_double_integrator_smoke` | iLQR trajectory optimization on 2D double integrator with soft obstacle | 4D 状态/2D 控制；N=60；4 初始轨迹 | Gauss-Newton iLQR+线搜索+control clip；45 iter；REG=.01 | J 1280→**271.90**（4 runs std 0）；goal pos err .046；final speed .206；**min_obs_dist .687<R=.8**（软罚穿透）；max\|u\|=1.0；0.74 s；仅 toy | 0.74 s | `run.log` |
 | 2026-12-14 | `mb_mpc_mock` | MLP dynamics + random-shooting MPC | mock IVFC（10/3） | 32k transitions；H=3/N=128；10 episodes | base 80.3/6.23/.034；MPC 82.7/6.14/.053；10/10 arrival、0 off-road；val MSE .013；远低于 PPO 92.9 | ~10 s | `run.log` |
 | 2026-12-14 | `mb_mpc_cem_mock` | CEM vs random-shooting MPC | mock IVFC（10/3） | 32k transitions；H=3；10 episodes | base 80.3/random 82.7/CEM 83.2；lat .034/.053/.046；10/10 arrival、0 off-road；CEM 只 +0.5，仍远低于 PPO 92.9 | ~12.6 s | `run.log` |
 | 2026-12-14 | `mb_mpc_ensemble_mock` | 3-model bootstrap ensemble + CEM | mock IVFC（10/3） | 32k transitions；10 episodes | base 80.3/single 83.2/ens_mean 85.5/ens_pess 85.1；10/10 arrival、0 off-road；ensemble +2.3，pess 无收益，仍远低于 PPO 92.9 | ~46 s | `run.log` |
@@ -830,6 +831,10 @@ CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_
 
 # OPE contextual bandit smoke（CPU；DM/IPS/SNIPS/DR；非顺序 RL OPE benchmark）
 cd experiments/rl_algorithms/ope_contextual_bandit_smoke
+CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_envs/rl_smoke/bin/python run.py
+
+# iLQR double integrator smoke（CPU；2D 软障碍；非 control-limited DDP）
+cd experiments/rl_algorithms/ilqr_double_integrator_smoke
 CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_envs/rl_smoke/bin/python run.py
 
 # model-based MPC smoke（MLP dynamics + random shooting）
