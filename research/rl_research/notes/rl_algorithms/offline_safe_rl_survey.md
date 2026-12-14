@@ -156,3 +156,10 @@
 - Semi-gradient DICE: https://arxiv.org/abs/2506.08644
 - 本地安全线：`safe_rl_note.md`、`safe_exploration_survey.md`、`safety_shield_survey.md`
 - 本地离线线：`offline_rl_survey.md`、`offline_model_based_survey.md`
+
+
+## 11. 多目标 RL / Pareto 补充（2026-12-15）
+
+- 新增 `multi_objective_rl_survey.md`：MOMDP 向量 reward、Pareto 支配/前沿、supported vs unsupported（linear scalarization 只能 supported；Chebyshev/ε-constraint 可找 unsupported）；Pareto Q-learning（JMLR 2014）、Envelope Q-learning（NeurIPS 2019，arXiv:1908.08342，偏好条件向量 Q）、PGMORL（ICML 2020，多 PPO population+预测器）、MORL-Baselines。
+- 本地 toy smoke（`morl_pareto_front_smoke/`，3 seeds，CPU 1.08 s）：A=(1,.2), B=(.55,.55) unsupported, C=(.2,1), D=(.3,.3) dominated；向量 Q 预测 MAE .0026；linear w 网格只选 A/C（B 0/3，coverage .67，HV .3600）vs ε-constraint 选 A/B/C（B 3/3，coverage 1.00，HV .4825=true HV）。
+- IVFC：MORL 最有价值的是用 hypervolume/coverage/Pareto 前沿评估（progress/comfort/safety）与未来偏好条件策略族；安全（collision/off-road/红灯）必须是硬约束/cost/shield 而非可 trade-off 目标；r16 无向量回报/动作/CARLA；排 P3，第一版仍 scalar reward + 硬 cap/early + cost critic + shield + Pareto 指标表。详见 `multi_objective_rl_survey.md`。

@@ -154,6 +154,18 @@
 | P3 | PLR: Prioritized Level Replay | https://arxiv.org/abs/2010.03934 | ICML 2021；按学习空间优先回放关卡 |
 | P3 | 本地 smoke: exploration_chain_smoke | `experiments/rl_algorithms/exploration_chain_smoke/` | 12 状态稀疏链；baseline 0 vs random_tie 50 ep 全成功 vs ucb_count 100 ep 全成功；0.48 s；仅 toy |
 
+## 5g. 多目标 RL / MORL（补充 2026-12-15）
+
+| 优先级 | 论文/方法 | 链接 | 代码/实现 | 备注 |
+|---|---|---|---|---|
+| P3 | A Survey of Multi-Objective Sequential Decision-Making | JAIR 2013（Roijers et al.） | 无 | MORL 基础综述；MOMDP/Pareto/标量化 |
+| P3 | Pareto Q-Learning: Multi-Objective RL using Sets of Pareto Dominating Policies | JMLR 2014（Van Moffaert & Nowé） | 无统一库 | Q(s,a) 存非支配向量集合；表格可行，连续易集合爆炸 |
+| P3 | Envelope Q-Learning: A Generalized Algorithm for Multi-Objective RL and Policy Adaptation | https://arxiv.org/abs/1908.08342 | https://github.com/RunzheYang/MORL | NeurIPS 2019；偏好条件 Q(s,a,ω)+envelope backup；一个网络覆盖多偏好、测试时换 w |
+| P3 | PGMORL: Prediction-Guided Multi-Objective RL for Continuous Robot Control | ICML 2020（Xu et al.） | https://github.com/mit-gfx/PGMORL | 多 PPO workers（preference weights）+ 性能预测模型指导新 w 采样 + 演化；连续控制输出 Pareto 策略集 |
+| P3 | MORL-Baselines | https://github.com/LucasAlegre/morl-baselines | 同左 | CleanRL 风格 MORL 算法库（Envelope/PGMORL/Pareto 等）；参考/复现 |
+| P3 | MGDA: Multi-Task Learning as Multi-Objective Optimization | https://arxiv.org/abs/1810.04650 | 多实现 | NeurIPS 2018；多任务梯度冲突平衡，与 MORL 相关 |
+| P3 | 本地 smoke: morl_pareto_front_smoke | `experiments/rl_algorithms/morl_pareto_front_smoke/` | — | A(1,.2),B(.55,.55),C(.2,1),D(.3,.3)；linear 只选 A/C（B 0/3，coverage .67，HV .3600）vs ε-constraint 选 A/B/C（HV .4825=true）；1.08 s；仅 toy |
+
 ## 6. CARLA / 自动驾驶
 
 | 优先级 | 论文/项目 | 链接 | 代码 | 备注 |
@@ -177,6 +189,7 @@
 9. 风险敏感/舒适尾部评估可看 `risk_sensitive_rl_survey.md`（CVaR policy / 分布 critic QR-DQN/IQN/DSAC/TQC）；先用于 cost CVaR/p95 评估与 P2/P3 小实验，不替代 hard cap/early/shield。
 10. 偏好学习/reward model 可看 `preference_based_rl_survey.md`（Christiano/PEBBLE/IPL/DPO）；只作未来舒适性偏好/P3，不替代 cost/failure 数据与 shield。
 11. 稀疏奖励/探索/课程可看 `exploration_curriculum_survey.md`；IVFC 先靠任务先验/硬参数/包络，探索 bonus/自动课程排 P3，安全关键任务需 shield。
+12. 多目标/Pareto 评估与偏好条件策略可看 `multi_objective_rl_survey.md`（Envelope Q-learning/PGMORL/ε-constraint）；安全仍是约束+shield，不是可 trade-off 目标；排 P3。
 
 ## 8. 备注
 

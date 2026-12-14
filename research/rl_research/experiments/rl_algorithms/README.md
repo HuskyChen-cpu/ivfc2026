@@ -198,6 +198,7 @@ envs/rl_smoke/bin/pip install stable-baselines3==2.9.2 gymnasium==0.29.1 tyro te
 | 2026-12-15 | `dppo_loss_smoke` | DPPO denoising-step PPO clipped loss + denoising discount + state-only value on random tensors | 随机 10/3；K=4 | 200 updates；batch256；clip .2；γ_denoise=.9 | finite；step1 loss .543→step200 .444；ratio mean .992–1.011；clip_frac .168–.188；value ~.98–1.05；0.46 s；非官方实现/非性能 | 0.46 s | `run.log` |
 | 2026-12-15 | `preference_reward_model_smoke` | Bradley-Terry preference reward model on synthetic segments | 4 维特征；隐藏 reward [1,.4,.8,.3] | 3000 pairs；β=8；800 steps；batch256；3 seeds；clean/symmetric flip .2/comfort bias .2 | clean pair_acc .998/Pearson .999/regret .0006；flip .2 .983/.994/.0018；**bias .2 .934/.966/.0130，comfort 权重 .40→.81**；4.24 s；仅 RM | 4.24 s | `run.log` |
 | 2026-12-15 | `exploration_chain_smoke` | Sparse 12-state chain exploration: deterministic tie vs random tie vs UCB count bonus | 12 状态链/2 动作 | 500 episodes；γ=.99/α=.3/ε=.1；3 seeds | baseline 确定性 tie succ@25–500 全 0.00；random_tie **50 ep 1.00**；ucb_count **100 ep 1.00**；0.48 s；仅 toy/非 RND | 0.48 s | `run.log` |
+| 2026-12-15 | `morl_pareto_front_smoke` | MORL vector-Q regression + linear scalarization vs ε-constraint on 4-action 2-objective bandit | 4 动作/2 目标；离线 6000 条 σ=.05 | MLP 4→64→64→2；800 steps；3 seeds | true front A/B/C；预测 MAE .0026；linear w 只选 A/C（B 0/3，coverage .67，HV .3600）；ε-constraint 选 A/B/C（B 3/3，coverage 1.00，HV .4825=true）；1.08 s；仅 toy | 1.08 s | `run.log` |
 | 2026-12-14 | `mb_mpc_mock` | MLP dynamics + random-shooting MPC | mock IVFC（10/3） | 32k transitions；H=3/N=128；10 episodes | base 80.3/6.23/.034；MPC 82.7/6.14/.053；10/10 arrival、0 off-road；val MSE .013；远低于 PPO 92.9 | ~10 s | `run.log` |
 | 2026-12-14 | `mb_mpc_cem_mock` | CEM vs random-shooting MPC | mock IVFC（10/3） | 32k transitions；H=3；10 episodes | base 80.3/random 82.7/CEM 83.2；lat .034/.053/.046；10/10 arrival、0 off-road；CEM 只 +0.5，仍远低于 PPO 92.9 | ~12.6 s | `run.log` |
 | 2026-12-14 | `mb_mpc_ensemble_mock` | 3-model bootstrap ensemble + CEM | mock IVFC（10/3） | 32k transitions；10 episodes | base 80.3/single 83.2/ens_mean 85.5/ens_pess 85.1；10/10 arrival、0 off-road；ensemble +2.3，pess 无收益，仍远低于 PPO 92.9 | ~46 s | `run.log` |
@@ -815,6 +816,10 @@ CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_
 
 # Exploration chain smoke（CPU；稀疏 12 状态链；非 RND/ICM）
 cd experiments/rl_algorithms/exploration_chain_smoke
+CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_envs/rl_smoke/bin/python run.py
+
+# MORL Pareto front smoke（CPU；4 动作 2 目标 bandit；非 SOA 实现）
+cd experiments/rl_algorithms/morl_pareto_front_smoke
 CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_envs/rl_smoke/bin/python run.py
 
 # model-based MPC smoke（MLP dynamics + random shooting）
