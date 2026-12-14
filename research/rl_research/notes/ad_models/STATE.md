@@ -2441,6 +2441,19 @@
 - 详见 `PACR_SENSOR_PROFILE.md`、`experiments/ad_models/README.md` 7eg。
 - 本轮未跑 CARLA/GPU；只读 YAML/Python/Rig JSON + CPU 契约校验。
 
+### Round 167（本轮补检：Longest6 parser 实际解析）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，对 Round 161 的 Longest6 做**实际 parser 代码级检查**；不是新论文。
+- 用真实 `carla_garage` `RouteParser.parse_routes_file()` + 最小 CARLA stub（Location/Rotation/Transform/WeatherParameters/RoadOption）：
+  - **36/36 split 文件解析成功**；合计 **1466 keypoints / 429 scenarios**；
+  - 每个文件 keypoints/scenarios 数与 XML 一致，weather 非空；
+  - combined `longest6.xml` 抛 `AttributeError: 'NoneType' object has no attribute 'iter'`（无 `<waypoints>/<scenarios>`）。
+- 结论：确认必须用 `longest6_split/*.xml`；combined XML 不是“静默 0 scenario”，而是 parser 直接崩。S7 长程评测输入应锁 split 文件。
+- 新增 `test_longest6_parser.py`、`LONGEST6_PARSER.md`；未改 carla_garage 代码。
+- 未证明：CARLA 0.9.15 运行时、RouteScenario/GlobalRoutePlanner 展开、天气数值范围、S7 6V 在 Longest6 的表现。**CPU-only；未跑 CARLA/GPU**。
+- 详见 `LONGEST6_PARSER.md`、`experiments/ad_models/README.md` 7eh。
+- 本轮未跑 CARLA/GPU；只读 Python/XML + CPU 契约校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2662,6 +2675,8 @@
 217. **SWIFT 需要 2×H20、无 code/weights、DS 低于 AlignDrive/SparseDriveV2**：6V 但非 fixed-rig；单 3090 未测；S7 异步架构参考，不是 drop-in。
 218. **PACR 只有 passenger profile 保持 S7 原生传感器**：micro/performance/van 只挂 6 相机 + IMU/GPS，无 LiDAR/radar；`remap_sensor` 只改已知 camera id 的 x/y/z，S7 LiDAR/5 radar 保留 MKZ mount 并 warning。
 219. **S7 5 radar 超过 PACR challenge 限制**：QUALIFIER 2 radar/4 cam；SENSORS 4 radar/8 cam；S7 6V+1L+5R 在 SENSORS 仍超 radar 限；van CAM_FRONT radius 3.75 >3.0（未设 SAVE_PATH 时）。
+220. **实际 carla_garage RouteParser 可解析 36/36 Longest6 split 文件**：stub CARLA 下合计 1466 keypoints / 429 scenarios；per-file keypoints/scenarios 与 XML 一致；weather 非空。
+221. **combined longest6.xml 被同一 parser 直接拒绝**：因无 `<waypoints>/<scenarios>`，抛 AttributeError `NoneType has no attribute iter`；不是静默 0 scenario。
 
 ## 4. 未做 / 待办
 
@@ -2715,7 +2730,7 @@
 | P3 | FIVE-VLA 1V candidate | NeurIPS 2026；641M；B2D 90.95/77.27；F2D Gen 77.5/67.0；A100 29.96fps；仅单前视；checkpoint Coming soon | 1V fallback（待权重/6V不匹配） |
 | P3 | Safe2Drive eval env | arXiv 2606.00191；100=75 work-zone+10 jaywalking+15 occluded-VRU；B2D evaluator；LEAD 94.70→39.95，SimLingo 85.07→41.00；SDS 11.85/15.27；code 未发布 | 评测环境（非模型；未跑） |
 | P1 | PACR regularizer | arXiv 2612.03194；Apache-2.0 loss+weights；P≥4；880 episodes；CARLA0.9.15/3090；**CPU smoke pass on S7 6×2**；**sensor profile: passenger native, 5 radar > challenge max 4**；DiffAD Van +5.2 DS/+8.2 SR | 高优先级（待真实轨迹/自定义 sensor profile） |
-| P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；用 split XML；combined 旧 schema；training allowed | 长程补充（非 held-out） |
+| P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
 | P2 | SteerVLA / B2D-LongTail | arXiv 2602.08440；B2D 90.71/73.64；long-tail 91.91 vs 83.87；construction 96.50 vs 62.66；2.51s L40；无 code | S5 长尾参考（非6V） |
@@ -2899,6 +2914,7 @@
 - 第 164 轮只读/生成：arXiv 2602.08440v2 PDF、`steervla.github.io`；新增 `repos/ad_models/steervla/` + CPU-only `test_steervla_contract.py` + `STEERVLA_NOTE.md`。
 - 第 165 轮只读/生成：arXiv 2611.23813 PDF/HTML；新增 `repos/ad_models/swift/` + CPU-only `test_swift_contract.py` + `SWIFT_NOTE.md`。
 - 第 166 轮只读/执行：`lensfa-lzd/Bench2Drive-PACR` 的 `configs/vehicles.yaml`、`weather_friction.yaml`、`b2d_pacr/vehicles.py`、`agent_wrapper.py` + 本地 S7 rig JSON；新增 `repos/ad_models/pacr/bench2drive_pacr/` + CPU-only `test_pacr_sensor_profile.py` + `PACR_SENSOR_PROFILE.md`。
+- 第 167 轮只读/执行：真实 `carla_garage` `RouteParser` + Longest6 split/combined XML + CARLA stub；新增 `test_longest6_parser.py` + `LONGEST6_PARSER.md`。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
