@@ -2593,6 +2593,26 @@
 - 详见 `EXPLOREVLA_NOTE.md`、`experiments/ad_models/README.md` 7ep。
 - 本轮未跑 CARLA/GPU；只读论文/abs + GitHub 源码/config snapshot + CPU 契约/checkpoint 校验。
 
+### Round 176（本轮新增：HUGSIM 环境 + SGDrive）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 1 个闭环模拟器环境（**HUGSIM**）和 1 个模型（**SGDrive**），做代码/接口/契约检查。
+- **HUGSIM（3DGS 闭环模拟器，非 CARLA）**：
+  - 来源：arXiv **2412.01718v1**（2024-12-02，paper arXiv nonexclusive）；repo `hyzhou404/HUGSIM` **MIT**，commit `62c690d`（2025-11-08）；浙江大学/Huawei/图宾根；
+  - 类型：3DGS 闭环模拟器 + Gymnasium env `hugsim_env/HUGSim-v0`，snapshot **无 CARLA import**；论文 >70 sequences/>400 scenarios，KITTI-360/Waymo/nuScenes/PandaSet，4 难度级；
+  - 接口：observation 仅 `rgb`/`semantic`/`depth`（**无 LiDAR/radar**）；6 相机 `CAM_FRONT/FRONT_LEFT/FRONT_RIGHT/BACK/BACK_LEFT/BACK_RIGHT`，**800×450**；nuScenes 配置前 FOV **65.12°**（后 90.22°，侧 64.9–65.2°），与 S7 fixed-rig（前 64.56°/后 89.34°）很接近但内外参不同；action `steer_rate`+`acc`（dt=0.25s，4Hz）；`closed_loop.py` FIFO `obs_pipe`/`plan_pipe` pickle `(obs, info)`↔`plan_traj`，max 400 steps，**CLI 只支持 `uniad/vad/ltf`**；`traj2control` iLQR 控制；HD-Score=mean PDMS×route_completion；
+  - 依赖/资产：pixi Python 3.11.10 + torch 2.4.1+cu118 + gymnasium 1.1.1；CUDA 源码编译 gsplat/pytorch3d/tiny-cudann/simple-knn/apex；3DGS scenes/3DRealCar 车辆资产在 HF（部分竞赛场景私有），`configs/sim/*_base.yaml` 默认 `/nas/...` 内部路径；仓库仅 5 个 nuScenes benchmark YAML 样例；未安装/未下载/未跑；
+  - 结论：可作为**非 CARLA 6V 视觉闭环/域外评测候选**（FOV/相机名近 fixed-rig），但无 LiDAR/radar、控制/接口需移植、无 work-zone/S5 场景、CUDA/3DGS 资产重；只进 watchlist。
+- **SGDrive**：
+  - 来源：**CVPR 2026**，arXiv **2601.05640v2**（2026-01-12）；Fudan/上海创智/理想/同济/萨里；repo `LogosRoboticsGroup/SGDrive` **MIT**，commit `d25cdce`；paper arXiv nonexclusive；README 链接 HF `SII-Whaleice/SGDrive`，但 README/文档有 "(coming soon)" 矛盾，HF API 超时，权重未核/未下载；
+  - 架构：**InternVL3-2B**（300M InternViT + Qwen2.5）+ scene-agent-goal 5 个层级 world 子查询 + block-wise attention mask + DiT diffusion planner（action_dim 3/horizon 8/DDIM）；Stage1 3.1M QA + 85k 轨迹 QA；Stage2 冻结 VLM 训 DiT 220 epochs；论文 32×H20；
+  - **输入/契约**：实际 feature builder 读取 **4 帧历史 `cam_f0`** 前视图（`cameras[i].cam_f0.image`, i=0..3）动态 preprocess 448/max_num=4/bf16；history 4 poses + command one-hot(4)+vel2+acc2；输出 **8×3 轨迹 @0.5s（4s）**；**`cam_type='single'` 参数在 agent 中仅签名出现 1 次，从未存储/使用**；eval 依赖 `VLM_PATH` + DiT `CHECKPOINT` 和 hidden-state cache，docs 警告 **1–2 TB 磁盘**；脚本默认 `TRAIN_TEST_SPLIT=navmini`、2 GPU/node；
+  - 结果：NAVSIM v1 Q&A 85.5 / **IL 87.4** / **RFT/RL 91.1** PDMS；NAVSIM v2 **EPDMS 86.2**；navhard_two_stage 27.1；
+  - 结论：单前视 2B VLM+DiT 层级世界认知架构参考；非 6V、仅 NAVSIM、无 CARLA/B2D、缓存 1–2TB、权重未核；只进 watchlist。
+- 新增 `repos/ad_models/hugsim/`、`repos/ad_models/sgdrive/`（源码/config snapshot + repo_audit）、`HUGSIM_ENV_NOTE.md`、`SGDRIVE_NOTE.md`、`test_hugsim_contract.py`、`test_sgdrive_contract.py`。
+- 未证明：HUGSIM pixi/CUDA/3DGS 资产/模拟器运行、SGDrive 权重/缓存/推理、3090 显存/延迟、S7 适配、CARLA/B2D 闭环。**CPU-only；未跑 CARLA/GPU/模拟器**。
+- 详见 `HUGSIM_ENV_NOTE.md`、`SGDRIVE_NOTE.md`、`experiments/ad_models/README.md` 7eq。
+- 本轮未跑 CARLA/GPU；只读论文/abs + GitHub 源码/config snapshot + CPU 契约校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2841,6 +2861,11 @@
 244. **ExploreVLA 只发布 Stage 1 SFT 权重，93.7 需 Stage2 GRPO+best-of-6**：Stage 1 PDMS 88.50；Stage2 奖励消融 PDMS-only 90.19 / 组合 90.36；Stage2 checkpoint 未发布；HF 权重未核；不可用已发布权重直接复现 93.7。
 245. **ExploreVLA 代码推理仍生成 RGB/depth tokens + VQ decode**：`navsim_gen` 轨迹后循环生成未来帧 token，`vla_e2e.py` 解码预测图像；HUGSIM 3 相机 obs 仅 `CAM_FRONT` 进模型，另两路可视化；FIFO obs_pipe/plan_pipe；非 6V/CARLA/B2D。
 246. **ExploreVLA 只进架构/RL 探索 watchlist**：RGB+depth dense 监督、token entropy 探索奖励、PDMS 门控 GRPO LoRA 可借鉴；无 work-zone/S5 评测，不替代 S7 6V 主候选。
+247. **HUGSIM 是 3DGS 闭环 Gymnasium 模拟器，非 CARLA**：MIT commit `62c690d`；6 相机 800×450，nuScenes 前 FOV 65.12°/后 90.22°/侧 64.9–65.2°（近 S7 fixed-rig 64.56°/89.34°）；observation 仅 rgb/semantic/depth（无 LiDAR/radar），action `steer_rate`+`acc` dt=0.25s。
+248. **HUGSIM 集成/成本**：FIFO `obs_pipe`/`plan_pipe`、max 400 steps、`closed_loop.py` CLI 仅 `uniad/vad/ltf`；需 CUDA 源码编译 gsplat/pytorch3d/tiny-cudann/simple-knn/apex + pixi py3.11/torch2.4.1+cu118，3DGS scenes/vehicles 在 HF（部分私密）、configs 默认 `/nas` 路径；无 work-zone/S5；只进非 CARLA 闭环候选 watchlist。
+249. **SGDrive（CVPR 2026）InternVL3-2B 层级世界认知 + DiT，NAVSIM PDMS 87.4 IL / 91.1 RL，v2 EPDMS 86.2**：arXiv 2601.05640v2；repo MIT commit `d25cdce`；实际输入为 **4 帧历史前视 cam_f0**（非 4 路相机）、status 8 维、输出 8×3 @0.5s 4s；navhard_two_stage IL 27.1。
+250. **SGDrive 工程/权重限制**：`cam_type='single'` 在 agent 中仅签名出现且未使用；eval 需独立 VLM_PATH + DiT CHECKPOINT 且 `cache_hidden_state=True`，docs 警告 hidden-state cache **1–2 TB 磁盘**；论文 32×H20；HF 权重链接存在但 README/docs 有 "(coming soon)" 矛盾、HF API 超时未核；仅 NAVSIM，无 CARLA/B2D。
+251. **HUGSIM / SGDrive 均为 watchlist/参考**：HUGSIM 非 CARLA/无 LiDAR/无 work-zone，需 CUDA/3DGS 资产；SGDrive 单前视 2B VLM+DiT、非 6V、无 work-zone；不替代 S7 6V 主候选/S5 教师路线。
 
 ## 4. 未做 / 待办
 
@@ -2902,6 +2927,8 @@
 | P3 | DOS occlusion benchmark | ReasonNet CVPR 2023；100 routes/200 keypoints/100 configs；Town05 4×25；Apache-2.0；旧 CARLA0.9.9/0.9.10 py3.7 + 旧 schema；sensor radar≤2 | held-out 遮挡候选（需0.9.15移植/转换，暂不进主线） |
 | P3 | DriveVA watchlist | ECCV 2026；单前视832×480；Wan2.2-5B视频-动作；NAVSIM PDMS90.9；nuScenes 0.84m/0.06%；B2D 开环 L2 1.33/碰撞1.79；paper CC BY-NC-ND vs repo Apache-2.0 | 架构参考（非6V/无CARLA闭环） |
 | P3 | ExploreVLA watchlist | ECCV 2026；单前视256×448 2帧；Show-o+RGB/depth dense监督+entropy GRPO；PDMS90.4/93.7 best-of-6；EPDMS88.8；只发Stage1 SFT权重(88.5)；HUGSIM非CARLA | 架构/RL探索参考（非6V/无CARLA/B2D） |
+| P3 | HUGSIM env watchlist | arXiv 2412.01718v1；3DGS Gymnasium 模拟器非CARLA；6相机800×450前FOV65.12°近fixed-rig；无LiDAR/radar；action acc/steer_rate@4Hz；FIFO/400步/CLI uniad-vad-ltf；CUDA/3DGS资产重；无work-zone | 非CARLA视觉闭环候选（暂不投入） |
+| P3 | SGDrive watchlist | CVPR 2026；InternVL3-2B+DiT；4帧cam_f0；8×3 traj；NAVSIM PDMS 87.4/91.1、v2 86.2、navhard27.1；cam_type未使用；1–2TB缓存/32×H20；权重未核 | 层级世界认知架构参考（非6V/无CARLA/B2D） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -3095,6 +3122,7 @@
 - 第 173 轮只读/生成：arXiv 2603.14908v1 PDF/abs、arXiv 2510.12796v2 PDF/abs、GitHub `BraveGroup/DriveVLA-W0` commit `a55766ce` 源码/config snapshot（含 repo_audit）；新增 `repos/ad_models/{perlad,drivevlaw0}/` + `test_perlad_contract.py` + `test_drivevlaw0_contract.py` + `PERLAD_NOTE.md` + `DRIVEVLAW0_NOTE.md`；无 code/权重下载。
 - 第 174 轮只读/生成：arXiv 2305.10507 ReasonNet/DOS 资料、arXiv 2604.04198v2 DriveVA PDF/abs、GitHub `opendilab/DOS` commit `59ffe335` + `xiaomi-mlab/DriveVA` commit `a6e6b225` 源码/config snapshot + repo_audit；新增 `repos/ad_models/{dos,driveva}/` + `test_dos_benchmark.py` + `test_driveva_contract.py` + `DOS_BENCHMARK.md` + `DRIVEVA_NOTE.md`；无权重下载。
 - 第 175 轮只读/生成：arXiv 2604.02714v2 ExploreVLA PDF/abs、GitHub `zihaosheng/ExploreVLA` commit `8b35212` sparse snapshot + repo_audit；新增 `repos/ad_models/explorevla/` + `test_explorevla_contract.py` + `EXPLOREVLA_NOTE.md`；未下载 HF 权重。
+- 第 176 轮只读/生成：arXiv 2412.01718v1 HUGSIM PDF/abs、arXiv 2601.05640v2 SGDrive PDF/abs、GitHub `hyzhou404/HUGSIM` commit `62c690d` + `LogosRoboticsGroup/SGDrive` commit `d25cdce` sparse snapshot + repo_audit；新增 `repos/ad_models/{hugsim,sgdrive}/` + `test_hugsim_contract.py` + `test_sgdrive_contract.py` + `HUGSIM_ENV_NOTE.md` + `SGDRIVE_NOTE.md`；无权重/资产下载。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
