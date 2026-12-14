@@ -57,7 +57,7 @@ DELETE_RAW_AFTER_FEATURE=${DELETE_RAW_AFTER_FEATURE:-1}
 STRIDE=${STRIDE:-10}              # 透传给 preprocess_stream.sh 的抽帧步长
 VIEW=${VIEW:-none}
 EXTRA_ARGS=${EXTRA_ARGS:-}        # 追加给 controller.py，如 "--no-open-browser --agent-gpu none"
-DATA_ROOT=${IVFC_DATA_ROOT:-"$(cd "$ROOT/.." && pwd)/ivfc2026_data"}
+DATA_ROOT=${IVFC_DATA_ROOT:-"$(cd "$ROOT/../.." && pwd)/ivfc2026_data"}
 OUT_ROOT=${OUT_ROOT:-"$DATA_ROOT/runs/autopilot_collect/high-quality-$(date +%Y%m%dT%H%M%S)"}
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
