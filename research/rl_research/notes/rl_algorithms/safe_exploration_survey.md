@@ -105,3 +105,10 @@ IVFC 当前安全层是规则 SafetyMonitor（限速/横向/急刹/mutex）。�
 - Conservative Safety Critics: https://arxiv.org/abs/2010.14497
 - TU-Recovery: https://arxiv.org/abs/2309.11907
 - Offline safe RL（COptiDICE/PDCA/Semi-gradient DICE）：`offline_safe_rl_survey.md`
+
+
+## 补充（2026-12-15）：通用探索 / 课程学习 survey
+
+- 安全探索（Recovery RL/CSC）之外，新增 `exploration_curriculum_survey.md`：ε-greedy/tie-break/optimistic init、count-based/UCB/EX2、NoisyNets、ICM、RND、DIAYN、Plan2Explore、Go-Explore；课程学习（learning progress、GoalGAN、ADR、PLR、teacher-student）。
+- 本地 12 状态稀疏链 smoke（`exploration_chain_smoke/`，3 seeds，0.48 s）：baseline（确定性 tie）全 0；random_tie 50 ep 全成功；ucb_count 100 ep 全成功；仅 toy、非 RND/ICM。
+- IVFC 结论：brake-required 的 PPO seed 双峰/稀疏 stop 先用任务先验（throttle 切 0 + distance prior + early + cap）和 actionability 检查；探索 bonus/自动课程排 P3；安全关键任务上 intrinsic reward/随机探索有风险，必须配 shield/约束；课程需在目标分布评估、不能替代 final-distribution 训练。

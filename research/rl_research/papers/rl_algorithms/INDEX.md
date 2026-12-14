@@ -137,6 +137,23 @@
 | P3 | InstructGPT / RLHF: Training Language Models to Follow Instructions with Human Feedback | https://arxiv.org/abs/2203.02155 | OpenAI 未开源 | NeurIPS 2022；SFT→RM→PPO+KL 经典 RLHF 流程 |
 | P3 | APReL: Active Preference-based Reward Learning library | https://arxiv.org/abs/2108.07259 | 官方库 | 主动偏好查询/reward learning 工具参考 |
 
+## 5f. 探索与课程学习（补充 2026-12-15）
+
+| 优先级 | 论文/方法 | 链接 | 备注 |
+|---|---|---|---|
+| P3 | Count-based exploration / pseudo-counts (Bellemare 2016) / EX2 (Fu 2017) | https://arxiv.org/abs/1606.01868 / https://arxiv.org/abs/1703.01260 | 访问计数/pseudo-count 作为 novelty；UCB 型探索；高维需 density model |
+| P3 | ICM: Curiosity-driven Exploration by Self-supervised Prediction | https://arxiv.org/abs/1705.05363 | ICML 2017；inverse+forward dynamics 预测误差；noisy-TV 风险 |
+| P3 | RND: Exploration by Random Network Distillation | https://arxiv.org/abs/1810.12894 | ICLR 2019；固定随机网络预测误差作 novelty；随机/不可控环境需谨慎 |
+| P3 | DIAYN: Diversity is All You Need | https://arxiv.org/abs/1802.06070 | ICLR 2019；无监督技能发现/互信息；PEBBLE 预训练参考 |
+| P3 | Plan2Explore | https://arxiv.org/abs/2005.05960 | ICML 2020；world model ensemble disagreement 自监督探索 |
+| P3 | NoisyNets: Noisy Networks for Exploration | https://arxiv.org/abs/1706.10295 | ICLR 2018；参数噪声替代 ε 噪声 |
+| P3 | Go-Explore / Never Give Up | https://arxiv.org/abs/1901.10995 / https://arxiv.org/abs/2002.06038 | Go-Explore archive+return-then-explore；hard-exploration；Never Give Up |
+| P3 | Curriculum Learning (Bengio 2009) / Automated Curriculum (Graves 2017) / ACL survey (Portelas 2020) | ICML 2009 / https://arxiv.org/abs/1704.03003 / https://arxiv.org/abs/2003.04664 | 手动/学习进度自动课程；分布偏移风险 |
+| P3 | GoalGAN | https://arxiv.org/abs/1705.06366 | ICML 2018；GAN 生成约 50% 成功率目标 |
+| P3 | ADR: Solving Rubik's Cube with a Robot Hand | https://arxiv.org/abs/1910.07113 | 2019；自动域随机化随性能扩范围 |
+| P3 | PLR: Prioritized Level Replay | https://arxiv.org/abs/2010.03934 | ICML 2021；按学习空间优先回放关卡 |
+| P3 | 本地 smoke: exploration_chain_smoke | `experiments/rl_algorithms/exploration_chain_smoke/` | 12 状态稀疏链；baseline 0 vs random_tie 50 ep 全成功 vs ucb_count 100 ep 全成功；0.48 s；仅 toy |
+
 ## 6. CARLA / 自动驾驶
 
 | 优先级 | 论文/项目 | 链接 | 代码 | 备注 |
@@ -159,6 +176,7 @@
 8. HRL 先做“规则高层 + 固定低层”的 mock 对照，再考虑 HIRO/Option-Critic；离线 goal-conditioned 层次 RL 可看 HIQL（arXiv:2307.11949，reward-free/action-free value + 子目标 AWR），但需动作标签/确定性 dynamics。
 9. 风险敏感/舒适尾部评估可看 `risk_sensitive_rl_survey.md`（CVaR policy / 分布 critic QR-DQN/IQN/DSAC/TQC）；先用于 cost CVaR/p95 评估与 P2/P3 小实验，不替代 hard cap/early/shield。
 10. 偏好学习/reward model 可看 `preference_based_rl_survey.md`（Christiano/PEBBLE/IPL/DPO）；只作未来舒适性偏好/P3，不替代 cost/failure 数据与 shield。
+11. 稀疏奖励/探索/课程可看 `exploration_curriculum_survey.md`；IVFC 先靠任务先验/硬参数/包络，探索 bonus/自动课程排 P3，安全关键任务需 shield。
 
 ## 8. 备注
 
