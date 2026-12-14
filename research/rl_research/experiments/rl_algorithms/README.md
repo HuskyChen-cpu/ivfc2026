@@ -188,6 +188,7 @@ envs/rl_smoke/bin/pip install stable-baselines3==2.9.2 gymnasium==0.29.1 tyro te
 | 2026-12-14 | `smoke_cleanrl_td3_pendulum` | CleanRL TD3 Pendulum 5k | Pendulum-v1 | 5,000；1 seed | SPS 431→412；最后 return -875~-1134；`PYTHONPATH` + `--no-cuda`；5k 未收敛，仅链路 | ~12 s | `run.log` |
 | 2026-12-14 | `edac_loss_smoke` | CORL EDAC loss/ensemble on random tensors | 随机 10/3 | 100 updates；5 critics | finite=True；critic 19.52/actor -2.15/alpha .97；q_policy_std .124/q_random_std .131；d3rlpy 无 EDAC | <1 s | `run.log` |
 | 2026-12-15 | `fql_loss_smoke` | FQL flow + one-step distill + Q loss on random tensors | 随机 10/3 | 200 updates；batch256；flow_steps=10 | finite；distill .534→.00621、Q -.010→.803、critic .00986→.2597；0.73 s；不是官方 JAX/不是性能 | 0.73 s | `run.log` |
+| 2026-12-15 | `fql_multimodal_smoke` | FQL one-step policy extraction on synthetic multimodal bandit | 合成 10/3 | 10k transitions；50% good/50% bad；2,000 steps；flow_steps=10；3 seeds | BC .496；FQL alpha1 .501/.507、Q ~.01/.14；**alpha10 500 步 .730/Q .909**，1000 .708/.538，2000 .607/.191；Q 漂移/爆炸 | 3 seeds ~21 s | `run.log` |
 | 2026-12-14 | `mb_mpc_mock` | MLP dynamics + random-shooting MPC | mock IVFC（10/3） | 32k transitions；H=3/N=128；10 episodes | base 80.3/6.23/.034；MPC 82.7/6.14/.053；10/10 arrival、0 off-road；val MSE .013；远低于 PPO 92.9 | ~10 s | `run.log` |
 | 2026-12-14 | `mb_mpc_cem_mock` | CEM vs random-shooting MPC | mock IVFC（10/3） | 32k transitions；H=3；10 episodes | base 80.3/random 82.7/CEM 83.2；lat .034/.053/.046；10/10 arrival、0 off-road；CEM 只 +0.5，仍远低于 PPO 92.9 | ~12.6 s | `run.log` |
 | 2026-12-14 | `mb_mpc_ensemble_mock` | 3-model bootstrap ensemble + CEM | mock IVFC（10/3） | 32k transitions；10 episodes | base 80.3/single 83.2/ens_mean 85.5/ens_pess 85.1；10/10 arrival、0 off-road；ensemble +2.3，pess 无收益，仍远低于 PPO 92.9 | ~46 s | `run.log` |
@@ -766,6 +767,10 @@ cd experiments/rl_algorithms/edac_loss_smoke
 # FQL loss smoke（CPU；随机 tensor；非官方 JAX 实现）
 cd experiments/rl_algorithms/fql_loss_smoke
 ../../../envs/rl_smoke/bin/python run.py
+
+# FQL multimodal bandit smoke（CPU；3 seeds；非官方 JAX 实现）
+cd experiments/rl_algorithms/fql_multimodal_smoke
+CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_envs/rl_smoke/bin/python run.py
 
 # model-based MPC smoke（MLP dynamics + random shooting）
 cd experiments/rl_algorithms/mb_mpc_mock

@@ -2,7 +2,7 @@
 
 更新：2026-12-14  
 负责人：AD 模型/CARLA 环境调研子线  
-工作目录：`/home/husky/IdeaProjects/ivfc2026/Open_Docker/rl_research`
+工作目录：`/home/husky/IdeaProjects/ivfc2026/research/rl_research`
 
 ## 0. 边界（必须遵守）
 
@@ -2425,6 +2425,22 @@
 - 详见 `SWIFT_NOTE.md`、`experiments/ad_models/README.md` 7ef。
 - 本轮未跑 CARLA/GPU；只读 arXiv PDF/HTML + CPU 契约校验。
 
+### Round 166（本轮补检：Bench2Drive-PACR 车辆/传感器 profile vs S7 fixed-rig）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，对 Round 157 的 **PACR** 做代码级车辆/传感器 profile 兼容性检查；不是新论文。
+- 事实：
+  - 4 profiles：passenger（`sensors: {}`，保持 agent 原生）、micro/performance/van（各 6 cameras + IMU/GPS）；
+  - 非 passenger profile **没有 LiDAR/radar**；S7 fixed-rig 有 6V + 1 LiDAR + **5 radar** + IMU/GPS；
+  - `remap_sensor()` 只替换已知 sensor id 的 **x/y/z**；S7 的 LIDAR_TOP/5 RADAR 不在 mounts → 保留原 MKZ 位置并 warning；相机 FOV/分辨率/旋转不 remap；
+  - challenge 限制：QUALIFIER 4 cam/1 LiDAR/**2 radar**；SENSORS 8 cam/2 LiDAR/**4 radar**；S7 **5 radar 超限**，qualifier 6 cam 也超限；
+  - `MAX_ALLOWED_RADIUS_SENSOR` 100.0（`SAVE_PATH`）或 3.0；S7 全部 <3.0；PACR van CAM_FRONT radius ≈3.75 >3.0；
+  - weather friction：rain 0/30/60/100 → 1.00/0.75/0.55/0.35。
+- 结论：S7 只有 passenger profile 能原样保留 fixed-rig 全传感器；micro/performance/van 只重定位 6 相机，LiDAR/radar 留在 MKZ 位置，且 5 radar 过不了 challenge 限制；PACR 四车结果不能当 S7 fixed-rig 四车结论。
+- 新增 `repos/ad_models/pacr/bench2drive_pacr/` 快照、`PACR_SENSOR_PROFILE.md`、`test_pacr_sensor_profile.py`。
+- 未证明：CARLA 运行时、`tools/evaluate.py` 是否调用 challenge 验证、FOV/旋转 remap、van radius 在 `SAVE_PATH` 模式下的行为。**CPU-only；未跑 CARLA/GPU**。
+- 详见 `PACR_SENSOR_PROFILE.md`、`experiments/ad_models/README.md` 7eg。
+- 本轮未跑 CARLA/GPU；只读 YAML/Python/Rig JSON + CPU 契约校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2644,6 +2660,8 @@
 215. **SteerVLA 无 code/weights，2.51s L40 与 20Hz 控制关系未拆清**：单前视非6V；80 路由/11 类 long-tail 子集无 route ID；S5 强参考、S7 异步架构参考。
 216. **SWIFT 是双 GPU 异步 world-action，6V B2D 80.30/56.36，前景 109.9ms**：2B Video DiT 后台 + 0.3B Action DiT 前台 + freshness carrier；B2D 6 cameras 288×512；camera-only world-action DS 最高。
 217. **SWIFT 需要 2×H20、无 code/weights、DS 低于 AlignDrive/SparseDriveV2**：6V 但非 fixed-rig；单 3090 未测；S7 异步架构参考，不是 drop-in。
+218. **PACR 只有 passenger profile 保持 S7 原生传感器**：micro/performance/van 只挂 6 相机 + IMU/GPS，无 LiDAR/radar；`remap_sensor` 只改已知 camera id 的 x/y/z，S7 LiDAR/5 radar 保留 MKZ mount 并 warning。
+219. **S7 5 radar 超过 PACR challenge 限制**：QUALIFIER 2 radar/4 cam；SENSORS 4 radar/8 cam；S7 6V+1L+5R 在 SENSORS 仍超 radar 限；van CAM_FRONT radius 3.75 >3.0（未设 SAVE_PATH 时）。
 
 ## 4. 未做 / 待办
 
@@ -2696,7 +2714,7 @@
 | P3 | UNIVERSE reference | NeurIPS 2026；Apache-2.0 code；9.33GiB ckpt+Wan2.2；B2D 开环 zero-shot L2 1.33/碰撞 1.19%；前视480×832；非闭环 | 否（开环/非6V/重） |
 | P3 | FIVE-VLA 1V candidate | NeurIPS 2026；641M；B2D 90.95/77.27；F2D Gen 77.5/67.0；A100 29.96fps；仅单前视；checkpoint Coming soon | 1V fallback（待权重/6V不匹配） |
 | P3 | Safe2Drive eval env | arXiv 2606.00191；100=75 work-zone+10 jaywalking+15 occluded-VRU；B2D evaluator；LEAD 94.70→39.95，SimLingo 85.07→41.00；SDS 11.85/15.27；code 未发布 | 评测环境（非模型；未跑） |
-| P1 | PACR regularizer | arXiv 2612.03194；Apache-2.0 loss+weights；P≥4；880 episodes；CARLA0.9.15/3090；**CPU smoke pass on S7 6×2**；DiffAD Van +5.2 DS/+8.2 SR | 高优先级（待真实轨迹/3090 训练） |
+| P1 | PACR regularizer | arXiv 2612.03194；Apache-2.0 loss+weights；P≥4；880 episodes；CARLA0.9.15/3090；**CPU smoke pass on S7 6×2**；**sensor profile: passenger native, 5 radar > challenge max 4**；DiffAD Van +5.2 DS/+8.2 SR | 高优先级（待真实轨迹/自定义 sensor profile） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；用 split XML；combined 旧 schema；training allowed | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -2880,6 +2898,7 @@
 - 第 163 轮只读/生成：arXiv 2607.03182v2 PDF；新增 `repos/ad_models/anchorvla/` + CPU-only `test_anchorvla_contract.py` + `ANCHORVLA_NOTE.md`。
 - 第 164 轮只读/生成：arXiv 2602.08440v2 PDF、`steervla.github.io`；新增 `repos/ad_models/steervla/` + CPU-only `test_steervla_contract.py` + `STEERVLA_NOTE.md`。
 - 第 165 轮只读/生成：arXiv 2611.23813 PDF/HTML；新增 `repos/ad_models/swift/` + CPU-only `test_swift_contract.py` + `SWIFT_NOTE.md`。
+- 第 166 轮只读/执行：`lensfa-lzd/Bench2Drive-PACR` 的 `configs/vehicles.yaml`、`weather_friction.yaml`、`b2d_pacr/vehicles.py`、`agent_wrapper.py` + 本地 S7 rig JSON；新增 `repos/ad_models/pacr/bench2drive_pacr/` + CPU-only `test_pacr_sensor_profile.py` + `PACR_SENSOR_PROFILE.md`。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项

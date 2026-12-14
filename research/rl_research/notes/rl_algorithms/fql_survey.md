@@ -83,6 +83,23 @@ L_critic  = (Q_phi(s,a) - (r + gamma * Q_target(s', mu_omega(s',z'))))^2
 
 只证明 loss 结构/链路可跑通；不能说明 FQL 在 IVFC 上有效。
 
+### 多峰 contextual bandit（3 seeds）
+
+`experiments/rl_algorithms/fql_multimodal_smoke/`：10 维状态、3 维动作，数据 50% good mode / 50% bad mode；奖励只奖励靠近 good mode。2,000 steps、batch 256、flow_steps=10：
+
+| 方法 | step | good-mode success | MSE to good | Q Spearman |
+|---|---:|---:|---:|---:|
+| BC flow | 500 | 0.496 | 0.978 | — |
+| FQL alpha=1 | 500 | 0.501 | 3.569 | ~0.01 |
+| FQL alpha=1 | 2000 | 0.507 | 3.570 | ~0.14 |
+| **FQL alpha=10** | **500** | **0.730** | **0.601** | **0.909** |
+| FQL alpha=10 | 1000 | 0.708 | 0.534 | 0.538 |
+| FQL alpha=10 | 2000 | 0.607 | 1.524 | 0.191 |
+
+- alpha=10 在 500 步把 good-mode 从 ~0.50 提到 ~0.73，Q Spearman .91；继续训练 Q 漂移/爆炸（训练 q ~0.75→13.8），2000 步退化到 0.61/.19。
+- alpha=1 几乎不 shift，Q 爆炸更严重（训练 q 141→5597）。
+- 结论：FQL 的 one-step Q 抽取在 toy 多峰数据上有效，但 **alpha 关键、早停/Q 约束必要**；不是 r16/CARLA 结果。
+
 ## 7. 参考
 
 - 论文：https://arxiv.org/abs/2502.02538

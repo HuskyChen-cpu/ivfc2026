@@ -101,6 +101,7 @@
 - 优点：能建模多峰动作分布；one-step 推理适合 10Hz；Wasserstein 行为正则（distill）是卖点；可 offline-to-online 微调。
 - 限制：`alpha` 需按数据调；需要可靠 reward/transitions；官方是 JAX+OGBench，d3rlpy 无实现；r16 还没有 reward/cost。
 - 本地 CPU loss smoke：随机 10/3、200 updates，finite；distill .534→.006，Q -.010→.803，0.73 s；只证明 loss 链路，不是性能。详见 `fql_survey.md`、`experiments/rl_algorithms/fql_loss_smoke/`。
+- 本地多峰 bandit smoke（3 seeds）：BC 0.50 good-mode；FQL alpha=10 在 500 步 0.73、Q Spearman .91；2000 步退化 0.61/.19，Q 漂移；alpha=1 基本不 shift。早停/Q 约束必要。详见 `experiments/rl_algorithms/fql_multimodal_smoke/`。
 - IVFC 优先级：**P2/P3**，等 r16 transitions/reward 可用后，先做 PyTorch FQL 小数据对照 ReBRAC/CQL；第一版仍 IQL/CQL/Cal-QL/ReBRAC。
 
 ## 6. 算法对比
