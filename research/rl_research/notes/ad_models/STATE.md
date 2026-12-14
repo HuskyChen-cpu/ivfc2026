@@ -2483,6 +2483,21 @@
 - 详见 `B2D_F2D_PARSER.md`、`experiments/ad_models/README.md` 7ej。
 - 本轮未跑 CARLA/GPU；只读 Python/XML + CPU 契约校验。
 
+### Round 170（本轮补检：S7 5 radar 跨评测器 sensor limit）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，扫描本地 Leaderboard/B2D/PACR/InterFuser wrapper，检查 S7 fixed-rig 的 sensor 数量是否合规；不是新论文。
+- 事实：
+  - 所有主要 wrapper 的 SENSORS 上限：camera **8**、LiDAR **2**、radar **4**；QUALIFIER：4/1/2；InterFuser 旧限制 radar **2**；
+  - S7 fixed-rig：6 cameras + 1 LiDAR + **5 radar** + GNSS/IMU；
+  - camera 6 ≤8、LiDAR 1 ≤2 通过；**5 radar 超过所有主要 wrapper 的 4（InterFuser 2）**；
+  - 这不是 PACR 特例；B2D/Leaderboard/Longest6 共用同类 wrapper；
+  - 若要官方评测，必须把 evaluator 暴露的 radar 减到 ≤4，或走非官方自定义路径（不建议）；6V/1LiDAR 不用减。
+- 结论：S7 的“5 radar 完整硬件配置”和“官方 B2D/Leaderboard/PACR 评测”存在契约冲突；需要协调方确认提交 sensor 清单。
+- 新增 `test_s7_sensor_limits_cross_eval.py`、`S7_SENSOR_LIMITS_CROSS_EVAL.md`。
+- 未证明：真实 CARLA 验证、所有第三方 fork、主 agent `sensors()` 暴露清单。**CPU-only；未跑 CARLA/GPU**。
+- 详见 `S7_SENSOR_LIMITS_CROSS_EVAL.md`、`experiments/ad_models/README.md` 7ek。
+- 本轮未跑 CARLA/GPU；只读 wrapper 源码 + rig JSON + CPU 契约校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2710,6 +2725,8 @@
 223. **S7 5 radar 会被 PACR evaluator 拒绝**：SENSORS 上限 radar 4（camera 8/LiDAR 2）；MAP 也用 SENSORS_LIMITS；5 radar 必抛 SensorConfigurationInvalid；需先去/并一个 radar。
 224. **B2D 0.0.4 val 220/220、F2D 200/200 可被真实 carla_garage RouteParser 解析**：B2D 10,258 keypoints/220 scenario configs/12 towns；F2D 每条 2 keypoints、31 types、weathers 200/200。
 225. **F2D 31/100 Base 路由 scenarios 为空，Gen 才添加 hazard**：scenario 数 0:31/1:159/2:10，entries 179；FullyBlocked/OppositeConstruction/PassableObstacles/PedestriansOnRoad/RightConstruction/Wall 各 5 + PedestrianCrowd 1。
+226. **S7 5 radar 超过所有本地主要评测器上限**：Leaderboard/B2D/PACR wrappers SENSORS radar max 4、QUALIFIER 2；InterFuser 2；camera 8、LiDAR 2 通过；只有 radar 是 blocker。
+227. **S7 官方评测需先把 radar 降到 ≤4**：5 radar 不能通过 validate_sensor_configuration；非 PACR 特例；6V/1LiDAR 不用减；需协调方确认提交 sensor 清单。
 
 ## 4. 未做 / 待办
 
@@ -2763,6 +2780,7 @@
 | P3 | FIVE-VLA 1V candidate | NeurIPS 2026；641M；B2D 90.95/77.27；F2D Gen 77.5/67.0；A100 29.96fps；仅单前视；checkpoint Coming soon | 1V fallback（待权重/6V不匹配） |
 | P3 | Safe2Drive eval env | arXiv 2606.00191；100=75 work-zone+10 jaywalking+15 occluded-VRU；B2D evaluator；LEAD 94.70→39.95，SimLingo 85.07→41.00；SDS 11.85/15.27；code 未发布 | 评测环境（非模型；未跑） |
 | P1 | PACR regularizer | arXiv 2612.03194；Apache-2.0 loss+weights；P≥4；880 episodes；CARLA0.9.15/3090；**CPU smoke pass on S7 6×2**；**sensor profile: passenger native, 5 radar > challenge max 4; local evaluate.py also validates**；DiffAD Van +5.2 DS/+8.2 SR | 高优先级（需去/并 radar 后评测） |
+| P1 | S7 sensor blocker | 本地 Leaderboard/B2D/PACR/InterFuser：SENSORS radar max 4、QUALIFIER 2；S7 5 radar 全超；camera 6≤8、LiDAR 1≤2 通过 | **官方评测前必须减到 ≤4** |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -2950,6 +2968,7 @@
 - 第 167 轮只读/执行：真实 `carla_garage` `RouteParser` + Longest6 split/combined XML + CARLA stub；新增 `test_longest6_parser.py` + `LONGEST6_PARSER.md`。
 - 第 168 轮只读/执行：`Bench2Drive-PACR` `tools/evaluate.py`、`runner.py`、`queue.py`、`leaderboard_evaluator.py`、`agent_wrapper.py`、`agents/diffad/agent.py`；新增 `test_pacr_evaluator_validation.py` + `PACR_EVALUATOR_VALIDATION.md`。
 - 第 169 轮只读/执行：真实 `carla_garage` RouteParser + B2D 0.0.4 val XML + F2D 200 split XML；新增 `test_b2d_f2d_parser.py` + `B2D_F2D_PARSER.md`，更新 F2D FACTS/note 的 31 条 Base 空 scenario。
+- 第 170 轮只读/执行：本地 `leaderboard_0916`、`carla_garage`、`safedrive_vla` B2D、`PACR`、`interfuser` 的 `agent_wrapper*.py` + S7 rig JSON；新增 `test_s7_sensor_limits_cross_eval.py` + `S7_SENSOR_LIMITS_CROSS_EVAL.md`。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
