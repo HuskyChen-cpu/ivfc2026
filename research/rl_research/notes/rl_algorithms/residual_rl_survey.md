@@ -138,3 +138,10 @@ M2 的前置条件：CARLA+AutoMoT 闭环 adapter、GPU 串行窗口、reward/co
 - 但“SFT/BC base + residual”不是自动成立：本地 mock 上无惩罚/零初始化/PPO 都退化；小 α + L2 惩罚是当前唯一正结果（3 seeds，mean 81.7±1.6），平滑惩罚（74.7±3.2）、推理端 EMA（κ=.3 79.8）、filter-aware（κ=.5 78.4）和物理 jerk（γ=.05 81.0）都没有稳定收益。
 - IVFC 第一版应坚持：**冻结 base、零初始化、小 α、L2 幅度惩罚（平滑/EMA/filter-aware/jerk 默认关闭）、raw env 评估、base-only 对照、SafetyMonitor**；先在 mock 扩到 5 seeds/更多评估 episode，再考虑 CARLA 短闭环。
 - 不把 mock 数值外推 CARLA；不占 GPU、不接官方环境。
+
+
+## 8. 相关替代：DSRL（latent-noise steering，2025）
+
+- **DSRL**（Wagenmaker et al., CoRL 2025, arXiv:2506.15799）是 residual RL 的另一种“冻结 base + 小 RL 策略”思路：不改 diffusion/flow base 的权重，也不在动作空间加 residual，而是在 base 的**初始噪声空间 w** 上学 RL policy `π_W(s)`，通过确定性 DDIM/flow 采样 `a=π_dp^W(s,w)` 执行。
+- DSRL-NA 用 A-critic `Q_A(s,a)` + 蒸馏 W-critic `Q_W(s,w)` + latent actor，可吃 offline `(s,a,r,s')` 数据；Robomimic/Gym 5–10× 样本效率、OGBench 10 任务约半数 SOTA、真机 20%→90%、π0 3.3B 参数微调（50×32 action chunk）都验证；local multi-mode bandit smoke 把冻结 flow 的 good-mode success 从 .49 提到 1.00（见 `dsrl_survey.md`、`dsrl_noise_steer_smoke/`）。
+- 与 IVFC 关系：如果 AutoMoT/flow policy 暴露噪声接口且能确定性采样，DSRL 是“冻结 AutoMoT + 噪声空间 RL”的候选，比 additive residual 更保 BC 多峰；但同样缺 r16 reward、无 cost/shield、需要每步完整去噪推理、base 可能不可 steer、官方 repo 未检测到 license。仍排 P2/P3，第一版仍 residual PPO/SAC + 冻结 base + L2 penalty + shield。

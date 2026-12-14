@@ -192,6 +192,7 @@ envs/rl_smoke/bin/pip install stable-baselines3==2.9.2 gymnasium==0.29.1 tyro te
 | 2026-12-15 | `fql_qnorm_smoke` | FQL normalize_q_loss on multimodal bandit | 合成 10/3 | 10k transitions；50% good/50% bad；2,000 steps；flow_steps=10；3 seeds；alpha10/1 × qnorm | alpha10 baseline 500 .732/.911→2000 .607/.191；**alpha10 qnorm 1000 .703/.716、1500 .721/.869、2000 .657/.761**；Q 14–73→~1–2；alpha1 qnorm .596/.480 | 3 seeds ~70 s | `run.log` |
 | 2026-12-15 | `dqc_loss_smoke` | DQC chunk critic + partial critic distill + value + short-chunk flow loss on random tensors | 随机 10/3；h=10、ha=2 | 200 updates；batch256；2 critics；κ_d=.8、κ_b=.93 | finite；chunk .693、distill .539→.336、value .0138→.00091、flow 1.469→1.255；q_chunk .503→.487/q_act .473→.488/v .522→.485；0.50 s；非官方 JAX/非性能 | 0.50 s | `run.log` |
 | 2026-12-15 | `iqlearn_gridworld_smoke` | Tabular IQ-Learn offline Eq.12 on 5×5 GridWorld | 25 状态/4 动作；clean vs noisy eps=.1 | 400 eps ×12 步；2000 步；α=.5/1/5；3 seeds | IQ/BC success 均 1.0（24/24）；clean reward Pearson .84/AUC .99；noisy Pearson .30/AUC .83；goal_gap +.11–.49；11.09 s；非官方实现/非性能 | 11.09 s | `run.log` |
+| 2026-12-15 | `dsrl_noise_steer_smoke` | DSRL-NA latent-noise steering of frozen flow BC on multimodal bandit | 合成 10/3；noise 3D | 10k transitions；flow 1000 步 freeze；Q_A 1000 步；DSRL 1000 步；3 seeds | base flow success .490/MSE .980 → steered **1.000/MSE .026**；Q_A Spearman .981；actor \|w\| .882；14.15 s；非官方实现/非性能 | 14.15 s | `run.log` |
 | 2026-12-14 | `mb_mpc_mock` | MLP dynamics + random-shooting MPC | mock IVFC（10/3） | 32k transitions；H=3/N=128；10 episodes | base 80.3/6.23/.034；MPC 82.7/6.14/.053；10/10 arrival、0 off-road；val MSE .013；远低于 PPO 92.9 | ~10 s | `run.log` |
 | 2026-12-14 | `mb_mpc_cem_mock` | CEM vs random-shooting MPC | mock IVFC（10/3） | 32k transitions；H=3；10 episodes | base 80.3/random 82.7/CEM 83.2；lat .034/.053/.046；10/10 arrival、0 off-road；CEM 只 +0.5，仍远低于 PPO 92.9 | ~12.6 s | `run.log` |
 | 2026-12-14 | `mb_mpc_ensemble_mock` | 3-model bootstrap ensemble + CEM | mock IVFC（10/3） | 32k transitions；10 episodes | base 80.3/single 83.2/ens_mean 85.5/ens_pess 85.1；10/10 arrival、0 off-road；ensemble +2.3，pess 无收益，仍远低于 PPO 92.9 | ~46 s | `run.log` |
@@ -785,6 +786,10 @@ CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_
 
 # IQ-Learn tabular gridworld smoke（CPU；5×5；非官方实现）
 cd experiments/rl_algorithms/iqlearn_gridworld_smoke
+CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_envs/rl_smoke/bin/python run.py
+
+# DSRL latent-noise steering smoke（CPU；3 seeds；非官方实现）
+cd experiments/rl_algorithms/dsrl_noise_steer_smoke
 CUDA_VISIBLE_DEVICES="" /home/husky/IdeaProjects/ivfc2026_data/envs/rl_research_envs/rl_smoke/bin/python run.py
 
 # model-based MPC smoke（MLP dynamics + random shooting）

@@ -113,6 +113,14 @@
 - 本地 toy smoke（`experiments/rl_algorithms/iqlearn_gridworld_smoke/`）：5×5 tabular GridWorld，clean 专家 reward Pearson .84 / AUC .99 / goal_gap +.11–.16；noisy eps=.1 Pearson .30 / AUC .83 / gap +.38–.49；IQ 策略 24/24 到 goal（但 BC 也 24/24）；11.09 s CPU。**仅 toy，非官方实现，非 IVFC**。
 - 结论：IRL 不能直接解决 r16 —— 专家控制器不保证 IRL 假设下的最优、缺原始动作/dynamics、无碰撞/off-road 失败数据（不能生成 cost）、reward 仅排序可辨识且 dynamics-dependent；官方 IQ-Learn 许可限制；排 **P2/P3**，仅作 reward 诊断/辅助，不替代 cost 标签审计与 BC/PPO/SAC + shield 第一版。详见 `inverse_rl_reward_learning_survey.md`。
 
+## 5e. DSRL（latent-noise RL finetuning of diffusion/flow policies，补充 2026-12-15）
+
+- 论文：Wagenmaker et al., *Steering Your Diffusion Policy with Latent Space Reinforcement Learning*, **CoRL 2025**，arXiv:2506.15799；官方 `ajwagen/dsrl`（未检测到 LICENSE，依赖 DPPO/SB3 forks；π0 steering `lasgroup/swissai-dsrl`）。
+- 核心：冻结 diffusion/flow BC policy `π_dp^W(s,w)`（DDIM/flow 确定性），把初始噪声 `w` 当动作空间 → latent-action MDP `M^W`，用任意 RL 学 `π_W(s)`；只需 base forward、不改权重/不 BPTT。变体：DSRL-SAC（直接在噪声空间跑 SAC，需 online wrapper）；**DSRL-NA**（A-critic `Q_A(s,a)` + 蒸馏 W-critic `Q_W(s,w)←Q_A(s,π_dp^W(s,w))` + latent actor，可用 offline data，噪声 aliasing 提速，约 2× 样本效率优于 DSRL-SAC）。
+- 证据：Robomimic/Gym online 5 任务 5 seeds，near-optimal，≥5–10× 样本效率；OGBench 10 任务 offline 约半数 SOTA（scene-play 88 vs FQL 76、cube-double 53 vs FQL 36；但 antmaze-large 40 vs ReBRAC 91、cube-single 93 vs FQL 97、antmaze-giant/puzzle-3x3 0）；真机 Franka 单任务 2/10→9/10（~40 episodes）、WidowX 多任务 100–150 episodes 提升、π0 Libero ≈20→≈100%（~10k online samples）、真机 toaster 5/20→18/20 / spoon 15/20→19/20（~80/65 episodes）。
+- 本地 bandit smoke（`experiments/rl_algorithms/dsrl_noise_steer_smoke/`，3 seeds，CPU 14.15 s）：冻结 flow BC 50/50 good/bad，base success .490 → DSRL-NA noise steering **1.000**，MSE good .980→.026，Q_A Spearman .981；非官方实现/非性能。
+- 局限/IVFC：探索受 base policy 噪声空间限制（steerability 无法预知）；仍需 reward/online rollout；无 cost/shield 约束；需 AutoMoT 暴露确定性噪声接口并测 10Hz 推理延迟；r16 无 reward/transitions、无 CARLA；官方 license 不明。排 P2/P3，与 residual PPO/SAC 同预算对照后再定。详见 `dsrl_survey.md`。
+
 ## 6. 算法对比
 
 | 算法 | 是否查 OOD 动作 | 关键超参 | 数据要求 | 稳定性 | 离线-to-online | IVFC 优先级 |

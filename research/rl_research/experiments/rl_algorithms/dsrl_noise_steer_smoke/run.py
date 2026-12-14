@@ -201,7 +201,7 @@ def train_seed(seed):
 
     metrics = evaluate(flow, actor, q_a)
     wall = time.time() - t0
-    return metrics, float(loss_flow), float(loss_qa), float(loss_qw), float(loss_actor), wall
+    return metrics, float(loss_flow.detach()), float(loss_qa.detach()), float(loss_qw.detach()), float(loss_actor.detach()), wall
 
 
 def main():
@@ -209,7 +209,7 @@ def main():
     rows = []
     for seed in SEEDS:
         m, lf, lqa, lqw, la, wall = train_seed(seed)
-        rows.append(m)
+        rows.append(m + (wall,))
         print(f"DSRL_SMOKE seed={seed} flow_loss={lf:.4f} qa_loss={lqa:.4f} "
               f"qw_loss={lqw:.5f} actor_loss={la:.4f} "
               f"base_success={m[0]:.3f} steer_success={m[1]:.3f} "
