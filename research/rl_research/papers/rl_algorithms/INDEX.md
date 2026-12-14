@@ -125,6 +125,18 @@
 | P2 | C51: A Distributional Perspective on RL | https://arxiv.org/abs/1707.06887 | d3rlpy/CleanRL 等 | ICML 2017；categorical 回报分布；基础分布 RL |
 | P3 | Efficient Risk-Averse RL / Optimistic CVaR | https://arxiv.org/abs/2205.05138 / https://arxiv.org/abs/1911.01546 | 无统一官方库 | 2022/AAAI 2020；风险厌恶/CVaR 探索参考 |
 
+## 5e. 偏好学习 / PbRL（补充 2026-12-15）
+
+| 优先级 | 论文 | 链接 | 代码/实现 | 备注 |
+|---|---|---|---|---|
+| P3 | Deep RL from Human Preferences | https://arxiv.org/abs/1706.03741 | 无统一官方库 | NeurIPS 2017；轨迹段 pairwise BT reward model + RL + active query；PbRL 基础 |
+| P3 | PEBBLE: Feedback-Efficient Interactive RL via Relabeling Experience and Unsupervised Pre-training | https://arxiv.org/abs/2106.05091 | 官方代码；依赖较复杂 | ICML 2021；active query + reward model 更新后 relabel replay + 无监督探索预训练；实时 human feedback 防 reward exploitation |
+| P3 | IPL: Inverse Preference Learning (Preference-based RL without a Reward Function) | https://arxiv.org/abs/2305.15363 | 官方代码 | NeurIPS 2023（Hejna/Sadigh）；离线 PbRL；Q 直接学偏好，无显式 reward model；参数更少 |
+| P3 | DPO: Direct Preference Optimization | https://arxiv.org/abs/2305.18290 | 多个 LLM 库 | NeurIPS 2023；偏好对直接优化策略（vs ref log-ratio），无需显式 RM；LLM 对齐为主 |
+| P3 | IPO: A General Theoretical Paradigm for Human Preferences | https://arxiv.org/abs/2310.12036 | 多个 LLM 库 | 2023；离线偏好优化理论范式；处理确定性偏好/过拟合 |
+| P3 | InstructGPT / RLHF: Training Language Models to Follow Instructions with Human Feedback | https://arxiv.org/abs/2203.02155 | OpenAI 未开源 | NeurIPS 2022；SFT→RM→PPO+KL 经典 RLHF 流程 |
+| P3 | APReL: Active Preference-based Reward Learning library | https://arxiv.org/abs/2108.07259 | 官方库 | 主动偏好查询/reward learning 工具参考 |
+
 ## 6. CARLA / 自动驾驶
 
 | 优先级 | 论文/项目 | 链接 | 代码 | 备注 |
@@ -146,6 +158,7 @@
 7. 轨迹生成/规划（Trajectory Transformer / Diffuser / Decision Diffuser）只做 tiny 重建/延迟探针，不直接上 CARLA；
 8. HRL 先做“规则高层 + 固定低层”的 mock 对照，再考虑 HIRO/Option-Critic；离线 goal-conditioned 层次 RL 可看 HIQL（arXiv:2307.11949，reward-free/action-free value + 子目标 AWR），但需动作标签/确定性 dynamics。
 9. 风险敏感/舒适尾部评估可看 `risk_sensitive_rl_survey.md`（CVaR policy / 分布 critic QR-DQN/IQN/DSAC/TQC）；先用于 cost CVaR/p95 评估与 P2/P3 小实验，不替代 hard cap/early/shield。
+10. 偏好学习/reward model 可看 `preference_based_rl_survey.md`（Christiano/PEBBLE/IPL/DPO）；只作未来舒适性偏好/P3，不替代 cost/failure 数据与 shield。
 
 ## 8. 备注
 

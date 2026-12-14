@@ -1,5 +1,9 @@
 # 逆强化学习 / 奖励学习 survey（IRL，2026-12-15 补充）
 
+## 0. 相关补充：偏好学习
+
+- 另一条 reward learning 路线是 **preference-based RL / RLHF**（Christiano 2017、PEBBLE 2021、IPL 2023、DPO/IPO 2023）：不要求逐 step reward 或 expert action，而是从轨迹段 pairwise 偏好学 reward/策略；本地合成 reward-model smoke 显示 clean 可恢复特征权重、系统性 comfort bias 20% 会把 comfort 权重 .4→.81、regret 升 22×。详见 `preference_based_rl_survey.md`、`preference_reward_model_smoke/`。与 IRL 一样，偏好数据也不能凭空提供缺失的 collision/off-road cost 标签。
+
 ## 1. 范围与元信息
 
 **为什么现在看 IRL**：r16 的主要阻塞之一是缺少可靠的 reward/collision/cost 标签（离线 RL、离线 model-based、离线 safe RL 都被卡住）。IRL 试图**从专家轨迹反推一个能解释专家行为的奖励函数**，理论上可以把“专家数据”转成 reward 代理，再送入离线 RL / 评估。本 survey 聚焦：

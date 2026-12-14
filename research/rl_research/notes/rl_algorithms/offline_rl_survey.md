@@ -128,6 +128,13 @@
 - 证据（8 seeds）：AntMaze-large-diverse **88.2±5.3**（GCBC 20.2/GC-IQL 50.7/GC-POR 49.0）、Ultra-diverse 52.9±17.4、Kitchen-mixed 67.7±6.8、CALVIN 43.8±39.5；pixel Procgen-500 test 64.5、Visual AntMaze navigate 45.7、Roboverse 61.5；**仅 25% 轨迹带动作标签**仍接近 full（AntMaze-large 88.9 vs 88.2、CALVIN 35.8 vs 43.8）并超过 full 的 GC-IQL/GC-POR；没有 goal representation 时 Kitchen/CALVIN 明显降（46.3/36.8/23.4）。
 - 限制/IVFC：action-free IQL 仅确定性 dynamics 无偏，随机/部分可观测会过估；low-level 仍需动作标签（r16 无原始动作，需逆动力学/代理）；goal/subgoal 在驾驶中要定义（route终点/waypoint/停止线）、10Hz 下 k=25=2.5s；无 reward/cost/shield/driving；r16 数据远端不可用。本地 random-tensor loss smoke（`experiments/rl_algorithms/hiql_loss_smoke/`）：value .098→.041、high AWR 1.478→.116、low AWR 1.128→.944，finite，0.54 s；仅链路、非官方 JAX。**P2/P3 离线 GCRL 候选**，不能直接上 CARLA。详见 `hiql_survey.md`。
 
+## 5g. 偏好强化学习 / PbRL（补充 2026-12-15）
+
+- 论文/方法：Christiano et al. *Deep RL from Human Preferences*（NeurIPS 2017，arXiv:1706.03741，轨迹段 pairwise BT reward model + RL）；**PEBBLE**（Lee/Smith/Abbeel，ICML 2021，arXiv:2106.05091，active query + reward model relabel replay + 无监督探索预训练）；**IPL**（Hejna/Sadigh，NeurIPS 2023，arXiv:2305.15363，离线 PbRL 无显式 reward，直接 Q）；**DPO**（arXiv:2305.18290）/IPO（arXiv:2310.12036）离线偏好优化（LLM 对齐为主）；RLHF/InstructGPT（arXiv:2203.02155）背景。
+- 关键：BT `P(i≻j)=σ(R_i-R_j)`，reward 只排序/单调变换可辨识；对称标签噪声主要衰减尺度，**系统性标注 bias** 会扭曲 reward 结构；reward hacking/overoptimization；query 成本/离线覆盖；无失败/负样本数据就学不到 collision/off-road cost。
+- 本地 smoke（`experiments/rl_algorithms/preference_reward_model_smoke/`，3 seeds，CPU 4.24 s）：4 维合成特征隐藏 reward 权重 [1,.4,.8,.3]；clean pair_acc .998/Pearson .999/regret .0006；symmetric flip .2 pair_acc .983/Pearson .994/regret .0018；**comfort bias .2 pair_acc .934/Pearson .966/regret .0130，comfort 权重 .40→.81**；仅 reward model，不是 PbRL 策略训练/性能。
+- IVFC：P3 研究候选，适合未来舒适/风格偏好 reward（需人类/规则偏好数据），不能替代 failure/cost 数据与 shield；r16 无偏好标签/原始动作/CARLA；第一版仍手工 reward + cost critic + shield。详见 `preference_based_rl_survey.md`。
+
 ## 6. 算法对比
 
 | 算法 | 是否查 OOD 动作 | 关键超参 | 数据要求 | 稳定性 | 离线-to-online | IVFC 优先级 |
