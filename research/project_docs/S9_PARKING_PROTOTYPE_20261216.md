@@ -189,3 +189,26 @@
   holding；
 - `test_s9_controller_sim.py` 新增 holding 全程真实 bay 边界四角包含断言；
   全量单测 194 passed；r49 真实 pilot 进行中。
+
+### r49 全流程通过（`r21_6ch_10case_20261216T052438`，`S9-0006` PASS）
+
+- 镜像 `myteam/model:remote-v4-6ch-r49-s9`，`IVFC_PARKING_ASSIST=1`；
+  suite 汇总：`passed=True, driving=passed, collision=0.0,
+  route_completion=100.0, steps=1610, wall_s=1106.55, reason=ok`。
+- 官方 evaluator：`GLOBAL RESULT SUCCESS`；逐项 SUCCESS：
+  `RouteCompletionTest=100`、`OutsideRouteLanesTest=0`、`CollisionTest=0`、
+  `RunningRedLight/Stop=0`、`MinSpeedTest=100`、`InRouteTest=0`、
+  `AgentBlockedTest=0`、`S9MultiBayParking`（actual 4.65s hold）、
+  全部 `S9Collision_*`=0；日志含 `S9 MULTIBAY: complete vehicle safely
+  stopped in B02`，无 `S9 RANDOM CONTACT`。
+- 关键实测数据：
+  - 检测 bay `s=37.52,l=2.98,gap=9.5,obstacles=3`（与 r46-r48 一致）；
+  - holding 进入 t=58.94s（泊车完成后 `_park_box_safe` 直接通过，aligning
+    仅0.25s）；全包围盒 B02 内实测裕量：纵向 1.97m、横向 0.06m；
+  - 全程车身角点相对 bay 中心横向范围 `min=-5.278, max=1.112m`
+    （外侧边界 +1.22，余量约 0.108m；via override 检查 0 违规）；
+  - 与停放车辆 OBB 最小净距 0.398m（>0，`S9Collision_*` 全 0）；
+  - exit planner 在 t=62.34s 启动一次成功，`exiting` 沿细网格路径完成并
+    `resume_lane` 达到 recovery 条件（任务于 t≈88-89s 结束）。
+- 结论：S9（多车位故障停靠+恢复）已在真实 CARLA Town03 L2 闭环通过；
+  easy5/S6 回归保持不变（S9 仅在 S9 task 启用）。
