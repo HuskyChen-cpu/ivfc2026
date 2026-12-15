@@ -306,8 +306,18 @@
   竖向车道点云识别 ≥8.5m 空闲 bay（seated separator 车中心间距约13m，
   空 bay 间隔9.4m，已占 bay 中间多一辆车），在低速下平滑并入 shoulder
   并精确停在 bay 中心；停稳 3s 后等待故障满 12s/阶段 healthy_recovery，
-  再并入 approach lane 并前进超过 bay.x_max+3 完成。仍需实现状态机与
-  bay 点云检测/泊入控制，尚未落地。
+  再并入 approach lane 并前进超过 bay.x_max+3 完成。
+  **2026-12-16 r49 已真实闭环 PASS**：`S9ParkingController` 状态机
+  （`waiting→bay_search→approach→parking→aligning→holding→exiting→resume_lane`）
+  + 相机冻结确认 `PerceptionFreezeMonitor` + LiDAR bay 检测（`bay s=37.52,
+  l=2.98,gap=9.5,obstacles=3`）+ 前方 staging 解析倒车 S 弯入口（完整车身
+  角点 `ymax≈1.112`，外侧 kerb 边界 +1.22，余量 0.108m）+ `_park_box_safe`
+  全包围盒车内安全门控（holding 时 B02 横向裕量 0.06m、纵向1.97m、与停放车
+  最小净距0.398m）+ 细网格出口 planner；官方 evaluator 全部 SUCCESS：
+  `RouteCompletion=100, OutsideRouteLanes=0, Collision=0, S9MultiBayParking
+  SUCCESS(4.65s), all S9Collision_*=0`，运行
+  `r21_6ch_10case_20261216T052438`（镜像 `remote-v4-6ch-r49-s9`，
+  wall 1106.5s/1610 steps）。
 - **泊入几何难点**：bay 长 9m、Lincoln 长 4.9m、宽 2.13m，而 bay 横向
   仅 2.425m（全包围盒要求中心 y∈[2.839,3.136]，容差 ±0.148m）；并行
   停车带两边均有 parked separator/occupied 车（车长 3.7m，合法 bay 前后
@@ -340,3 +350,8 @@
 - S6 r35/r37/r38/r39/r40（heading/lookahead/GNSS offset 迭代，前几轮失败）：
   `.../r21_6ch_10case_20261215T225653/`、`230633/`、`232149/`、
   `233253/`、`234559/`、`235121/`（其中 r41 为最终 PASS）
+- S9 r43-r48 调试与 r49 最终 **PASS**：
+  `.../r21_6ch_10case_20261216T035440/`、`040720/`、`050811/`、
+  `052438/`（详见 `S9_PARKING_PROTOTYPE_20261216.md`）
+- S6/r42 官方镜像与 easy5/S6 回归：
+  `.../r21_6ch_10case_20261216T020547/`、`025001/`、`032121/`
