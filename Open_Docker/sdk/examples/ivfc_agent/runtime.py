@@ -700,6 +700,39 @@ class DrivingAgent:
         except Exception:  # noqa: BLE001 - telemetry must never break control
             return None, None
 
+    def _parking_route_steer(self, ego) -> float | None:
+        """Short-lookahead path tracking for the rebuilt Scene6 bay route."""
+        try:
+            world = getattr(self.route, 'world', None)
+            arc = getattr(self.route, 'arc', None)
+            yaws = getattr(self.route, 'world_yaw', None)
+            if (world is None or arc is None or len(world) < 2
+                    or len(arc) != len(world)):
+                return None
+            proj = self.route.project_world(float(ego.x), float(ego.y))
+            if proj is None:
+                return None
+            s_target = min(float(self.route.route_length),
+                           float(proj.s) + 2.2)
+            idx = int(np.searchsorted(arc, s_target, side='right') - 1)
+            idx = max(0, min(idx, len(world) - 2))
+            span = max(1e-6, float(arc[idx + 1] - arc[idx]))
+            ratio = max(0.0, min(1.0, (s_target - float(arc[idx])) / span))
+            px = float(world[idx][0] + ratio * (world[idx + 1][0] - world[idx][0]))
+            py = float(world[idx][1] + ratio * (world[idx + 1][1] - world[idx][1]))
+            yaw = float(ego.yaw)
+            dx, dy = px - float(ego.x), py - float(ego.y)
+            fwd = dx * math.cos(yaw) + dy * math.sin(yaw)
+            lat = -dx * math.sin(yaw) + dy * math.cos(yaw)
+            bearing = math.atan2(lat, max(fwd, 0.20))
+            tyaw = float(yaws[min(idx + 1, len(yaws) - 1)]) \
+                if yaws is not None and len(yaws) else float(proj.tangent_yaw)
+            yaw_err = (tyaw - yaw + math.pi) % (2.0 * math.pi) - math.pi
+            steer = 1.15 * bearing + 0.9 * yaw_err
+            return float(max(-0.45, min(0.45, steer)))
+        except Exception:
+            return None
+
     @staticmethod
     def _parking_destination_key(task: Any) -> tuple[float, float] | None:
         if not isinstance(task, dict):
@@ -1138,12 +1171,15 @@ class DrivingAgent:
                         park_task, ego)
                     target_yaw = (float(self.route.world_yaw[-1])
                                   if self.route.world_yaw.size else float(ego.yaw))
+                    route_steer = (self._parking_route_steer(ego)
+                                   if route_follow else None)
                     control = self._parking_assist.apply(
                         control, park_task,
                         (float(ego.x), float(ego.y), float(ego.yaw)),
                         target_yaw, float(getattr(ego, 'speed', 0.0) or 0.0),
                         telemetry.get('safety_layer'),
-                        route_follow=route_follow)
+                        route_follow=route_follow,
+                        route_steer=route_steer)
                     telemetry['parking_assist'] = \
                         self._parking_assist.last_telemetry
                     self._log_parking_assist_decision(request, obs, telemetry)

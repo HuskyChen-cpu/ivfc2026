@@ -279,9 +279,9 @@ class TestRuntimeContract(unittest.TestCase):
         control = agent.run_step(request)
         self.assertEqual(agent._parking_route_key, (50.0, 5.0))
         self.assertGreater(agent.route.route_length, 40.0)
-        end = agent.route.world[-1]
-        self.assertLessEqual(((end[0] - 50.0) ** 2
-                              + (end[1] - 5.0) ** 2) ** 0.5, 0.8)
+        dmin = min(((p[0] - 50.0) ** 2 + (p[1] - 5.0) ** 2) ** 0.5
+                   for p in agent.route.world)
+        self.assertLessEqual(dmin, 0.7)
         self.assertEqual(set(control), {'throttle', 'brake', 'steer',
                                         'reverse', 'hand_brake'})
         agent.close()

@@ -82,6 +82,7 @@ class ParkingAssist:
         safety: dict | None = None,
         *,
         route_follow: bool = False,
+        route_steer: float | None = None,
     ) -> dict:
         cfg = self.config
         try:
@@ -130,7 +131,7 @@ class ParkingAssist:
                 # keep the controller's route-following steer and slow/stop
                 # by 2-D distance to the instructed destination.  Direct
                 # steering from 25 m would cut across parked boundary cars.
-                inside = (distance <= 0.78
+                inside = (distance <= 0.70
                           and abs(yaw_err) <= math.radians(cfg.stop_yaw_deg))
                 if inside:
                     out['throttle'] = 0.0
@@ -140,25 +141,28 @@ class ParkingAssist:
                     out['hand_brake'] = False
                     reason = 'parked'
                 else:
-                    out['steer'] = max(-0.8, min(
-                        0.8, float(control.get('steer', 0.0) or 0.0)))
+                    if (route_steer is not None
+                            and math.isfinite(float(route_steer))):
+                        steer = float(route_steer)
+                    else:
+                        steer = float(control.get('steer', 0.0) or 0.0)
+                    out['steer'] = max(-0.8, min(0.8, steer))
                     # Cruise down the open lane at a useful speed, then
-                    # taper smoothly for the parallel merge/stop.  The old
-                    # 1.2 m/s cap + weak P throttle settled at ~0.85 m/s and
-                    # risked the Scene6 route timeout.
-                    desired = min(2.2, max(0.35, 0.35 * (distance - 0.5)))
-                    if speed < desired - 0.05:
+                    # taper smoothly for the parallel merge/stop.  Stronger
+                    # low-speed throttle avoids the weak P-law limit cycle.
+                    desired = min(2.2, max(0.25, 0.42 * (distance - 0.45)))
+                    if speed < desired - 0.08:
                         out['throttle'] = max(0.0, min(
-                            0.65, 0.12 + 0.16 * desired
-                            + 0.35 * (desired - speed)))
+                            0.75, 0.22 + 0.18 * desired
+                            + 0.55 * (desired - speed)))
                         out['brake'] = 0.0
-                    elif speed > desired + 0.05:
+                    elif speed > desired + 0.20:
                         out['throttle'] = 0.0
                         out['brake'] = min(
-                            1.0, max(0.12, 0.2 + 0.8 * (speed - desired)))
+                            0.8, max(0.15, 0.15 + 0.8 * (speed - desired)))
                     else:
                         out['throttle'] = max(0.0, min(
-                            0.55, 0.12 + 0.16 * desired))
+                            0.55, 0.18 + 0.14 * desired))
                         out['brake'] = 0.0
                     out['reverse'] = False
                     out['hand_brake'] = False

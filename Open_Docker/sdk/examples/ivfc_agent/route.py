@@ -263,7 +263,8 @@ class RouteTracker:
         dest_z: float,
         ego_x: float,
         ego_y: float,
-        stop_margin_m: float = 0.60,
+        stop_margin_m: float = 0.40,
+        straight_overshoot_m: float = 1.5,
         step_m: float = 0.5,
     ) -> 'RouteTracker | None':
         """Extend/rebuild the route from the current ego projection to a
@@ -333,23 +334,22 @@ class RouteTracker:
                              int(self.world.shape[0]) - 1))
             prefix = self.world[:idx].copy()
             new_world = [tuple(map(float, p)) for p in prefix]
-            z_ref = float(self.world[0, 1]) * 0.0
-            z_prev = float(dest_z) if math.isfinite(float(dest_z)) else 0.0
-            if new_world:
-                # Small z slope from route start is irrelevant for 2-D
-                # projection; keep destination z at the extension end.
-                pass
-            n_steps = max(1, int(math.ceil(along / max(0.1, float(step_m)))))
+            total_len = along + max(0.0, float(straight_overshoot_m))
+            n_steps = max(1, int(math.ceil(total_len / max(0.1, float(step_m)))))
             path_xy = []
             for k in range(n_steps + 1):
-                s = along * k / n_steps
-                a = _alpha(s)
+                s = total_len * k / n_steps
+                s_path = min(s, along)
+                a = _alpha(s_path)
                 px = proj.x + fx * s + lat_x * a
                 py = proj.y + fy * s + lat_y * a
-                if k == n_steps:
-                    # Exact stop point for numerical determinism.
-                    px = dest_x - ux * stop_shift
-                    py = dest_y - uy * stop_shift
+                if abs(s_path - along) < 1e-6:
+                    # Exact abeam point for numerical determinism, then
+                    # continue straight along the bay heading so short
+                    # look-ahead controllers settle parallel to the bay.
+                    extra = max(0.0, s - along)
+                    px = dest_x - ux * stop_shift + fx * extra
+                    py = dest_y - uy * stop_shift + fy * extra
                 path_xy.append((px, py))
             # Avoid zero-length segment between prefix end and path start.
             for px, py in path_xy:

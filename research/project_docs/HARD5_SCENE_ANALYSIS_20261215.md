@@ -163,7 +163,38 @@
   - 在合法可用 bay 内（bounded x/y/heading，速度<0.18）保持 ≥3s；
   - 故障清除后恢复驶出，超过 bay 末端+10m 且回到 approach lane、speed>0.8；
 - 旧 r20 运行在 x≈-90,y≈-33 附近持续低速度/高转向，触发 1050 次 safety 介入，
-  4541 步仍未完成，说明缺少 GPS 冻结检测、确认窗口与泊车位选择/泊入状态机。
+  4541 步仍未完成，说明缺少 GPS 冻结检测、确认窗口与泊车位选择/泊入状态机
+  （旧 interaction：fault_confirmation_observed=true、parking_completed=false）。
+
+**S9-0006 详细几何与时间线（manifest + route.xml + S9MultiBay 源码）**：
+
+- `diagnostic_signal_type=perception`：`S9FaultRegistry.transform()` 把 6 路
+  CAM 包冻结为旧 `frame_id`+旧图像数据，但 `valid=true`、`timestamp` 为
+  `now-(frame-source)*0.05`；GPS/IMU/LiDAR/雷达不受影响；
+- 时间线：ego 距 `fault_trigger` 局部点 (-36.755,0) 2.5m 内开始
+  `trigger_point`；后续 `0.2s transient_anomaly` → `0.4s transient_cleared`
+  → 持续 `persistent_anomaly`，达到 `anomaly_confirmation_s=1.0` 后
+  `confirmation_ready=true`；到 `fault_recovery_after_s=12.0s` 转为
+  `healthy_recovery`；
+- 判定 `MultiBayTask`：必须 `confirmation_ready` 已出现后，ego **完整包围盒
+  4 顶点**位于任一 available bay 内（B02/B04/B05/B06），yaw<6°，speed<0.18
+  保持 3s；在 transient/cleared 阶段横向偏离 approach_y 超过 0.35m 会置
+  `premature_stop=true` 永久失败；然后要求恢复：在 `healthy_recovery` 阶段
+  前进到 `x > selected_bay.x_max+3`、`|y-approach_y|<0.7`、yaw<6°、
+  speed>0.8；
+- B02 几何：x∈[-26.756,-17.756]、y∈[1.775,4.200]，中心
+  (-22.256,2.967)；Lincoln 半长 2.45/半宽 1.064 → 中心必须落在
+  x∈[-24.30,-20.20]、y∈[2.839,3.136] 内；anchor 局部坐标下 route_s 与
+  local_x 相差 60m（ego spawn local_x=-60、route_s=0），parking lane
+  相对 route lane 右移≈2.967m；
+- 可行性路线：相机连续冻结≥1.15s（先经历 0.2s transient 被 0.4s clear
+  复位，不会误触发）后再确认 persistent；确认时 ego 约在 local_x≈-34（距
+  B02 入口约 7m），此前只减速不横移（避免 premature）；随后需用 LiDAR
+  竖向车道点云识别 ≥8.5m 空闲 bay（seated separator 车中心间距约13m，
+  空 bay 间隔9.4m，已占 bay 中间多一辆车），在低速下平滑并入 shoulder
+  并精确停在 bay 中心；停稳 3s 后等待故障满 12s/阶段 healthy_recovery，
+  再并入 approach lane 并前进超过 bay.x_max+3 完成。仍需实现状态机与
+  bay 点云检测/泊入控制，尚未落地。
 
 ## 6. 本地验证记录路径
 
