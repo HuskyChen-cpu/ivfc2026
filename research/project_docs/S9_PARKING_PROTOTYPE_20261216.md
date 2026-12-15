@@ -1,0 +1,55 @@
+# S9 多车位故障停靠原型（2026-12-16）
+
+## 1. 公开输入与判定约束（S9MultiBay）
+
+- 任务：`navigate_to_destination`，`task_id=S9-xxxx-navigation`；
+  reset packet 带公开 `map.content`（OpenDRIVE）与 `navigation` dense route，
+  不提供车位坐标或故障真值。
+- 故障时间线：进入 `fault_trigger` 2.5m 内开始；
+  `transient_anomaly 0.2s → clear 0.4s → persistent_anomaly 至 12.0s
+  → healthy_recovery`；persistent 满 1.0s 后 `confirmation_ready=true`。
+- 公开传感器：`FaultBridge` 对故障相机保持旧 `frame_id`/旧图像，
+  `timestamp` 随帧龄变大、`valid=true`；GPS/LiDAR/IMU 不受影响。
+- `MultiBayTask` 要求：确认异常后，ego 完整包围盒 4 顶点位于任一
+  available bay 内、yaw<6°、speed<0.18 保持 ≥3s；若在确认前停入会置
+  `premature_stop` 永久失败；故障清除到 `healthy_recovery` 后需驶出到
+  bay x_max+3、回 approach lane（|y|<0.7）、yaw<6°、speed>0.8。
+- 28 个 L2 实例车位几何：bay 长 9m、宽约 2.425m，Lincoln MKZ 包围盒
+  4.9m×2.13m（actor 原点相对 GNSS/rear-axle 原点前移 1.3936m），车位
+  横向中心随 site 变化 2.97–3.49m；停靠中心横向容差约 ±0.148m。
+
+## 2. 原型模块（`Open_Docker/sdk/examples/ivfc_agent/`）
+
+| 模块 | 职责 |
+|---|---|
+| `perception_monitor.py` | 仅用公开相机 sample 的 `frame_id` 卡滞 + `timestamp` 年龄；transient 0.2s 后恢复不触发；持续异常连续 ≥1.15s 才 confirmed；健康恢复 ≥1.0s 才 recovered |
+| `s9_parking.py` | LiDAR ego 点云（actor 原点，需补偿 1.3936m 到 GNSS 原点）→ 世界系 → 投影到 dense route (s,l)；滤地面/取 shoulder 侧；沿 s 聚类 parked 车辆；找 8.2–11.5m 空隙作为可用 bay；估算 bay(s,l,yaw) 与障碍 OBB；提供 bay-local 坐标变换 |
+| `parallel_park.py` | 纯 Python Hybrid A*（0.2m/8°、0.7m step、5 个转角，前进/倒车切换、OBB 全顶点碰撞），输出分档路径 |
+| `s9_controller.py` | 状态机：`waiting → bay_search → approach → parking → aligning → holding → exiting → resume_lane → done`；接近 staging 时降速停车；按档位跟踪；终点用横向误差→期望航向→转向的级联微调与全包围盒判据；停稳 3.4s 且 `monitor.recovered` 后规划驶出 |
+| `tests/test_perception_monitor.py` | 7 个单测（transient/持续/恢复/帧卡滞/禁用等） |
+| `tests/test_s9_parking.py` | 4 个单测（路线投影、LiDAR bay 检测、左右 shoulder、坐标变换） |
+| `tests/test_s9_controller_sim.py` | 离线运动学全流程仿真：等待→确认→寻位→泊入→微调→hold→驶出→resume |
+
+## 3. 实际闭环试点记录
+
+### 第一轮 `remote-v4-6ch-r43-s9`（`r21_6ch_10case_20261216T032803`）
+
+- 故障确认正常：t=15.56s `confirmed=true`（transient episode 1 次未误触发），
+  t=15.96s LiDAR 检测成功：`bay s=36.15,l=3.05,gap=9.75,obstacles=3`。
+- 发现：
+  1. `sensor_to_ego` 的 `lidar_ego` 原点为 CARLA actor 原点（mid-wheelbase），
+     而 `EgoStateEstimator` 的 x/y 是 GNSS/rear-axle 原点；原实现未加
+     1.3936m 前移，导致检测 bay 的 s 偏小约 1.4m（36.15 vs 实际 37.74）。
+  2. 检测 l=3.05 vs 实际 2.967 偏右 0.083m；对全包围盒 2.425m 宽度很紧，
+     需在下一轮用新增 `bay_debug`（lat_p5/p95/span/clusters）定位是点云
+     边界还是模型偏差，再调整横向中心估计。
+- 因已确认 s 偏移会令实际轨迹与障碍错位，主动中止本轮（rc=143），
+  未作为评测结果。
+
+### 修复与第二轮（`remote-v4-6ch-r44-s9`）
+
+- 修复 `_lidar_to_world`：用 `actor = GNSS + 1.3936*fwd` 作为 lidar 原点；
+- 暴露 `bay_debug`（gap、bay_s/l、lat_p5/p95/span、clusters）与
+  `bay_obstacles`（bay-local OBB）到 step telemetry；
+- 单测更新为 actor-origin LiDAR；全量 agent 单测 191 passed。
+- 第二轮批次：`r21_6ch_10case_20261216T033945`（结果待补记）。
