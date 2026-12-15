@@ -194,6 +194,7 @@ class AsyncPolicy:
                 telemetry['direct_control_stale'] = True
                 telemetry['direct_control_age_s'] = float(age)
             control = sanitize_control(direct)
+            telemetry['control_mode'] = 'direct_control'
         else:
             # 横向控制路线来源：model=模型预测 route（旧行为），
             # global=官方 dense route（直接压全局横向误差，防右漂/越车道）。
@@ -214,6 +215,9 @@ class AsyncPolicy:
             telemetry['steer_route_mode'] = mode
             control = self.controller.control(steer_route, traj_cur,
                                               float(ego.speed), dt)
+            telemetry['control_mode'] = 'trajectory_controller'
+            telemetry['controller_decision'] = dict(
+                getattr(self.controller, 'last_decision', {}) or {})
         # 安全决策统一由 runtime 的 SafetyLayer 执行；policy 只负责控制，
         # 避免 SafetyMonitor / SafetyLayer 两层重复刹车与 already_braking 冲突。
         return sanitize_control(control), telemetry

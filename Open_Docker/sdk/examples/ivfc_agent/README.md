@@ -179,6 +179,17 @@ sdk/server.py::close
 - 单层 `SafetyLayer`：GPS/预测有效性、TTC/AEB、前向走廊、停车让位。
 - 自车足迹门限：`min_forward_distance=2.465m`，距离按“保险杠前 gap”计算。
 - `safety_trace.jsonl`：逐帧 decision/shadow，不参与控制。
+- `agent_events.jsonl` 的 `type=decision`：所有模块判定日志（`source` 为
+  `policy` / `controller` / `safety_layer` / `parking_escape` /
+  `construction_detour` / `parking_assist` / `runtime`），均带
+  `frame_id`、`simulation_time`、`decision`、`reason` 等字段，并同步打印
+  `[decision] frame=... source=... decision=...` 控制台摘要。
+  例如卡死/蠕动：`frame 3328 stuck_detected` → `frame 3329 creep_start` →
+  `frame 3343 creep_end`。
+- `IVFC_STUCK_REQUIRE_BLOCKAGE=1`（默认）：`ParkingEscape` 只有在存在静态
+  前向障碍或控制确有油门请求时才允许卡死蠕动；红灯/停车让行等无静态障碍
+  的纯刹车等待只记录 `stuck_detected`（`allow_creep=false`）和
+  `creep_suppressed`，不误触发蠕动。设为 `0` 可回退旧的纯速度判定。
 - `IVFC_STEER_ROUTE_MODE=global`：横向参考官方 dense route。
 
 ### 已删除
@@ -214,6 +225,7 @@ sdk/server.py::close
 | `IVFC_FRONT_OBSTACLE_DISTANCE` | 2.5 | 前向走廊阈值 |
 | `IVFC_OFFICIAL_SPEED_LIMIT` | 1 | 官方 35km/h 限速；0 仅用于 A/B |
 | `IVFC_STEER_ROUTE_MODE` | model | `global` 用官方 dense route 横向参考 |
+| `IVFC_STUCK_REQUIRE_BLOCKAGE` | 1 | 1=无静态障碍/无油门请求时不蠕动（防红灯误判）；0=旧行为 |
 | `IVFC_AUTOPILOT_COLLECT` | 环境侧 | `0` 走官方 `RemoteAgent` 评测，`1` 为采集 |
 | `IVFC_BEV_ENCODER_DIR` | 空 | 6ch 时 `ivfc_bev_adapter.py` 目录 |
 

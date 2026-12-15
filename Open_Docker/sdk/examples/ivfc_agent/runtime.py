@@ -209,6 +209,7 @@ class DrivingAgent:
         self.backend = None
         self.policy = None
         self.safety_layer = None
+        self._decision_states = {}
 
     @staticmethod
     def _task_snapshot(task: Any) -> str | None:
@@ -247,6 +248,9 @@ class DrivingAgent:
                     'frame_id': request.get('frame_id', self.frame_idx),
                     'count': self._task_change_count,
                 })
+            self._emit_decision(request, 'runtime', 'task_change',
+                                count=self._task_change_count,
+                                task=request.get('task'))
         self._last_task_snapshot = snapshot
 
     # ------------------------------------------------------------------
@@ -310,6 +314,7 @@ class DrivingAgent:
         self.policy = None
         self.safety_layer = None
         self.logger = None
+        self._decision_states = {}
 
     def _init_perception(self, request: dict) -> None:
         """建立与场景无关的感知、路线、BEV 和控制器组件。"""
@@ -465,6 +470,265 @@ class DrivingAgent:
         )
 
     # ------------------------------------------------------------------
+    # Decision logging（所有模块判定统一写 type=decision 事件）
+    # ------------------------------------------------------------------
+    def _emit_decision(self, request: dict, source: str, decision: str,
+                       obs: Observation | None = None, **fields: Any) -> None:
+        """写一条结构化判定日志到 agent_events.jsonl，并打印一行控制台摘要。"""
+        try:
+            frame_id = int(request.get('frame_id', self.frame_idx)) \
+                if isinstance(request, dict) else int(self.frame_idx)
+            sim_time = request.get('simulation_time') \
+                if isinstance(request, dict) else None
+            if sim_time is None and obs is not None:
+                sim_time = getattr(obs, 'simulation_time', None)
+            try:
+                sim_time = float(sim_time) if sim_time is not None else None
+            except (TypeError, ValueError):
+                sim_time = None
+            event = {
+                'type': 'decision',
+                'source': str(source),
+                'decision': str(decision),
+                'frame_id': frame_id,
+                'simulation_time': sim_time,
+                'step_index': int(self.step_index),
+            }
+            event.update(fields)
+            if self.logger is not None:
+                self.logger.write(event)
+            keys = ('reason', 'stuck_frames', 'threshold', 'allow_creep',
+                    'speed', 'target_speed', 'throttle', 'brake', 'frames',
+                    'mode', 'active', 'attempt', 'obstacle_distance', 'ttc',
+                    'obstacle_kind', 'parking_active', 'offset', 'reason')
+            parts = []
+            for key in keys:
+                if key not in fields or key in ('reason',) and key in parts:
+                    continue
+                value = fields.get(key)
+                if value is None or value == '':
+                    continue
+                if isinstance(value, float):
+                    value = round(value, 3)
+                item = '%s=%s' % (key, value)
+                if item not in parts:
+                    parts.append(item)
+            suffix = (' ' + ' '.join(parts)) if parts else ''
+            print('[decision] frame=%s source=%s decision=%s%s' % (
+                frame_id, source, decision, suffix), flush=True)
+        except Exception:  # noqa: BLE001 - 日志绝不能影响控制
+            pass
+
+    def _log_state_change(self, key: str, state: Any, request: dict,
+                          source: str, decision: str,
+                          obs: Observation | None = None,
+                          **fields: Any) -> bool:
+        if self._decision_states.get(key) == state:
+            return False
+        self._decision_states[key] = state
+        self._emit_decision(request, source, decision, obs=obs, **fields)
+        return True
+
+    def _drain_parking_events(self, request: dict,
+                              obs: Observation | None = None) -> None:
+        if self._parking is None:
+            return
+        events = getattr(self._parking, 'events', None)
+        if not isinstance(events, list):
+            return
+        while events:
+            event = events.pop(0)
+            if not isinstance(event, dict):
+                continue
+            fields = dict(event)
+            decision = str(fields.pop('decision', 'event'))
+            self._emit_decision(request, 'parking_escape', decision,
+                                obs=obs, **fields)
+
+    def _log_policy_decisions(self, request: dict, obs: Observation,
+                              telemetry: dict) -> None:
+        if self.policy is None:
+            return
+        source = str(telemetry.get('source') or '')
+        degraded = bool(telemetry.get('degraded'))
+        reason = str(telemetry.get('reason') or '')
+        permanent = bool(getattr(self.policy, '_permanent_fallback', False))
+        fallback_calls = int(getattr(self.policy, '_fallback_calls', 0) or 0)
+        model_calls = int(getattr(self.policy, '_model_calls', 0) or 0)
+        if source == 'warmup':
+            decision = 'warmup_stop'
+        elif source == 'emergency':
+            decision = 'emergency_stop'
+        elif source == 'error':
+            decision = 'policy_error_stop'
+        elif source == 'no_prediction':
+            decision = 'no_prediction_stop'
+        elif source == 'rule':
+            if permanent:
+                decision = 'permanent_rule_fallback'
+            elif reason or fallback_calls:
+                decision = 'rule_fallback'
+            else:
+                decision = 'rule_active'
+        elif degraded:
+            decision = 'degraded_model'
+        else:
+            decision = 'model_active'
+        state = (source, decision, reason if degraded else '', permanent)
+        if self._decision_states.get('policy') != state:
+            self._decision_states['policy'] = state
+            self._emit_decision(
+                request, 'policy', decision, obs=obs, backend=source,
+                degraded=degraded, reason=reason,
+                permanent_fallback=permanent, model_calls=model_calls,
+                fallback_calls=fallback_calls,
+                target_speed=telemetry.get('target_speed'),
+                prediction_valid=telemetry.get('prediction_valid'))
+        last_fb = int(self._decision_states.get('policy_fallback_calls', 0) or 0)
+        if fallback_calls > last_fb:
+            self._decision_states['policy_fallback_calls'] = fallback_calls
+            self._emit_decision(
+                request, 'policy', 'backend_error_fallback', obs=obs,
+                fallback_calls=fallback_calls,
+                consecutive_errors=int(getattr(
+                    self.policy, '_consecutive_errors', 0) or 0),
+                reason=reason, permanent_fallback=permanent)
+
+    def _log_controller_decisions(self, request: dict, obs: Observation,
+                                  telemetry: dict) -> None:
+        mode_raw = telemetry.get('control_mode')
+        if mode_raw == 'direct_control':
+            state = ('direct_control', '')
+            if self._decision_states.get('controller') != state:
+                self._decision_states['controller'] = state
+                self._emit_decision(
+                    request, 'controller', 'direct_control', obs=obs,
+                    source=telemetry.get('source'),
+                    target_speed=telemetry.get('target_speed'),
+                    speed=getattr(self.last_ego, 'speed', None)
+                    if self.last_ego is not None else None)
+            return
+        dec = telemetry.get('controller_decision')
+        if not isinstance(dec, dict):
+            return
+        mode = str(dec.get('mode') or '')
+        if not mode:
+            return
+        state = (mode, str(dec.get('reason') or ''))
+        if self._decision_states.get('controller') == state:
+            return
+        self._decision_states['controller'] = state
+        fields = {k: dec.get(k) for k in (
+            'target_speed', 'speed', 'error', 'throttle', 'brake', 'reason')
+            if k in dec and dec.get(k) not in (None, '')}
+        self._emit_decision(request, 'controller', mode, obs=obs, **fields)
+
+    def _log_safety_decision(self, request: dict, obs: Observation,
+                             telemetry: dict) -> None:
+        sl = telemetry.get('safety_layer')
+        if not isinstance(sl, dict) or not sl:
+            return
+        applied = bool(sl.get('applied'))
+        reason = str(sl.get('reason') or '')
+        reasons = tuple(sl.get('reasons') or [])
+        already = bool(sl.get('already_braking'))
+        parking_active = bool(sl.get('parking_active'))
+        yielded = bool(sl.get('safety_yielded_to_parking'))
+        state = (applied, reason, reasons, already, parking_active, yielded)
+        prev = self._decision_states.get('safety')
+        if prev == state:
+            return
+        self._decision_states['safety'] = state
+        if prev is None and not applied and not already:
+            return
+        if applied:
+            decision = 'override'
+        elif already:
+            decision = 'suppressed_already_braking'
+        elif prev and prev[0]:
+            decision = 'released'
+        else:
+            decision = 'clear'
+        self._emit_decision(
+            request, 'safety_layer', decision, obs=obs, applied=applied,
+            reason=reason, reasons=list(reasons),
+            details=list(sl.get('details') or []),
+            speed=sl.get('speed'),
+            obstacle_distance=sl.get('obstacle_distance'),
+            ttc=sl.get('ttc'), obstacle_kind=sl.get('obstacle_kind'),
+            parking_active=parking_active, yielded=yielded,
+            already_braking=already)
+
+    def _log_detour_decision(self, request: dict, obs: Observation,
+                             telemetry: dict) -> None:
+        det = telemetry.get('detour')
+        if not isinstance(det, dict) or not det:
+            return
+        if det.get('enabled') is False:
+            return
+        active = bool(det.get('active'))
+        reason = str(det.get('reason') or '')
+        mode = str(det.get('mode') or '')
+        path_blocked = bool(det.get('path_blocked'))
+        state = (active, reason, mode, path_blocked)
+        prev = self._decision_states.get('detour')
+        if prev == state:
+            return
+        self._decision_states['detour'] = state
+        prev_active = bool(prev and prev[0])
+        prev_mode = str(prev[2]) if prev and len(prev) > 2 else ''
+        prev_blocked = bool(prev[3]) if prev and len(prev) > 3 else False
+        if active:
+            if not prev_active:
+                decision = 'activate'
+            elif path_blocked and not prev_blocked:
+                decision = 'path_blocked_brake'
+            elif prev_blocked and not path_blocked:
+                decision = 'path_unblocked'
+            elif mode != prev_mode:
+                decision = 'mode_change'
+            else:
+                decision = 'state_change'
+        elif prev_active:
+            decision = 'deactivate'
+        else:
+            decision = 'no_gap' if reason == 'no_gap' else 'inactive'
+        self._emit_decision(
+            request, 'construction_detour', decision, obs=obs,
+            active=active, reason=reason, mode=mode, offset=det.get('offset'),
+            clearance=det.get('clearance'), hold=det.get('hold'),
+            blocked_points=det.get('blocked_points'),
+            path_blocked=path_blocked, speed=det.get('speed'),
+            gap=det.get('gap'))
+
+    def _log_parking_assist_decision(self, request: dict, obs: Observation,
+                                     telemetry: dict) -> None:
+        pa = telemetry.get('parking_assist')
+        if not isinstance(pa, dict) or not pa:
+            return
+        if pa.get('enabled') is False:
+            return
+        active = bool(pa.get('active'))
+        reason = str(pa.get('reason') or '')
+        state = (active, reason)
+        prev = self._decision_states.get('parking_assist')
+        if prev == state:
+            return
+        self._decision_states['parking_assist'] = state
+        prev_active = bool(prev and prev[0])
+        if active:
+            decision = reason or 'active'
+        elif prev_active:
+            decision = 'released'
+        else:
+            decision = reason or 'inactive'
+        self._emit_decision(
+            request, 'parking_assist', decision, obs=obs, active=active,
+            reason=reason, distance=pa.get('distance'),
+            along=pa.get('along'), cross=pa.get('cross'),
+            yaw_err_deg=pa.get('yaw_err_deg'))
+
+    # ------------------------------------------------------------------
     # Step
     # ------------------------------------------------------------------
     @staticmethod
@@ -547,6 +811,8 @@ class DrivingAgent:
             telemetry['history_degraded'] = bool(self._history_degraded)
             telemetry['history_frames_used'] = len(model_input.rgb_sequence)
             control = sanitize_control(control)
+            self._log_policy_decisions(request, obs, telemetry)
+            self._log_controller_decisions(request, obs, telemetry)
 
             # 官方停车脱困 / force_move：opt-in，在安全层之前做控制覆盖。
             if self._parking is not None:
@@ -557,14 +823,66 @@ class DrivingAgent:
                 if self._parking.update(ego_pos, ego.yaw, self.step_index):
                     self._parking.activate(ego_pos, ego.yaw)
                 control = self._parking.override(control, ego_pos, ego.yaw)
+                # 只有当存在静态障碍或车辆确实在给油但仍不动时，才把
+                # 长时间静止视为“卡死”；红灯/停车让行时无静态障碍且
+                # 控制为刹车，在这里显式抑制并记录原因，避免误触发蠕动。
+                allow_creep = True
+                block_info: dict[str, Any] = {}
+                require_blockage = (os.environ.get(
+                    'IVFC_STUCK_REQUIRE_BLOCKAGE', '1').strip().lower()
+                    not in ('0', 'false', 'no', 'off'))
+                if require_blockage:
+                    prev_safety = {}
+                    if self.safety_layer is not None:
+                        prev_safety = getattr(
+                            self.safety_layer, 'last_telemetry', None) or {}
+                    if isinstance(prev_safety, dict):
+                        obs_dist = prev_safety.get('obstacle_distance')
+                        obs_kind = str(prev_safety.get('obstacle_kind') or '')
+                        obs_dist_f = None
+                        try:
+                            obs_dist_f = float(obs_dist)
+                        except (TypeError, ValueError):
+                            obs_dist_f = None
+                        front_limit = float(getattr(
+                            self.config.safety, 'front_obstacle_distance', 5.0)
+                            or 5.0)
+                        static_obstacle = bool(
+                            obs_dist_f is not None
+                            and math.isfinite(obs_dist_f)
+                            and obs_dist_f <= front_limit
+                            and obs_kind != 'dynamic')
+                        throttle_now = float(control.get('throttle', 0.0) or 0.0)
+                        throttle_demand = throttle_now > 0.1
+                        allow_creep = bool(static_obstacle or throttle_demand)
+                        if not allow_creep:
+                            block_info = {
+                                'reason': 'intentional_stop_no_static_obstacle',
+                                'obstacle_distance': (
+                                    round(obs_dist_f, 3)
+                                    if obs_dist_f is not None else None),
+                                'obstacle_kind': obs_kind or 'unknown',
+                                'throttle': round(throttle_now, 3),
+                                'brake': round(float(
+                                    control.get('brake', 0.0) or 0.0), 3),
+                            }
                 control = self._parking.update_stuck(
-                    float(getattr(obs, 'speed', 0.0)), control)
+                    float(getattr(obs, 'speed', 0.0)), control,
+                    allow_creep=allow_creep, block_info=block_info)
                 telemetry['parking_escape'] = {
                     'active': bool(self._parking.active),
                     'attempt': int(self._parking.attempt),
                     'cooldown': int(self._parking.cooldown),
                     'force_move': int(self._parking.force_move),
+                    'stuck_frames': int(self._parking.stuck_detector),
+                    'stuck_threshold': int(self._parking.stuck_threshold),
+                    'creep_active': bool(getattr(
+                        self._parking, '_creep_active', False)),
+                    'creep_pending': bool(getattr(
+                        self._parking, '_creep_pending', False)),
+                    'creep_allowed': bool(allow_creep),
                 }
+                self._drain_parking_events(request, obs)
 
             # 单层安全：模型/控制器输出下发前的最后一道硬约束。
             # 原 SafetyMonitor 已合并进本层；这里注入 ego 系 LiDAR、GPS 有效性、
@@ -611,6 +929,7 @@ class DrivingAgent:
                 control = self.safety_layer(safety_request, control, None)
                 telemetry['safety_layer'] = self.safety_layer.last_telemetry
                 telemetry['safety'] = self.safety_layer.last_telemetry
+                self._log_safety_decision(request, obs, telemetry)
                 if self.safety_layer.applied:
                     telemetry['safety_source'] = 'safety_layer'
                 detour_points = getattr(
@@ -627,6 +946,7 @@ class DrivingAgent:
                         telemetry.get('safety_layer'), detour_episode,
                         points_filtered=detour_filtered)
                     telemetry['detour'] = self._detour.last_telemetry
+                    self._log_detour_decision(request, obs, telemetry)
                     if self._detour.last_telemetry.get('active'):
                         telemetry['safety_source'] = 'construction_detour'
                         if (os.environ.get('IVFC_DETOUR_DUMP') == '1'
@@ -653,6 +973,7 @@ class DrivingAgent:
                         telemetry.get('safety_layer'))
                     telemetry['parking_assist'] = \
                         self._parking_assist.last_telemetry
+                    self._log_parking_assist_decision(request, obs, telemetry)
                     if self._parking_assist.last_telemetry.get('active'):
                         telemetry['safety_source'] = 'parking_assist'
                         if (os.environ.get('IVFC_PARKING_DUMP') == '1'

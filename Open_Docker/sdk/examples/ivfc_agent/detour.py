@@ -328,7 +328,8 @@ class ConstructionDetour:
                 -cfg.steer_limit, cfg.steer_limit)
 
             speed = float(speed) if math.isfinite(float(speed)) else 0.0
-            if self._path_obstacle(xy, offset):
+            path_blocked = self._path_obstacle(xy, offset)
+            if path_blocked:
                 throttle = 0.0
                 brake = 1.0
             elif speed > cfg.speed_cap + 0.4:
@@ -354,6 +355,8 @@ class ConstructionDetour:
                                                    cfg.trigger_distance + 2.0), 3),
                 'hold': self._hold,
                 'blocked_points': int(xy.shape[0]),
+                'path_blocked': bool(path_blocked),
+                'speed': round(speed, 3),
                 'gap': dict(self._gap_debug),
             }
             return out

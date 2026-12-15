@@ -114,7 +114,8 @@ class TestRuntimeContract(unittest.TestCase):
         self.tmp.cleanup()
         for key in ('IVFC_BACKEND', 'IVFC_LOG_DIR', 'IVFC_WARMUP_STEPS',
                     'IVFC_MODEL_PERIOD_STEPS', 'IVFC_PRINT_EVERY_N',
-                    'IVFC_USE_LIDAR_FUSION', 'IVFC_USE_PARKING_ESCAPE'):
+                    'IVFC_USE_LIDAR_FUSION', 'IVFC_USE_PARKING_ESCAPE',
+                    'IVFC_STUCK_REQUIRE_BLOCKAGE'):
             os.environ.pop(key, None)
 
     def test_reset_step_close(self):
@@ -197,6 +198,39 @@ class TestRuntimeContract(unittest.TestCase):
                                             'reverse', 'hand_brake'})
         self.assertIsNotNone(agent._parking)
         agent.close()
+
+    def test_decision_logging_for_stuck_creep_and_modules(self):
+        """所有模块判定写入 type=decision；蠕动逐帧日志可对齐。"""
+        os.environ['IVFC_USE_PARKING_ESCAPE'] = '1'
+        os.environ['IVFC_STUCK_REQUIRE_BLOCKAGE'] = '0'
+        agent = DrivingAgent()
+        agent.reset(_reset_request('decision-parking'))
+        agent._parking.stuck_threshold = 2
+        agent._parking.creep_duration = 3
+        for frame in range(1, 9):
+            agent.run_step(_step_request(frame))
+        agent.close()
+        with open(os.path.join(self.tmp.name, 'agent_events.jsonl'),
+                  encoding='utf-8') as fh:
+            rows = [json.loads(line) for line in fh]
+        decisions = [r for r in rows if r.get('type') == 'decision']
+        sources = {r.get('source') for r in decisions}
+        self.assertIn('policy', sources)
+        self.assertIn('controller', sources)
+        parking = [r for r in decisions
+                   if r.get('source') == 'parking_escape']
+        seq = [(r['decision'], r['frame_id']) for r in parking
+               if r['decision'] in ('stuck_detected', 'creep_start',
+                                    'creep_end')]
+        self.assertEqual(seq, [('stuck_detected', 3), ('creep_start', 4),
+                               ('creep_end', 7)])
+        detected = next(r for r in parking
+                        if r['decision'] == 'stuck_detected')
+        self.assertEqual(detected['threshold'], 2)
+        self.assertTrue(detected['allow_creep'])
+        self.assertTrue(any(r['decision'] == 'accelerate'
+                            for r in decisions
+                            if r.get('source') == 'controller'))
 
     def test_lidar_fusion_opt_in_keeps_raw_cache(self):
         """开启两帧融合后：缓存的是本帧原始点云，BEV 用融合点云。"""

@@ -204,6 +204,8 @@ class TrajectoryController:
         self._last_brake = 0.0
         # 转向低通 / 速率限幅用的上一帧输出（S5 绕障防画龙）。
         self._last_steer = 0.0
+        # 最近一帧纵向/兜底判定摘要；runtime 在变化时写 decision 日志。
+        self.last_decision = {'mode': 'init', 'reason': ''}
 
     # ------------------------------------------------------------------
     # 主入口
@@ -228,10 +230,14 @@ class TrajectoryController:
         """
         try:
             return self._control(route_ego, traj_ego, speed, dt)
-        except Exception:  # noqa: BLE001 - 控制层必须永不抛出
+        except Exception as exc:  # noqa: BLE001 - 控制层必须永不抛出
             # 任何未预期异常都退化为全刹车。
             self._last_throttle = 0.0
             self._last_brake = 1.0
+            self.last_decision = {
+                'mode': 'error', 'reason': '%s: %s' % (type(exc).__name__, exc),
+                'throttle': 0.0, 'brake': 1.0,
+            }
             return make_stop_control()
 
     def _control(
@@ -251,6 +257,11 @@ class TrajectoryController:
             # 空 route / 全为非有限值：直接全刹车。
             self._last_throttle = 0.0
             self._last_brake = 1.0
+            self.last_decision = {
+                'mode': 'stop_empty_route', 'reason': 'route_empty',
+                'target_speed': 0.0, 'speed': round(speed, 3),
+                'throttle': 0.0, 'brake': 1.0,
+            }
             return make_stop_control()
 
         traj = _as_points(traj_ego)
@@ -258,6 +269,11 @@ class TrajectoryController:
             # 没有可用轨迹时无法估计目标速度，保守刹车。
             self._last_throttle = 0.0
             self._last_brake = 1.0
+            self.last_decision = {
+                'mode': 'stop_empty_traj', 'reason': 'traj_unavailable',
+                'target_speed': 0.0, 'speed': round(speed, 3),
+                'throttle': 0.0, 'brake': 1.0,
+            }
             return make_stop_control()
 
         steer = self._lateral_control(route, speed, dt_eff)
@@ -294,6 +310,24 @@ class TrajectoryController:
             target = self._curvature_target_speed(traj)
         throttle, brake = self._longitudinal_control(traj, speed, dt_eff,
                                                      target_speed_override=target)
+        if target <= 0.05:
+            mode = 'stop_target'
+        elif throttle > brake and throttle > 0.05:
+            mode = 'accelerate'
+        elif brake > throttle and brake > 0.05:
+            mode = 'decelerate'
+        elif throttle <= 0.02 and brake <= 0.02:
+            mode = 'coast'
+        else:
+            mode = 'hold'
+        self.last_decision = {
+            'mode': mode,
+            'target_speed': round(float(target), 3),
+            'speed': round(float(speed), 3),
+            'error': round(float(target - speed), 3),
+            'throttle': round(float(throttle), 3),
+            'brake': round(float(brake), 3),
+        }
 
         return sanitize_control({
             'throttle': throttle,

@@ -48,6 +48,14 @@ class ParkingEscape:
     stuck_detector: int = 0
     force_move: int = 0
     last_reason: str = ''
+    # 结构化判定事件，由 runtime 消费后写 agent_events.jsonl（type=decision）。
+    events: list = field(default_factory=list)
+    _creep_pending: bool = False
+    _creep_active: bool = False
+    _stuck_reported: bool = False
+    _suppression_logged: bool = False
+    _deadlock_reported: bool = False
+    _start_guard_reported: bool = False
 
     # ------------------------------------------------------------------
     # 检测
@@ -62,6 +70,13 @@ class ParkingEscape:
         force_move 永久禁用，车辆刹死到 300s 上限。
         """
         if not start_parked_guard:
+            if not self._start_guard_reported:
+                self._start_guard_reported = True
+                self.events.append({
+                    'decision': 'start_guard_skipped',
+                    'reason': 'not_start_parked_task',
+                    'step': int(step),
+                })
             self.start_checked = True
             self.start_detected = False
             return False
@@ -72,6 +87,15 @@ class ParkingEscape:
             disp = float(np.linalg.norm(pos - self.start_anchor))
             self.start_detected = disp < self.start_disp_thresh
             self.start_checked = True
+            self.events.append({
+                'decision': ('start_parked_detected'
+                             if self.start_detected else 'start_parked_check'),
+                'reason': ('guard_force_move_disabled'
+                           if self.start_detected else 'not_start_parked'),
+                'step': int(step),
+                'displacement_m': round(disp, 3),
+                'threshold_m': float(self.start_disp_thresh),
+            })
         return self.start_detected
 
     def update(self, ego_pos: Any, compass: float, step: int) -> bool:
@@ -92,7 +116,19 @@ class ParkingEscape:
         if step - oldest_step < self.deadlock_window or self.cooldown > 0:
             return False
         max_disp = max(float(np.linalg.norm(p - oldest_pos)) for _, p in self.snapshots)
-        return max_disp < self.deadlock_max_disp
+        deadlocked = max_disp < self.deadlock_max_disp
+        if deadlocked and not self._deadlock_reported:
+            self._deadlock_reported = True
+            self.events.append({
+                'decision': 'deadlock_detected',
+                'step': int(step),
+                'window_frames': int(self.deadlock_window),
+                'max_displacement_m': round(max_disp, 3),
+                'threshold_m': float(self.deadlock_max_disp),
+            })
+        if not deadlocked:
+            self._deadlock_reported = False
+        return deadlocked
 
     # ------------------------------------------------------------------
     # 状态转移
@@ -111,6 +147,14 @@ class ParkingEscape:
         self.force_move = 0
         self.cooldown = 0
         self.last_reason = 'activated'
+        self.events.append({
+            'decision': 'parking_escape_start',
+            'attempt': int(self.attempt),
+            'phase': int(self.phase),
+            'phase1_frames': int(self.phase1_frames),
+            'steer': -float(self.direction) * 0.65,
+            'throttle': 0.45,
+        })
 
     def end(self, reason: str = '') -> None:
         self.active = False
@@ -118,6 +162,13 @@ class ParkingEscape:
         self.timer = 0
         self.cooldown = self.cooldown_frames
         self.last_reason = reason
+        self._deadlock_reported = False
+        self.events.append({
+            'decision': 'parking_escape_end',
+            'reason': reason,
+            'attempt': int(self.attempt),
+            'cooldown_frames': int(self.cooldown_frames),
+        })
 
     # ------------------------------------------------------------------
     # 控制覆盖
@@ -142,24 +193,121 @@ class ParkingEscape:
         out['brake'] = False
         return out
 
-    def update_stuck(self, speed: float, control: dict) -> dict:
-        """通用卡住蠕行：停车起步回合禁用，避免误触发。"""
+    def update_stuck(self, speed: float, control: dict, *,
+                     allow_creep: bool = True,
+                     block_info: dict | None = None) -> dict:
+        """通用卡住蠕行：停车起步回合禁用，避免误触发。
+
+        判定帧只记录 ``stuck_detected``（下一帧才真正开始蠕动），蠕动
+        首帧记录 ``creep_start``、最后一帧后的恢复帧记录 ``creep_end``。
+        ``allow_creep=False`` 用于红绿灯/停车让行等“有明确停车意图且无
+        障碍/无油门请求”的场景，避免把正常等灯误判成卡死。
+        """
         out = dict(control)
+        info = dict(block_info or {})
+        speed_f = float(speed) if math.isfinite(float(speed)) else 0.0
         if self.active:
             self.stuck_detector = 0
             self.force_move = 0
+            if self._creep_active or self._creep_pending:
+                self._creep_pending = False
+                self._creep_active = False
+                self.events.append({
+                    'decision': 'creep_end',
+                    'reason': 'parking_escape_active',
+                    'speed': round(speed_f, 3),
+                })
             return out
-        if speed < 0.1:
+
+        if speed_f < 0.1:
             self.stuck_detector += 1
-        elif speed > 0.2:
+        elif speed_f > 0.2:
+            if self._stuck_reported or self.stuck_detector > self.stuck_threshold:
+                self.events.append({
+                    'decision': 'stuck_cleared',
+                    'speed': round(speed_f, 3),
+                    'stuck_frames': int(self.stuck_detector),
+                })
             self.stuck_detector = 0
+            self._stuck_reported = False
+            self._suppression_logged = False
+
+        # 阈值首次越过：无论最终是否允许蠕动都记录一条判定日志。
         if (self.stuck_detector > self.stuck_threshold
-                and not self.start_detected and self.force_move <= 0):
-            self.force_move = self.creep_duration
-        if self.force_move > 0:
-            out['throttle'] = max(self.creep_throttle, float(out.get('throttle', 0.0)))
+                and not self._stuck_reported):
+            self._stuck_reported = True
+            if self.start_detected:
+                reason = 'start_parked_guard'
+            elif not allow_creep:
+                reason = str(info.get('reason') or 'intentional_stop')
+            else:
+                reason = 'standstill_threshold'
+            event = {
+                'decision': 'stuck_detected',
+                'reason': reason,
+                'stuck_frames': int(self.stuck_detector),
+                'threshold': int(self.stuck_threshold),
+                'speed': round(speed_f, 3),
+                'allow_creep': bool(allow_creep and not self.start_detected),
+                'creep_frames': int(self.creep_duration),
+                'creep_throttle': float(self.creep_throttle),
+            }
+            event.update(info)
+            self.events.append(event)
+
+        scheduled = False
+        if (self.stuck_detector > self.stuck_threshold
+                and self.force_move <= 0
+                and not self._creep_pending and not self._creep_active):
+            if self.start_detected:
+                if not self._suppression_logged:
+                    self._suppression_logged = True
+                    self.events.append({
+                        'decision': 'creep_suppressed',
+                        'reason': 'start_parked_guard',
+                        'stuck_frames': int(self.stuck_detector),
+                        'threshold': int(self.stuck_threshold),
+                    })
+            elif not allow_creep:
+                if not self._suppression_logged:
+                    self._suppression_logged = True
+                    event = {
+                        'decision': 'creep_suppressed',
+                        'reason': str(info.get('reason') or 'intentional_stop'),
+                        'stuck_frames': int(self.stuck_detector),
+                        'threshold': int(self.stuck_threshold),
+                        'speed': round(speed_f, 3),
+                    }
+                    event.update(info)
+                    self.events.append(event)
+            else:
+                # 判定帧不立刻给油：下一帧开始蠕动，便于逐帧对齐日志。
+                self.force_move = int(self.creep_duration)
+                self._creep_pending = True
+                scheduled = True
+
+        if not scheduled and self._creep_pending and self.force_move > 0:
+            self._creep_pending = False
+            self._creep_active = True
+            self.events.append({
+                'decision': 'creep_start',
+                'reason': 'stuck_recovery',
+                'frames': int(self.force_move),
+                'throttle': float(self.creep_throttle),
+                'speed': round(speed_f, 3),
+            })
+        if self._creep_active and self.force_move > 0:
+            out['throttle'] = max(self.creep_throttle,
+                                  float(out.get('throttle', 0.0)))
             out['brake'] = False
             self.force_move -= 1
+        elif self._creep_active and self.force_move <= 0:
+            self._creep_active = False
+            self.events.append({
+                'decision': 'creep_end',
+                'reason': 'creep_finished',
+                'speed': round(speed_f, 3),
+            })
         return out
 
 

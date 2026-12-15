@@ -64,14 +64,21 @@ class TestParkingEscape(unittest.TestCase):
         self.assertFalse(esc.check_start((0.0, 0.0), 231, start_parked_guard=False))
         self.assertFalse(esc.start_detected)
         esc.stuck_detector = esc.stuck_threshold + 1
-        out = esc.update_stuck(0.0, {'throttle': 0.0, 'brake': True})
+        base = {'throttle': 0.0, 'brake': True}
+        # 判定帧只记录 stuck_detected；下一帧才开始蠕动（便于逐帧日志对齐）。
+        first = esc.update_stuck(0.0, base)
+        self.assertEqual(first['throttle'], 0.0)
+        self.assertEqual(esc.force_move, esc.creep_duration)
+        out = esc.update_stuck(0.0, base)
         self.assertGreaterEqual(out['throttle'], 0.4)
         self.assertFalse(out['brake'])
 
     def test_force_move_and_parking_start_guard(self):
         esc = ParkingEscape()
         esc.stuck_detector = esc.stuck_threshold + 1
-        out = esc.update_stuck(0.0, {'throttle': 0.0, 'brake': True})
+        base = {'throttle': 0.0, 'brake': True}
+        esc.update_stuck(0.0, base)  # 判定帧
+        out = esc.update_stuck(0.0, base)  # 蠕动首帧
         self.assertGreaterEqual(out['throttle'], 0.4)
         self.assertFalse(out['brake'])
         parked = ParkingEscape()
@@ -80,6 +87,47 @@ class TestParkingEscape(unittest.TestCase):
         guarded = parked.update_stuck(0.0, {'throttle': 0.1, 'brake': True})
         self.assertEqual(guarded['throttle'], 0.1)
         self.assertEqual(parked.force_move, 0)
+
+    def test_stuck_creep_decision_events_and_timing(self):
+        esc = ParkingEscape(stuck_threshold=2, creep_duration=3)
+        base = {'throttle': 0.0, 'brake': True}
+        controls = []
+        for _ in range(7):
+            controls.append(esc.update_stuck(0.0, base))
+        # 第 3 次调用越过阈值：仅判定，不立刻给油
+        self.assertEqual(controls[2]['throttle'], 0.0)
+        # 第 4~6 次调用实际蠕动 3 帧；第 7 次恢复正常控制
+        for out in controls[3:6]:
+            self.assertGreaterEqual(out['throttle'], 0.4)
+            self.assertFalse(out['brake'])
+        self.assertEqual(controls[6]['throttle'], 0.0)
+        decisions = [ev['decision'] for ev in esc.events]
+        self.assertEqual(decisions, ['stuck_detected', 'creep_start',
+                                     'creep_end'])
+        start = next(ev for ev in esc.events if ev['decision'] == 'creep_start')
+        self.assertEqual(start['frames'], 3)
+
+    def test_intentional_stop_suppresses_creep_with_reason(self):
+        esc = ParkingEscape(stuck_threshold=2, creep_duration=3)
+        base = {'throttle': 0.0, 'brake': 1.0}
+        info = {'reason': 'intentional_stop_no_static_obstacle',
+                'obstacle_kind': 'unknown', 'throttle': 0.0, 'brake': 1.0}
+        for _ in range(4):
+            out = esc.update_stuck(0.0, base, allow_creep=False,
+                                   block_info=info)
+            self.assertEqual(out['throttle'], 0.0)
+        decisions = [ev['decision'] for ev in esc.events]
+        self.assertIn('stuck_detected', decisions)
+        self.assertIn('creep_suppressed', decisions)
+        self.assertNotIn('creep_start', decisions)
+        detected = next(ev for ev in esc.events
+                        if ev['decision'] == 'stuck_detected')
+        self.assertFalse(detected['allow_creep'])
+        self.assertEqual(detected['reason'],
+                         'intentional_stop_no_static_obstacle')
+        # 速度恢复后清除卡死状态并记录 stuck_cleared
+        esc.update_stuck(1.0, base, allow_creep=False, block_info=info)
+        self.assertIn('stuck_cleared', [ev['decision'] for ev in esc.events])
 
 
 if __name__ == '__main__':
