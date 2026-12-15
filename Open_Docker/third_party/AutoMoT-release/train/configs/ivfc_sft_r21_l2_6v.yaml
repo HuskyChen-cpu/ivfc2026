@@ -1,0 +1,121 @@
+# IVFC r9 干净增量 SFT —— 只训 passed + moving，从 r8 LoRA 继续
+#
+# 数据：data/sft/r9_passed_moving.jsonl（tools/filter_r9_passed_moving.py 产物）
+#   - 从 r8_34cases_clean.jsonl 3748 行中只保留 driving_status=passed 的 case；
+#   - 用 clean_sft_data.extract_speed 从 prompt 取速度，要求 >= 0.5 m/s；
+#   - S6 traffic_light 且 decision 含 stop/slow 的红灯帧例外（本次数据无 S6）；
+#   - 按 (case_id, source_frame) 去重后 1241 行 / 23 case。
+#
+# 起点：sft_out_r8/final（r8 val CE=0.2844, L1=0.1292, n=183）。
+# 本轮只改数据与起点：epochs 2、lr 2.5e-5、batch 1 × grad_accum 8、
+# val_num_cases 3、seed 42；类别权重 / 冻结范围 / LoRA / BEV / loader 参数
+# 全部继承 r8，不改模型结构。
+#
+# 用法（先 dry-run 看解析结果，不加载模型 / 不训练）：
+#   cd third_party/AutoMoT-release
+#   python train/ivfc_sft.py --config train/configs/ivfc_sft_r9.yaml --dry-run
+# 真实训练：
+#   python -u train/ivfc_sft.py --config train/configs/ivfc_sft_r9.yaml
+
+# --- 数据 / 输出 ---
+data_jsonl: /home/root1/桌面/autocar/Open_Docker/sft_data/r21_l2_6v_mix.jsonl
+checkpoint: /home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/Automot/checkpoints
+qwen3vl_path: ""                              # 空 = 用 checkpoint 里的 config.json / tokenizer
+output_dir: /home/root1/桌面/autocar/Open_Docker/sft_out_r21_l2_6v
+config: ""
+init_lora: /home/root1/桌面/autocar/Open_Docker/sft_out_r20_6ch_full/final
+init_heads: /home/root1/桌面/autocar/Open_Docker/sft_out_r20_6ch_full/final/head_params.safetensors
+save_steps: 2000
+
+# --- 优化：micro-batch 1 + 梯度累积 8（与 r5/r6/r7/r8 一致，effective batch 8）---
+lr: 2.0e-6
+epochs: 1
+batch_size: 1
+grad_accum: 8
+traj_weight: 1.0                              # L = CE(decision) + traj_weight * L1(traj[6,2])
+max_length: 2048
+seed: 42
+sample_weight_case: "S1-0032=4.0,S2-0012=4.0,S7-0057=4.0,news8-0006=4.0"
+replay_ratio: 0.20                            # 仅记录；实际抽样用 ivfc_incremental --replay-ratio 0.20
+
+# --- 按 case 分组的验证集（不按帧随机切，防过拟合）---
+val_num_cases: 3                              # 留出 3 个 case（seed=42 可复现）
+val_cases: S7-0023,S8-0059,S3-0098
+val_field: case_id
+
+# --- 冻结范围：UE / AE / BEV 原始权重全冻结，只更新 r5 LoRA 的增量 ---
+freeze_ue: true
+freeze_ae: true
+freeze_base: true
+unfreeze_heads: "route_head,waypoints_head,velocity_head"
+head_lr: 2.0e-6
+train_bev_only: false
+bev_channels: 6
+
+# --- LoRA：继续训练 r5 的 AE 注意力投影 LoRA（rank16）---
+no_lora: false
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+ae_attention_lora_only: true
+lora_target_modules: q_proj_mot_gen,k_proj_mot_gen,v_proj_mot_gen,o_proj_mot_gen
+lora_target_regex: ""
+
+# --- 显存 / 稳定性 ---
+gradient_checkpointing: true
+mmap_features: true
+bev_cache_size: 8
+empty_cache_steps: 50
+num_workers: 2
+
+# --- 决策监督：B 方案（整串 decision CE 落在 reasoning query 位置）---
+prompt_field: prompt
+decision_field: decision_token
+traj_field: traj
+bev_field: bev_feature
+traj_steps: 6
+decision_vocab: ""
+decision_gen_segment: true
+
+# --- 类别权重（r7 修正映射）---
+# 权重键是「类别名」，由 class_weight_substrings 映射到 decision_token 里的英文子串：
+#   straight -> straight（直行）；stop -> stop（刹车/停）；
+#   turn -> left / right（左右转，合并为一个类别）；slow -> slow（减速）。
+# 一条 decision 文本同时命中多个类别时取**最大**权重（稀有危险动作优先），例如
+# "stop+straight, ..." 命中 stop=1.5 与 straight=0.5，取 1.5。
+class_weights: "straight=0.5,turn=3.0,stop=1.5,slow=1.0"
+class_weights_by_substring: true
+class_weight_substrings: '{"straight": ["straight"], "turn": ["left", "right"], "stop": ["stop"], "slow": ["slow"]}'
+# 保留英文 decision_class_ids 作为可读映射（子串模式下仅作兜底；不再用中文「刹车」）。
+decision_class_ids: "stop=stop,straight=straight,left=left,right=right,slow=slow"
+class_weights_vocab_size: 151936              # 运行时以 lm_head.out_features 为准
+
+# --- BEV 真实前向 + 导出 ---
+bev_real_forward: true
+export_bev_adapter: true
+bev_adapter_module: mot.modeling.bev_encoder.ivfc_bev_adapter
+bev_adapter_factory: IVFCBEVEncoderAdapter
+bev_config: ""
+
+# --- 官方 loader 参数（必须使用 MoT decoder layer）---
+layer_module: Qwen3VLMoTDecoderLayer
+llm_path: /home/root1/桌面/autocar/Open_Docker/third_party/AutoMoT-release/Automot/checkpoints
+vit_path: ""
+llm_qk_norm: true
+tie_word_embeddings: true
+mot_num_attention_heads: 16
+mot_num_key_value_heads: 4
+mot_intermediate_size: 4864
+visual_und: true
+vit_max_num_patch_per_side: 70
+connector_act: gelu_pytorch_tanh
+interpolate_pos: false
+reasoning_query_dim: 588
+reasoning_query_tokens: 8
+action_query_dim: 588
+action_query_tokens: 26
+finetune_from_hf: false
+copy_init_mot: false
+
+# --- 骨架开关 ---
+dry_run: false

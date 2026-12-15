@@ -1,0 +1,7 @@
+case_id	scene	level	town	category	tags	path	backend
+S3-0002	S3	L2	Town01	S3	scene:S3|L2|Town01|retry	-	pure_pursuit
+S4-0002	S4	L2	Town01	S4	scene:S4|L2|Town01|retry	-	pure_pursuit
+S5-0004	S5	L2	Town03	S5	scene:S5|L2|Town03|retry	-	pure_pursuit
+S6-0003	S6	L2	Town03	S6	scene:S6|L2|Town03|retry	-	basic_agent
+S8-0032	S8	L2	Town01	S8	scene:S8|L2|Town01|retry	-	pure_pursuit
+S9-0006	S9	L2	Town03	S9	scene:S9|L2|Town03|retry	-	basic_agent
