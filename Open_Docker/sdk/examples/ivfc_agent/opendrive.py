@@ -367,6 +367,8 @@ class OpenDriveGraph:
 
     def shortest_path(self, start_idx: int, goal_idx: int) -> list[int] | None:
         # A* over lane edges (edge weight = lane length).
+        if self.edges[start_idx].blocked or self.edges[goal_idx].blocked:
+            return None
         goal_pt = self.edges[goal_idx].path[-1]
         h = lambda i: math.hypot(
             self.edges[i].path[-1][0] - goal_pt[0],
