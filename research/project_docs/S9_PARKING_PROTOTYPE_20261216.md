@@ -159,3 +159,33 @@
   全程角点 corridor 断言（禁止越 sidewalk/outside lanes）、碰撞 0、max_lat≤1.20；
   agent 全量单测 192 passed。
 - r48 真实闭环 pilot：`r21_6ch_10case_20261216T050811` 运行中。
+
+### r48 实测（`r21_6ch_10case_20261216T050811`，中途主动中止）
+
+- 新入口（前方 +5m 倒车解析 S 弯，s=0.62）全程跟踪精度显著改善：
+  - 泊车段实际角点相对 bay 中心：最大外侧 `ymax=1.096`（边界 +1.22，
+    余量 0.124m），与真实停放车辆最小 OBB 间距 0.415m，无碰撞/侧向越界；
+  - 泊车结束 t=58.94s 时整车已位于 B02 内（真实 lateral margin 0.049m、
+    longitudinal margin 1.98m）。
+- 但 aligning 目标 `park_lateral_offset_m=-0.06` + 旧严格阈值（ey≤0.025、
+  yaw≤1.5°）在泊车终点（ey≈0.03）仍触发了对齐：低速小增益下 yaw 漂到
+  -1.29°、车体中心向路侧偏移增大，t=66.49s 以不合格位姿超时进入 holding
+  （实测车体角点越过 B02 内侧 y_min 约 0.031m → `MultiBayParking` 永远
+  不会判定 parked）；继续等待无意义，05:22:57 主动中止。
+- 结论：解析路径几何/跟踪已解决碰撞与 sidewalk 越界；剩余问题是对齐终止
+  条件应直接用**完整车体是否在车位安全内**判断，而不是参考点的窄横向阈值。
+
+### r49 修复（本地镜像 `myteam/model:remote-v4-6ch-r49-s9`）
+
+- `park_lateral_offset_m=-0.04`（几何目标居中略偏路侧，车身 y 余量
+  ~10cm/19cm）；
+- 新增 `S9ParkingController._park_box_safe(lx,ly,lyaw)`：按 Lincoln 真实
+  半长/半宽（2.45/1.065）计算完整车身四角在 detected bay frame 下的位置，
+  保守边界 `x∈[-4.20,4.65], y∈[-1.175,1.19]`（对应真实 B02 边界留 ≥3cm
+  检测误差裕量）；
+- `aligning` 的 `aligned` 直接取 `_park_box_safe`；若安全则立即刹停
+  0.25s 进入 holding，不再做多余的横向/航向修正；不安全时采用更快级联
+  （k=3.0、速度 0.10–0.25m/s），25s 超时仅当 `_park_box_safe` 才允许
+  holding；
+- `test_s9_controller_sim.py` 新增 holding 全程真实 bay 边界四角包含断言；
+  全量单测 194 passed；r49 真实 pilot 进行中。
