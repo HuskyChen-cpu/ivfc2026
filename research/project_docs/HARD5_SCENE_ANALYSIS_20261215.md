@@ -61,6 +61,13 @@
     route len 73.81）：passed，interaction min_progress=-19.5、Duration 28.55s；
   - **S3-0022**（Town01 clear_day，speed scale=0.97，queue=1，
     route len 73.95）：passed，interaction min_distance=3.999、Duration 28.75s；
+  - **S3 L2 全量 28 例离线几何审计**：23 例 route len≈73.8-74.3m、
+    Duration 29s、yield_x≈47.2/spawn≈67.2；另 5 例 Town03
+    （S3-0242/0252/0262/0272/0282）route len 62.96-68.65m、Duration
+    25-27s，spawn=-26.5、goal≈41.64/exit≈39.61、yield_x≈66.9、
+    spawn=86.9、merge_start≈52.15，对手需行进约82.9m（比 Town01 的
+    63.2m 多~30%），在 4.9m/s 实测初速下约需16.9s；已把 S3-0252 纳入
+    pilot2 验证是否触发 Duration/对手通过瓶颈限制。
 
 ## 2. S4-0002（L2，Town01 `j26_road40_lanem1_x395_y3`）
 
