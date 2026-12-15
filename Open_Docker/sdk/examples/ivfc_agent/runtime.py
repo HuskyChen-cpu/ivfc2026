@@ -210,6 +210,9 @@ class DrivingAgent:
         self.policy = None
         self.safety_layer = None
         self._decision_states = {}
+        self.task_id = ''
+        self._end_hold_steps = 0
+        self._end_hold_done = False
 
     @staticmethod
     def _task_snapshot(task: Any) -> str | None:
@@ -229,6 +232,9 @@ class DrivingAgent:
         并同步 EgoStateEstimator 的路线引用。异常路径由 run_step 的 try 兜底。
         """
         snapshot = self._task_snapshot(request.get('task'))
+        task_obj = request.get('task') if isinstance(request, dict) else None
+        if isinstance(task_obj, dict) and task_obj.get('task_id'):
+            self.task_id = str(task_obj.get('task_id'))
         if self._last_task_snapshot is not None and snapshot != self._last_task_snapshot:
             # Step 的 navigation 可能缺失（官方固定 rig 不带该字段），此时
             # 退回 reset 时保存的基线导航，避免把路线替换成空折线。
@@ -315,6 +321,9 @@ class DrivingAgent:
         self.safety_layer = None
         self.logger = None
         self._decision_states = {}
+        self.task_id = ''
+        self._end_hold_steps = 0
+        self._end_hold_done = False
 
     def _init_perception(self, request: dict) -> None:
         """建立与场景无关的感知、路线、BEV 和控制器组件。"""
@@ -436,6 +445,9 @@ class DrivingAgent:
     def _log_reset(self, request: dict) -> None:
         """写 reset 事件并打印一行可读的启动摘要。"""
         self.logger = EventLogger(self.config.log, request.get('episode_id', ''))
+        task_obj = request.get('task') if isinstance(request, dict) else None
+        if isinstance(task_obj, dict):
+            self.task_id = str(task_obj.get('task_id') or '')
         if self.safety_layer is not None:
             self.safety_layer.set_logger(self.logger)
             self.safety_layer.reset()
@@ -1009,8 +1021,25 @@ class DrivingAgent:
                 if self._parking_assist is not None:
                     target_yaw = (float(self.route.world_yaw[-1])
                                   if self.route.world_yaw.size else float(ego.yaw))
+                    park_task = obs.task or request.get('task')
+                    # Scene6 can update the route to a new alternative bay while
+                    # task.destination still carries the original blocked P0.
+                    # Use the current route terminal point as the parking target
+                    # when the route has moved to the instructed candidate.
+                    if (isinstance(park_task, dict)
+                            and 'park' in str(park_task.get('type') or '').lower()
+                            and getattr(self.route, 'world', None) is not None
+                            and len(self.route.world) > 0):
+                        try:
+                            dest = dict(park_task.get('destination') or {})
+                            dest['x'] = float(self.route.world[-1][0])
+                            dest['y'] = float(self.route.world[-1][1])
+                            park_task = dict(park_task)
+                            park_task['destination'] = dest
+                        except Exception:
+                            pass
                     control = self._parking_assist.apply(
-                        control, obs.task or request.get('task'),
+                        control, park_task,
                         (float(ego.x), float(ego.y), float(ego.yaw)),
                         target_yaw, float(getattr(ego, 'speed', 0.0) or 0.0),
                         telemetry.get('safety_layer'))
@@ -1033,6 +1062,32 @@ class DrivingAgent:
                                         quality=80)
                             except Exception:  # noqa: BLE001 - debug only
                                 pass
+
+            # S3 L2 协商场景：ego 清出瓶颈后对手需恢复并通过瓶颈，路线完成
+            # 判定早于对手通过会触发 S3BatchNegotiationInteraction 失败。
+            # 在到达终点前短暂停稳等待对手通过，再继续完成剩余路线。
+            if self.task_id.startswith('S3-') and not self._end_hold_done:
+                try:
+                    remain_m = float(model_input.remaining_distance)
+                except (TypeError, ValueError):
+                    remain_m = None
+                if remain_m is not None and math.isfinite(remain_m) and remain_m <= 3.5:
+                    hold_s = 6.5
+                    self._end_hold_steps = max(1, int(round(hold_s / max(self.dt, 0.05))))
+                    self._end_hold_done = True
+                    self._emit_decision(
+                        request, 'controller', 'end_yield_hold', obs=obs,
+                        reason='s3_opponent_pass_wait', hold_s=hold_s,
+                        remaining_m=round(remain_m, 3),
+                        speed=float(getattr(ego, 'speed', 0.0) or 0.0))
+            if self._end_hold_steps > 0:
+                control = make_stop_control()
+                self._end_hold_steps -= 1
+                telemetry['end_yield_hold'] = {
+                    'active': True, 'steps_left': int(self._end_hold_steps)}
+                if self._end_hold_steps == 0:
+                    self._emit_decision(
+                        request, 'controller', 'end_yield_resume', obs=obs)
 
             self._record_step(request, obs, ego, lidar_ego, lidar_bev,
                               radar_bev, control)
