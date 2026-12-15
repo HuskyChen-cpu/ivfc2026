@@ -186,7 +186,12 @@
     - `passed=True`，`Scene6ParkingCompletion=SUCCESS`（actual=0.67m，
       演员中心到 P1 3D 距离 0.67<0.8，heading≈4.4°<5°，speed=0 保持 1s）；
     - RouteCompletion 100%、Collision 0、Duration 30.15s≤300s；
-    - 603 steps / wall 420.3s；`parking_route_extend` 正常触发，无 detour。
+    - 603 steps / wall 420.3s；`parking_route_extend` 正常触发，无 detour；
+  - 泛化复验 **S6-0084（Town04/L2，P0→P1 距离40.62m）**：
+    `r21_6ch_10case_20261216T002625/S6-0084` **passed=True**，
+    RouteCompletion 100%、Collision 0、Scene6ParkingCompletion SUCCESS，
+    Duration 38.5s<300s，681 steps / wall 640.5s（说明重建路线/天线补偿
+    对其它 Town04 直线锚点同样生效）。
 
 ## 5. S9-0006（L2，Town03 `site_01_town03_road3_shoulder`）
 
