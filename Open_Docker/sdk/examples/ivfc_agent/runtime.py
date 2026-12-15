@@ -325,9 +325,10 @@ class DrivingAgent:
                 PerceptionFreezeConfig())
         else:
             self.perception_monitor.reset()
-        s9_enabled = os.environ.get(
-            'IVFC_S9_PARKING', '0').strip().lower() in (
-                '1', 'true', 'yes', 'on')
+        _s9_env = os.environ.get('IVFC_S9_PARKING')
+        s9_enabled = (True if _s9_env is None or not _s9_env.strip()
+                      else _s9_env.strip().lower() in
+                      ('1', 'true', 'yes', 'on'))
         if not hasattr(self, 's9_controller'):
             self.s9_controller = S9ParkingController(
                 S9ControllerConfig(enabled=s9_enabled))

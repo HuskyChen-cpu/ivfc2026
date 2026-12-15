@@ -203,7 +203,8 @@ def run_case(args):
                          'IVFC_DETOUR_STEER_LIMIT', 'IVFC_DETOUR_NEAREST',
                          'IVFC_DETOUR_NEAREST_M', 'IVFC_DETOUR_DUMP',
                          # 终点泊车对准（A/B，默认关闭）
-                         'IVFC_PARKING_ASSIST', 'IVFC_PARKING_ACTIVATE_M',
+                         'IVFC_PARKING_ASSIST', 'IVFC_S9_PARKING',
+                         'IVFC_PARKING_ACTIVATE_M',
                          'IVFC_PARKING_STOP_ALONG_M', 'IVFC_PARKING_STOP_CROSS_M',
                          'IVFC_PARKING_STOP_YAW_DEG', 'IVFC_PARKING_MAX_SPEED',
                          'IVFC_PARKING_ALLOW_REVERSE', 'IVFC_PARKING_DUMP',
