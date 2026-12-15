@@ -114,7 +114,7 @@ class S4RouteFollower:
             self.last_telemetry = {
                 'active': False, 'completed': True,
                 'route_s': round(s_now, 2), 'steps': self.steps}
-            return ({'throttle': 0.0, 'brake': 0.8, 'steer': 0.0,
+            return ({'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
                      'reverse': False, 'hand_brake': False},
                     dict(self.last_telemetry))
         ld = max(cfg.lookahead_min,
