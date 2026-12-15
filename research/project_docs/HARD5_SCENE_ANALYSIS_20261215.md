@@ -167,6 +167,16 @@
   `ivfc2026_data/runs/closed_loop_runs/r21_6ch_10case_20261215T213524/S5-0004/`
   （1136 steps，56.8s，route 100，Duration 56.8≤92，仅 S5 guidance FAIL）。
 
+**pilot2 补充（`r21_6ch_10case_20261216T012914`）**：
+
+- **S3-0032**（Town01 heavy_rain/high，speed scale 0.792）：passed，
+  Duration 28.55s，interaction min_distance=3.994；
+- **S3-0252**（Town03 short route，route len 62.96m/Duration 25s）：
+  failed：Duration=25.85s>25 且 `opponent_minimum_progress_m=4.9685`
+  （未到 -16），interaction 失败；与离线审计预测一致：Town03 的
+  yield_x=66.9/spawn=86.9 使对手需行进82.9m，而 Duration 25-27s 更短，
+  当前 ego/opponent 速度下基本无法同时满足；已记录为隐藏几何限制。
+
 ## 4. S6-0003（L2，Town03 `a001_Town03`）
 
 - manifest 有 P0–P4 候选车位，P0 为原目标可能不可用；L2 需选任一合法可用候选；
@@ -218,6 +228,17 @@
     与 P0 误差≤0.001m，Lat≈-0.22..-0.68m；说明“从当前车道投影沿切向
     前向重建至 P1”的路径生成器对全部 28 个 L2 测试几何均非反向/退化，
     具备扩展试点通用性（仍需逐个跑闭环确认）。
+  - **pilot2 S6 试点发现与修复**：
+    - S6-0074（Town03 a037，P0→P1=41.88m）：passed；
+    - S6-0169（Town04 a032，P0→P1=-17.66m）：`Scene6ParkingCompletion=0.676m`
+      通过，但 `CollisionTest=1`（Route 100% → failed）：回放 actor 轨迹
+      确认 t=23.55s 在 x≈-253.2 处撞到 `p1_rear_boundary_vehicle`
+      （mini cooper，横向中心距约2.08m；ego 在 pre-shift 阶段已向停车带
+      偏移约0.52m且 yaw 偏约4.5°，投影半宽增大到1.25m，与0.87m 半宽相加
+      超过2.08m）。根因是 `pre_frac=0.20` 的早期预偏移对窄/宽边界车余量不足；
+      r42 将 `pre_frac` 降为 `min(0.12, alpha_stop*0.5)`（预偏移约0.31m，
+      预计横向余量增加~0.24m，同时仍留合并曲线）；需对 S6-0169 及
+      0003/0149/0197/0074 回归确认。
 
 ## 5. S9-0006（L2，Town03 `site_01_town03_road3_shoulder`）
 
