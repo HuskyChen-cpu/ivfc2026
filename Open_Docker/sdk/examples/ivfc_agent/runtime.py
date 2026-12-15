@@ -671,6 +671,14 @@ class DrivingAgent:
             parking_active=parking_active, yielded=yielded,
             already_braking=already)
 
+    def _is_s5_lane_assist_active(self) -> bool:
+        if not self.task_id.startswith('S5-'):
+            return False
+        if getattr(self, '_detour', None) is None:
+            return False
+        tele = getattr(self._detour, 'last_telemetry', None) or {}
+        return bool(tele.get('active')) and str(tele.get('mode')) == 's5_lane'
+
     def _route_lateral_context(self, ego) -> tuple[float | None, float | None]:
         """Return (signed right offset from nominal route, tangent yaw)."""
         try:
@@ -963,6 +971,8 @@ class DrivingAgent:
                 }
                 self._drain_parking_events(request, obs)
 
+            pre_safety_steer = float(
+                (control or {}).get('steer', 0.0) or 0.0)
             # 单层安全：模型/控制器输出下发前的最后一道硬约束。
             # 原 SafetyMonitor 已合并进本层；这里注入 ego 系 LiDAR、GPS 有效性、
             # 预测年龄和停车脱困状态，所有规则只在一个地方决策。
@@ -1005,6 +1015,8 @@ class DrivingAgent:
                 safety_request['episode_id'] = episode_id
                 safety_request['step_index'] = int(self.step_index)
                 safety_request['simulation_time'] = now_s
+                pre_safety_steer = float(
+                    (control or {}).get('steer', 0.0) or 0.0)
                 control = self.safety_layer(safety_request, control, None)
                 telemetry['safety_layer'] = self.safety_layer.last_telemetry
                 telemetry['safety'] = self.safety_layer.last_telemetry
@@ -1028,7 +1040,8 @@ class DrivingAgent:
                         task_id=self.task_id,
                         right_offset=right_offset,
                         route_yaw=route_yaw,
-                        ego_yaw=float(getattr(ego, 'yaw', 0.0) or 0.0))
+                        ego_yaw=float(getattr(ego, 'yaw', 0.0) or 0.0),
+                        steer_hint=pre_safety_steer)
                     telemetry['detour'] = self._detour.last_telemetry
                     self._log_detour_decision(request, obs, telemetry)
                     if self._detour.last_telemetry.get('active'):
@@ -1211,6 +1224,19 @@ class DrivingAgent:
         route_ego = self.route.ego_route(
             ego, horizon_m=35.0, step_m=1.0,
             pose_alpha=self.config.control.target_pose_alpha)
+        # S5 temporary-lane assist: the previous Step's detour latch shifts
+        # the steering reference route laterally; the trajectory controller
+        # then tracks the temporary lane with its normal PID/smoothing.
+        if self._is_s5_lane_assist_active():
+            try:
+                s5_offset = float(
+                    (self._detour.last_telemetry or {}).get('target_offset', 0.0))
+            except (TypeError, ValueError):
+                s5_offset = 0.0
+            if (math.isfinite(s5_offset) and 0.0 < s5_offset <= 4.0
+                    and np.asarray(route_ego).shape[0] >= 2):
+                route_ego = np.asarray(route_ego, dtype=np.float32).copy()
+                route_ego[1:, 1] += s5_offset
         near_m = float(getattr(
             self.config.control, 'target_near_m', 10.0) or 10.0)
         far_m = float(getattr(

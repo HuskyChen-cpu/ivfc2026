@@ -141,13 +141,27 @@ class TestConstructionDetour(unittest.TestCase):
         detour.apply(_control(), np.zeros((0, 3)), 0.0, {}, 'ep2')
         self.assertFalse(detour.last_telemetry.get('active'))
 
+    def test_s5_lane_assist_starts_proactively_before_wall(self):
+        detour = ConstructionDetour(DetourConfig(enabled=True))
+        empty = np.zeros((0, 3))
+        out = detour.apply(
+            _control(), empty, 4.0, {'obstacle_kind': 'static'}, 'S5-0004',
+            task_id='S5-0004-navigation', right_offset=0.0,
+            route_yaw=0.0, ego_yaw=0.0)
+        self.assertTrue(detour.last_telemetry.get('active'))
+        self.assertEqual(detour.last_telemetry.get('mode'), 's5_lane')
+        self.assertGreater(detour.last_telemetry.get('target_offset'), 1.15)
+
     def test_s5_lane_assist_tracks_right_offset_and_holds(self):
         detour = ConstructionDetour(DetourConfig(enabled=True))
         # Observed barrier surface near nominal lateral 0 m; latched target
         # should land near the S5 L2 temporary centre +1.2 m.
         pts = _grid(2.5, 8.0, -0.12, 0.12, step=0.08)
+        base = dict(_control())
+        base['steer'] = 0.27
+        base['brake'] = 0.0
         out = detour.apply(
-            _control(), pts, 1.5, {'obstacle_kind': 'static'}, 'S5-0004',
+            base, pts, 1.5, {'obstacle_kind': 'static'}, 'S5-0004',
             task_id='S5-0004-navigation', right_offset=0.0,
             route_yaw=0.0, ego_yaw=0.0)
         tele = detour.last_telemetry
@@ -155,27 +169,26 @@ class TestConstructionDetour(unittest.TestCase):
         self.assertEqual(tele.get('mode'), 's5_lane')
         self.assertGreater(tele.get('target_offset'), 1.15)
         self.assertLess(tele.get('target_offset'), 1.45)
-        self.assertGreater(out.get('steer'), 0.0)
+        # Steering is delegated to the controller tracking shifted route_ego.
+        self.assertAlmostEqual(out.get('steer'), 0.27)
         self.assertEqual(out.get('brake'), 0.0)
-        # Once near target and aligned, steering should stay near zero.
         out2 = detour.apply(
-            _control(), pts, 2.5, {'obstacle_kind': 'static'}, 'S5-0004',
+            base, pts, 2.5, {'obstacle_kind': 'static'}, 'S5-0004',
             task_id='S5-0004-navigation', right_offset=tele['target_offset'],
             route_yaw=0.0, ego_yaw=0.0)
         self.assertTrue(detour.last_telemetry.get('active'))
-        self.assertLess(abs(out2.get('steer')), 0.12)
-        # Stay latched while wall points remain visible ahead (even if lane
-        # no longer blocked after the shift), then release after clear_steps.
-        for _ in range(5):
+        # Stay latched through the pre-work-zone visibility gap and work zone.
+        for _ in range(30):
             detour.apply(
-                _control(), np.zeros((0, 3)), 2.0,
+                base, np.zeros((0, 3)), 2.0,
                 {'obstacle_kind': 'static'}, 'S5-0004',
                 task_id='S5-0004-navigation', right_offset=1.3,
                 route_yaw=0.0, ego_yaw=0.0)
             self.assertTrue(detour.last_telemetry.get('active'))
-        for _ in range(25):
+        # Release only after min active frames (~560) AND clear_steps.
+        for _ in range(600):
             detour.apply(
-                _control(), np.zeros((0, 3)), 2.0,
+                base, np.zeros((0, 3)), 2.0,
                 {'obstacle_kind': 'static'}, 'S5-0004',
                 task_id='S5-0004-navigation', right_offset=1.3,
                 route_yaw=0.0, ego_yaw=0.0)
