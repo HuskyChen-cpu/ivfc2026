@@ -109,3 +109,8 @@ IVFC 的 brake/comfort 线已经得到两个硬结论：
 - Ma et al., *Distributional Soft Actor-Critic for Risk-Sensitive Reinforcement Learning* (DSAC), 2020, https://arxiv.org/abs/2004.14547
 - Kuznetsov et al., *Controlling Overestimation Bias with Truncated Mixture of Continuous Distributional Quantile Critics* (TQC), 2020, https://arxiv.org/abs/2005.04269
 - 本线相关：`offline_safe_rl_survey.md`（cost CVaR/Pareto 评估）、`brake_task_adaptive_prior_mock/README.md`（scalar decel penalty 负结果、cap/early hard Pareto）
+
+
+## 补充：统计评估（rliable）
+
+- 均值/均值±std 对少量 seeds/离群/尾部 failure 敏感；建议用 `statistical_evaluation_survey.md`（rliable：IQM/median + stratified bootstrap 95% CI + probability of improvement + performance profiles + catastrophic rate）。本地 synthetic smoke 显示 spiky_high mean .726 < consistent .777，但 median/IQM .817 > .776，同时 catastrophic .142 vs 0；**metric 选择会翻转排序，IQM 也会隐藏尾部灾难** → 必须同时报告 mean/median/IQM/CI + catastrophic/failure profile；对 IVFC 安全/舒适（off-road/overshoot/max decel）尤其重要。

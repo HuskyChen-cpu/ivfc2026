@@ -202,6 +202,15 @@
 | P3 | MPC survey: Constrained MPC | Mayne et al., Automatica 2000 | — | receding horizon/稳定性/约束理论背景 |
 | P3 | 本地 smoke: ilqr_double_integrator_smoke | `experiments/rl_algorithms/ilqr_double_integrator_smoke/` | — | 2D double integrator + 软障碍；4 runs J 1280→271.90、goal err .046、min_obs_dist .687<R=.8、final speed .206、max|u|=1.0；0.74 s；仅 toy |
 
+## 5k. 统计评估 / rliable（补充 2026-12-15）
+
+| 优先级 | 论文/方法 | 链接 | 代码/实现 | 备注 |
+|---|---|---|---|---|
+| P2 | Deep RL at the Statistical Precipice (rliable) | https://arxiv.org/abs/2108.13264 | https://github.com/google-research/rliable （Apache-2.0） | NeurIPS 2021 Outstanding Paper；IQM/median/mean、stratified bootstrap CI、probability of improvement、performance profiles、score distributions；report all runs/足够 seeds |
+| P2 | Deep Reinforcement Learning that Matters | https://arxiv.org/abs/1709.06560 | — | AAAI 2018；seed/超参/实现差异；指出不可只报少量 seeds/单次结果 |
+| P2 | How Many Random Seeds? Statistical Power Analysis in Deep RL | https://arxiv.org/abs/1806.08295 | — | Colas et al. 2018；seed 数与统计功效/t-test/bootstrap；3 seeds 很弱 |
+| P2 | 本地 smoke: rliable_eval_smoke | `experiments/rl_algorithms/rliable_eval_smoke/` | — | 3 methods×20 tasks×10 seeds×3 worlds；spiky_high mean .726/median .817/IQM .817/catastrophic .142；consistent mean .777/IQM .776/catastrophic 0；`P(IQM_spiky>consistent)=1.000`；0.12 s；仅合成 |
+
 ## 6. CARLA / 自动驾驶
 
 | 优先级 | 论文/项目 | 链接 | 代码 | 备注 |
@@ -229,6 +238,7 @@
 13. r16 无原始动作的候选路线可看 `observation_only_imitation_survey.md`（BCO/VPT/LAPO/IDM）；需少量动作标注/CARLA/mock 对齐与可辨识动力学，仍解决不了 reward/cost，排 P3。
 14. 离线候选筛选/OPE 可看 `off_policy_evaluation_survey.md`（IS/SNIPS/DR/FQE/DICE/DualDICE/COBS）；需要 reward/动作/propensity/support，不能替代安全/闭环，排 P2/P3 评估工具。
 15. 经典模型基轨迹优化可看 `ilqr_ddp_survey.md`（iLQR/DDP/control-limited DDP/ALTRO/MPC）；需可靠 dynamics+cost，约束/非凸/实时风险，排 P3 专家/规划参考。
+16. 结果汇总/对比统计可看 `statistical_evaluation_survey.md`（rliable：IQM/median+stratified bootstrap CI+probability of improvement+catastrophic rate/profile）；mean 与 IQM 可能排序相反，IQM 也会掩盖尾部 failure；排 P2 方法学。
 
 ## 8. 备注
 
