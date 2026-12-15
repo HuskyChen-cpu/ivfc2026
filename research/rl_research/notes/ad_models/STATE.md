@@ -2690,6 +2690,32 @@
 - 详见 `REWORLD_NOTE.md`、`TAKEAD_NOTE.md`、`experiments/ad_models/README.md` 7eu/7ev。
 - 本轮未跑 CARLA/GPU；只读论文 PDF/abs + GitHub 源码 snapshot + CPU 契约/许可校验。
 
+### Round 181（本轮新增：PCLA-Bridge 代码级检查 + TrajWAM）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **PCLA-Bridge**（arXiv 2610.28696v1，工具/论文 + PCLA repo `pcla_bridge/` 代码级 CPU stub 实测）与 **TrajWAM**（arXiv 2611.24192v1，论文+代码+权重许可/契约检查）。
+- **PCLA-Bridge**：
+  - **PCLA-Bridge: A Framework for Cross-Domain Deployment of CARLA Agents**，arXiv **2610.28696v1**（2026-10-20，cs.SE/cs.RO），paper **CC BY 4.0**；USI（Masoud Jamshidiyan Tehrani, Jinhan Kim, Paolo Tonella）；相关 ASE 2026 extended abstract；
+  - 代码不是独立仓库/pip 包，位于 `MasoudJTehrani/PCLA` 的 `pcla_bridge/` 子目录；PCLA repo 根 **Apache-2.0**，commit `da66f8f775e762ca70d93dd89f78883bc9c6eef9`（2026-12-09T09:04:55Z），repo ~363MB/102 stars；`pcla_bridge.py` 22,144B、`bridge_sample.py` 3,459B、`make_sensor_packs.py` 20,493B；
+  - 功能：不启动 CARLA server，让 **sensor-only** PCLA agent 从任意传感器源到任意控制端；独立加载/依赖隔离、CARLA wire format marshalling、GPS 路线局部投影 + 合成 `GameTime`；`set_route` 默认 LANEFOLLOW；`step(sensors, dt=0.05)` 调 `agent.run_step(input_data, timestamp, vehicle=None)` 返回低层 `VehicleControl`（`manual_gear_shift=False`）；
+  - **代码级 stub 实测**：首帧 packet frame=0（`_marshal` 在 frame+=1 前）、时间从 dt 起；相机接受 HxWx3 BGR 或 HxWx4 BGRA → 追加 alpha=255 的 BGRA uint8，**不转 RGB、不 resize、不验 FOV/位置/采样率**；LiDAR reshape float32；GNSS/IMU float64；speed 包装 `{"speed": np.float64(value)}`；缺必需 sensor 报 KeyError，`bev`/`sensor.opendrive_map`/`sensor.collision` 可缺；tfv6 配置 `use_radar_detection=False` 时自动补 `(0,4)` 空 radar，其他 radar 必需；`plant`/`plant2`/`carl`（含 roach）privileged 与 `autoware` 在加载前拒绝；
+  - Sensor packs：ORION/MindDrive 6×1600×900（前后 FOV70、后 FOV110）+IMU/GPS/SPEED；SimLingo 1×1024×512 FOV110+IMU/GPS/SPEED；spec 无 K/intrinsics 标定字段；
+  - `bridge_sample.py` 将单路 `video.mp4` 复用给所有非前视相机并补零 LiDAR，只是 demo，不是 6V 回放器；
+  - 论文在 CARLA/nuScenes 离线回放 + MetaDrive/AWSIM/AlpaSim 让 8 个 sensor-only agent 无修改运行（TFv4 lav/aim、ThinkTwice、InterFuser、TFv5、SimLingo、LBC、NEAT），无单一 agent 全模拟器占优；缺 LiDAR 自动补零降级；
+  - **S7 判断**：可作为 sensor-only PCLA agent 的离线/跨模拟器运行壳参考；需要 PCLA 根环境+`carla`类型包+agent 环境；**不解决 fixed-rig FOV/K/6V 标定、相机色彩/尺寸、10Hz/轨迹输出**；不是模型也不替代 live CARLA；**S5 不能跑特权教师**（代码拒绝），无 work-zone；
+  - 新增 `repos/ad_models/pcla_bridge/`（PCLA LICENSE/README/agents.json + pcla_bridge 源码/README + manifests/routes + repo_audit）、`PCLA_BRIDGE_NOTE.md`、`test_pcla_bridge_contract.py`（实际执行 bridge 源码 + stub carla/PCLA 模块）。
+- **TrajWAM**：
+  - **TrajWAM: Trajectory-Conditioned World Action Modeling for Vision-Language Driving**（PDF/仓库标题；**arXiv 元数据标题为 Trajectory-Conditioned Future Learning for Vision-Language Driving**）；arXiv **2611.24192v1**（2026-11-18，22页）；paper arXiv nonexclusive；新疆农业大学/ToReality（杭州）/江南大学；Xuerui Fang, Gulimila Kezierbieke, CHEN WANGXING, Hui Li；
+  - 代码 `FangWD520/TrajWAM` 根 **Apache-2.0（代码）** commit `33f163cd5628641397451d9659f66d76342ec5f1`（2026-11-20T13:01:37Z），7,481KB/2 stars；**仅闭环评测 runtime**（无训练/aux prediction 入口）；权重 **Baidu Netdisk** `TrajWAM-v1.0.0.zip`（提取码 1234）未下载，适用 **Qwen RESEARCH LICENSE + DINOv3 License**（根 Apache-2.0 不替代）；checkpoint **4,085,644,803 参数/8.800GB payload**（Base 4.063B/8.755GB，+22.52M），BF16 两片 safetensors+SHA256；
+  - 方法：**Qwen2.5-VL-3B**；Phase I Base Planner reasoning/waypoint 监督 + trajectory-agnostic DINOv3 BEV 重建；Phase II 加 **ActionEncoder（4×2 waypoints→D=2048）+ latent FiLM** 调制共享 VLM future-query 状态，冻结投影对齐 DINOv3 ViT-L/16 的 BEV 特征（t=0/0.5/1.0/1.5/2.0s）；日志轨迹 factual reconstruction + 扰动轨迹（forward×U(0.7,1.3)，lateral σ=2m）单侧 separation（m_sem=0.05, λsep=0.5）；总 L=Lrec+2Lfact+λsepLsep；只训练最后 4 层 planner+ActionEncoder+FiLM；8×A100/24 epochs/226,656 examples/effective batch64/BF16；native 推理保留 1,305 future-query tokens 但绕过 aux 分支，直接生成 reasoning+4 waypoints，再 PID；
+  - 输入/输出：agent **6 路 1600×900**（CAM_FRONT/LEFT/RIGHT、CAM_BACK FOV110、CAM_BACK_LEFT/RIGHT，FOV70 除后视）+IMU/GPS/SPEED；`IS_BENCH2DRIVE` 时追加必需 `CAM_BEV` 1600×900 FOV110；**4 张历史 CAM_FRONT（2.0/1.5/1.0/0.5s ago，hisblack.jpg 占位）+当前 6V**=10 图，processor resize 364×644；prompt 带 target pixel tokens/历史轨迹/speed+acc+`<CoT_flag_True>`/“plan waypoints (0.5s intervals) for the next 2 seconds”；输出 4×2 waypoints（0.5s×4=2s）文本 `future waypoints: ...` 正则解析无 fallback，PID clip steer[-1,1]/throttle[0,0.75]/brake[0,1]，`max_new_tokens=15000`；
+  - **代码级发现**：硬编码 6 相机 `lidar2img/lidar2cam/lidar2ego` + topdown 标定；`get_bounding_boxes()` 读 `manager.ego_vehicles[0]` 真值 pose/extent；每步保存 7 路 JPEG quality20 到 `SAVE_PATH/Scenarios/.../camera/<CAM>/` 再读回推理；`native_loading` 要求 config `wam_enabled=True`、SDPA、完整模型在 cuda:0、missing/unexpected tensor 报错；环境 CARLA **0.9.16**、Python3.10/3.11、torch **2.7.1+cu128**、transformers **4.56.0** + custom patch（5 files Qwen2.5-VL/DINOv3）；bundled `bench2drive220.xml` 220 unique IDs 与旧 220 220/220 一致、与 0.0.4 val 仅 2/220；
+  - 结果：**B2D 旧 220 DS 91.53 / SR 75.45%（166/220）**，Efficiency 171.41，Smoothness 15.27；multi-ability mean 69.92%（Merging75.00/Overtaking82.22/EmergencyBrake65.00/GiveWay50.00/TrafficSign77.37）；220 消融 planning-only 86.22/71.36 → w/o sep 89.34/74.55 → full 91.53/75.45；120-route 两 seed full 88.45±0.34 DS vs planning-only 82.90±0.37、shuffled 84.20±0.25；RTX5090 BF16 generation **3.5086s**、file-to-waypoints **3.7676s**、peak alloc **8.2217GiB**、PID0.1982ms；
+  - **S7 判断**：3.5s/帧（~0.28Hz）远低于 10Hz；6 路 1600×900 FOV70/110+CAM_BEV+硬编码标定+manager 真值+JPEG落盘，非 fixed-rig；旧 220 非 0.0.4；eval-only、无训练代码、权重 Qwen Research+DINOv3；强 B2D 参考/轨迹条件辅助学习 watchlist，不替代 S7 主候选；无 work-zone/S5。
+  - 新增 `repos/ad_models/trajwam/`（README/LICENSE/NOTICE/docs/licenses/scripts/src/wam/qwen_b2d_agent.py/bench2drive220.xml + repo_audit）、`TRAJWAM_NOTE.md`、`test_trajwam_contract.py`。
+- 未证明：PCLA-Bridge 真实 agent 加载/推理/GPU/CARLA/外部模拟器运行、S7 fixed-rig 经 bridge 效果、S5 特权教师；TrajWAM 权重加载/推理/3090 延迟/显存、真实 CARLA 0.9.16 闭环与 0.0.4、训练/aux 复现、S7 适配。**CPU-only；未跑 CARLA/GPU；未下载权重**。
+- 详见 `PCLA_BRIDGE_NOTE.md`、`TRAJWAM_NOTE.md`、`experiments/ad_models/README.md` 7ew/7ex。
+- 本轮未跑 CARLA/GPU；只读论文 PDF/abs + GitHub 源码 snapshot + CPU 代码/契约/许可校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2959,6 +2985,10 @@
 265. **ReWorld 仍是单前视 2B WAM**：eval 单前视 768×1344、4 条件帧、8×3@0.5s；无 runtime/GPU 数据；非 fixed-rig 6V、无 CARLA/B2D/work-zone；只进表征学习/训练方法 watchlist，不替代 S7 主候选；S5 方法参考。
 266. **TakeAD（IEEE RA-L 2026，arXiv 2512.17370v2）接管数据 + 多轮 DAgger/SimPO 后优化，B2D 220 DS 71.39/SR 40.83%、DOS avg 76.67、multi-ability 43.00%**：VAD-style ResNet-50 6 路环视 768×1280 + 轨迹词表 k=4096 + reactive control throttle5/brake2/steer9 集成；无后优化 61.82/25.35；eval 安全蠕行。
 267. **TakeAD 无公开代码/权重，需 CARLA/Leaderboard v2 训练路线 + PDM-Lite 特权 shadow 专家（DS<60 场景，碰撞或 steer差>0.2 触发 2s 接管）**：6×A800、每轮~18h；B2D 版本未 pin；base 缺灯态/nav waypoint、惯性仍在；非 fixed-rig 6V，不是 S7 部署候选；S7/S5 后优化方法参考。
+268. **PCLA-Bridge（arXiv 2610.28696v1，CC BY 4.0；PCLA repo Apache-2.0 commit `da66f8f7` 的 `pcla_bridge/` 子目录）**：不启动 CARLA server 运行 sensor-only PCLA agent；`step` 返回低层 VehicleControl；marshal 相机 BGR/BGRA→BGRA 不转 RGB/resize/FOV 校验，LiDAR/GNSS/IMU/speed 格式；`set_route` 局部投影 GPS + 合成 GameTime；缺必需 sensor 报错，tfv6 noradar 自动补零 radar；privileged plant/plant2/carl(含 roach) 与 autoware 拒绝。
+269. **PCLA-Bridge 不是 S7/6V 适配器也不是 S5 教师运行器**：需要 PCLA 根环境、carla Python 类型包和 agent 环境；无 K/外参注入；ORION/MindDrive/SimLingo 仍按各自 sensor spec（1600×900 FOV70/110 / 1024×512 FOV110）喂图；`bridge_sample.py` 复用前视视频+零 LiDAR 只是 demo；可做 sensor-only 离线/跨模拟器运行壳参考，不能跑特权 S5 教师。
+270. **TrajWAM（arXiv 2611.24192v1；PDF 标题 World Action Modeling vs arXiv 元数据 Future Learning；代码 Apache-2.0 commit `33f163cd` 仅闭环评测；权重 Baidu 未下载，Qwen Research License + DINOv3 License）**：Qwen2.5-VL-3B + 轨迹条件 ActionEncoder/latent FiLM 对齐 DINOv3 BEV 辅助学习（factual 重建 + 扰动轨迹单侧 separation）；native 推理绕过辅助分支；B2D **旧 220 DS 91.53 / SR 75.45%（166/220）**、multi-ability 69.92%；4.086B/8.8GB BF16；RTX5090 单帧生成 3.51s / file-to-waypoints 3.77s / peak 8.22GiB。
+271. **TrajWAM 代码/评测契约**：6 相机 1600×900 FOV70/110 + CAM_BEV + IMU/GPS/SPEED；4 历史 CAM_FRONT + 当前 6V=10 图（processor 364×644）；硬编码 lidar2img/lidar2cam/lidar2ego + topdown 标定、读 manager 真值 ego pose/extent、每步存/读 7 路 JPEG Q20 到 SAVE_PATH；输出 4×2 waypoints @0.5s 2s + PID clip；bundled `bench2drive220.xml` 与旧 220 220/220 一致、与 0.0.4 val 仅 2/220；CARLA0.9.16/torch2.7.1+cu128/transformers4.56.0 custom patch/SDPA；旧 220 非 0.0.4、eval-only、无训练/WZ；非 S7 fixed-rig/10Hz，只进强 B2D 参考/训练方法 watchlist。
 
 ## 4. 未做 / 待办
 
@@ -3027,6 +3057,8 @@
 | P3 | DriveLaW watchlist | CVPR 2026；2B LTX-Video+133M DiT；单前视768×1344 4帧；NAVSIM PDMS89.1；视频FID4.6/FVD81.3；H20 traj0.71s/frame0.21s；code硬编码10steps/18frames；setup Free-noncommercial classifier vs Apache；HF权重未核 | 单前视视频-潜空间规划参考（非6V/无CARLA） |
 | P3 | ReWorld watchlist | arXiv 2606.27504v2（submitted TPAMI 非录用）；DriveLaW 2B+133M + 三阶段表征学习（block8 self-guidance γ1.4/layer12 align/BeyondDrive RDE）；NAVSIM PDMS90.4；FID4.4/FVD61.9；UCF probe80.2；code 10steps/18frames vs config5/paper30+5；repo 60k/50k batch1 vs paper 20k/6k/10k；setup license 冲突；HF未核 | 单前视 WAM 表征学习参考（非6V/无CARLA） |
 | P3 | TakeAD method | RA-L 2026；接管数据+多轮DAgger/SimPO；VAD-style 6×768×1280+reactive control；B2D 220 DS71.39/SR40.83、DOS76.67、multi-ability43.00；无 code/weights；需 PDM-Lite 特权 shadow 专家；B2D版本未pin；非fixed-rig | 接管数据/偏好后优化方法参考（非部署） |
+| P3 | PCLA-Bridge tool | arXiv 2610.28696v1 CC BY 4.0；PCLA repo Apache-2.0 commit da66f8f7 的 pcla_bridge/ 子目录；无 CARLA server 跑 sensor-only PCLA agent；相机 BGR/BGRA→BGRA 不转RGB/resize/FOV校验；无K/外参；blocks privileged/autoware；sample复用前视+零LiDAR | S7 sensor-only离线回放壳参考（非模型/不替代CARLA） |
+| P3 | TrajWAM watchlist | arXiv 2611.24192v1；Qwen2.5-VL-3B+轨迹条件DINOv3 BEV aux；B2D旧220 DS91.53/SR75.45；旧220 220/220匹配、0.0.4仅2/220；RTX5090 3.51s/8.22GiB；6V1600×900 FOV70/110+CAM_BEV+manager真值+JPEG落盘；eval-only；权重Baidu Qwen Research+DINOv3 | 强B2D参考/训练方法watchlist（非S7 10Hz/6V） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -3225,6 +3257,7 @@
 - 第 178 轮只读/生成：arXiv 2505.20024v2 ReasonPlan PDF/abs、GitHub `Liuxueyi/ReasonPlan` commit `62cd39a8` 源码 snapshot + repo_audit；新增 `repos/ad_models/reasonplan/` + `test_reasonplan_contract.py` + `REASONPLAN_NOTE.md`；无权重/数据下载。
 - 第 179 轮只读/生成：arXiv 2512.23421v3 DriveLaW PDF/abs、GitHub `xiaomi-research/drivelaw` commit `243e0e41` sparse snapshot + repo_audit；新增 `repos/ad_models/drivelaw/` + `test_drivelaw_contract.py` + `DRIVELAW_NOTE.md`；无权重下载。
 - 第 180 轮只读/生成：arXiv 2606.27504v2 ReWorld PDF/abs、GitHub `xiaomi-research/reworld` commit `7dfacf35` snapshot + repo_audit；arXiv 2512.17370v2 TakeAD PDF/abs（无公开 repo）；新增 `repos/ad_models/{reworld,takead}/` + `test_reworld_contract.py` + `test_takead_contract.py` + `REWORLD_NOTE.md` + `TAKEAD_NOTE.md`；无权重下载。
+- 第 181 轮只读/生成：arXiv 2610.28696v1 PCLA-Bridge PDF/abs、GitHub `MasoudJTehrani/PCLA` commit `da66f8f7` 的 `pcla_bridge/` 源码/manifests/agents.json snapshot + repo_audit；arXiv 2611.24192v1 TrajWAM PDF/abs、GitHub `FangWD520/TrajWAM` commit `33f163cd` eval runtime/docs/licenses/XML snapshot + repo_audit；新增 `repos/ad_models/{pcla_bridge,trajwam}/` + `test_pcla_bridge_contract.py` + `test_trajwam_contract.py` + `PCLA_BRIDGE_NOTE.md` + `TRAJWAM_NOTE.md`；无权重下载。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
