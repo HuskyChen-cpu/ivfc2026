@@ -247,7 +247,7 @@
       S6-0149 +0.112m、S6-0169 +0.222m、S6-0049 +0.293m）；
     - 新 `pre_frac=0.12`：全部 28 例最小间隙 ≥+0.398m，无 <0.15m 紧例；
       **pilot2 r41 收尾**：S6-0218（Town05）passed（Route100%、
-      Collision0、Scene6ParkingCompletion=0.732m、Duration 33.1s）；
+      Collision0、Scene6ParkingCompletion=0.609m、Duration 31.0s）；
       S6-0074 passed（0.732m、Duration 33.1s）；S6-0169 如预测碰撞失败
       （Collision=1），等待 r42 修复复测；
       S6-0169 估计 +0.222→+0.502m（+0.280m），S6-0039/0013/0022/0003/
@@ -259,7 +259,7 @@
       Scene6ParkingCompletion=0.580m、Duration 30.20s；
     - S6-0003=0.585m/31.45s、S6-0074=0.586m/35.40s、
       S6-0149=0.579m/30.30s、S6-0197=0.582m/31.75s、
-      S6-0218=0.596m/33.10s（均 Route100%、Collision0、passed）；
+      S6-0218=0.583m/31.80s（均 Route100%、Collision0、passed）；
     - 证明 pre_frac=0.12 在 Town03/Town04/Town05 的 6 个代表几何上均
       修复碰撞且保持泊车精度（0.58–0.60m 均 <0.8m）。
 

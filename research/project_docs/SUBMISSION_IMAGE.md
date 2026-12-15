@@ -407,3 +407,33 @@ r21-6ch-v1 推送后继续完成 hard5 本地修复与验证，当前本地候�
 - 若后续提交新 tag（如 `r42-6ch-v1`）：需要把 S6 的
   `IVFC_PARKING_ASSIST=1` 写入镜像 ENV（S2/S9 等非 park 任务不受影响），
   重新做 easy5 全量回归 + 官方打包/自检/推送/归档，并更新官网表单四字段。
+
+### 2.1 r42-6ch-v1 候选（2026-12-16）
+
+- **代码改动**：`route.py` 的 S6 早段预偏移 `pre_frac=0.20→0.12`
+  （`min(0.12, alpha_stop*0.5)`），修复 S6-0169 窄边界车擦碰；已补
+  `test_route_extension.py::test_early_pre_shift_is_capped_for_boundary_clearance`
+  与 28 例 OBB 离线审计；S3 hold 与 S6 重建/停车逻辑保持 r41/r42 行为。
+- **r42 S6 回归 6/6 PASS**（`r21_6ch_10case_20261216T020547`，镜像
+  `remote-v4-6ch-r42`，`IVFC_PARKING_ASSIST=1`）：
+  | case | town | RouteCompletion | Collision | ParkingCompletion | Duration |
+  |---|---|---|---|---|---|
+  | S6-0169（原碰撞失败） | Town04 | 100% | 0 | 0.580m | 30.20s |
+  | S6-0003 | Town03 | 100% | 0 | 0.585m | 31.45s |
+  | S6-0074 | Town03 | 100% | 0 | 0.586m | 35.40s |
+  | S6-0149 | Town04 | 100% | 0 | 0.579m | 30.30s |
+  | S6-0197 | Town04 | 100% | 0 | 0.582m | 31.75s |
+  | S6-0218 | Town05 | 100% | 0 | 0.583m | 31.80s |
+- **r42 easy5 回归**：
+  - 首轮 `r21_6ch_10case_20261216T025001`：S1-0032、S2-0012、
+    S7-0057、S8-0032 均 passed（Route 100%、Collision 0）；
+    news8-0006 首轮 `infrastructure_error`（CARLA exit 139 at frame 0，
+    未产生控制，非 agent 失败）。
+  - 单测重跑 `r21_6ch_10case_20261216T032121`：**news8-0006 passed**
+    （Route 100%、Collision 0、495 steps、wall 331.5s、safety 18）。
+  - 结论：easy5 5/5 通过（S1/S2/S7/S8 + news8 复跑），S6 6/6 通过。
+- **官方构建上下文**：工作站
+  `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_build_r42_6ch/`
+  （r21 上下文 hardlink 复用权重/automot/site-packages；`sdk` 重新同步到
+  r42 版本，md5 与本地一致；Dockerfile 增加 `IVFC_PARKING_ASSIST=1`）。
+  build/selfcheck/push 结果在完成后补记于本节。
