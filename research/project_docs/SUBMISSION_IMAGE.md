@@ -1,159 +1,384 @@
-# IVFC 算法镜像打包与验证（r16 1ch，自包含）
+# IVFC 算法镜像打包、验证与提交记录
 
-> 官方标准以工作站/赛事文档 `docs/参赛者手册v2.0.zh-CN.md` 和
-> https://ivfc.caa.org.cn/info/1003/1245.htm 为准。本文只记录本项目实际做法。
+> 官方标准以工作站/赛事文档 `docs/参赛者手册v2.0.zh-CN.md`、
+> `docs/比赛docker准备教程/README.md` 和
+> https://ivfc.caa.org.cn/info/1003/1245.htm 为准。本文记录本项目实际做法、
+> 版本信息与踩坑注意事项，便于以后复现。
+>
+> 提交渠道说明：页面 1245 的流程是「`docker login` → `docker tag` →
+> `docker push` 官方仓库 → 官网结果提交表单填写镜像完整名称、镜像摘要（tag）
+> 和备注」；本地打包教程同时给出 `docker save` 归档 + `docker load` 复测
+> 流程。本项目以官方仓库 push 为主，并在工作站数据盘保留离线归档。
 
-## 1. 镜像内容
+## 0. 版本一览
 
-镜像 tag（本地）：
+| 版本 | 本地镜像 tag | 官方仓库地址 | 模型 | Agent 版本 | 结果 | 备注 |
+|---|---|---|---|---|---|---|
+| r16-1ch-v1 | `myteam/model:submit-r16-1ch-v1-final` (`5bfd96ac9316`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r16-1ch-v1` | r16 1ch LoRA+heads | 2026-12-14 提交版 | 官方总分 **69.24**，Q 21.51 | 历史官方提交，仅前视 1ch |
+| r21-6ch-v1 | `myteam/model:submit-r21-6ch-v1` (`sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r21-6ch-v1` | r21 6ch LoRA+heads+BEV adapter | `fb2c90d`（r22） | 本地 6ch 最优；easy 5 = 5/5 | 2026-12-15 20:40 push 成功，仓库 digest `sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d` |
+
+---
+
+## 1. r21-6ch-v1：本地最优 6ch 提交（2026-12-15）
+
+### 1.1 版本来源
+
+**模型权重**（工作站 `Open_Docker/sft_out_r21_l2_6v/final/`，总计约 242MB）：
+
+| 文件 | 大小 | md5 |
+|---|---:|---|
+| `adapter_config.json` | 1026 B | `2fc4e0f9a6f3a9237e3723c7796a0b43` |
+| `adapter_model.safetensors` | 15,524,944 B | `f1a5183cb3657dc02d33d14bcf343cad` |
+| `bev_adapter.safetensors` | 213,533,024 B | `c470dfff72f804885c63b13df6f05726` |
+| `head_params.safetensors` | 19,034,590 B | `8e0e2b2c1ba4fda70d1a6d5aa67348ff` |
+| `golden_val.json` | 71 B | `772bed837e30cfd25ef6f881a5013de6` |
+| `sft_args.json` | 3225 B | `f2d6c1e650b5e01513335a841adb9522` |
+
+- 训练配置：`Open_Docker/third_party/AutoMoT-release/train/configs/ivfc_sft_r21_l2_6v.yaml`
+  （r20 6ch 起点的增量 SFT，1 epoch，lr 2e-6，LoRA rank 16/alpha 32，
+  `bev_channels: 6`；数据 3897 行 / 42 case，其中 exact-L2 6ch 新增 232 行，
+  S1-0032/S2-0012/S7-0057/news8-0006 权重 4.0）。
+- `sft_args.json` 必须随权重一起打包：`remote_model_service.py` 会读取其中的
+  `bev_channels`（=6）构造 6ch BEV encoder，缺失会导致按默认值处理或初始化异常。
+
+**Agent / SDK**（本地仓库最新提交 `fb2c90d`，文档提交 `6cac270` 仅改研究文档）：
+
+- `Open_Docker/sdk/examples/ivfc_agent/runtime.py` md5 `65e7fbb56393deef55985e038b43e133`
+  （已含全模块 decision 日志、静态障碍抑制蠕动、S3 终点让行、S6 路线终点泊车目标）；
+- `Open_Docker/sdk/examples/agent_remote.py`：作为镜像 `/app/agent.py`，强制
+  `IVFC_BACKEND=remote`，薄封装 `ivfc_agent.runtime.DrivingAgent`；
+- `Open_Docker/sdk/examples/remote_model_service.py` md5
+  `66d198511dc72ade1f990cbcf68d6fc2`（含 6ch BEV adapter 加载修复：
+  先构造 1ch backbone → patch stem 到 6ch → 再 load 6ch state，并正确搬到
+  runtime device/dtype、回传 expert_arrays）；
+- `Open_Docker/sdk/` 整树从本地最新仓库同步到构建上下文（不使用工作站
+  `Open_Docker/sdk/examples/ivfc_agent/runtime.py` 旧副本，其 md5 为 `dee56111...`）。
+
+**本地效果依据**：
+
+- r21 6ch easy 5 回归（`r21_6ch_10case_20261215T142357`）：S1-0032、S2-0012、
+  S7-0057、S8-0032、news8-0006 全部 passed。
+- S5 专项（`r21_6ch_10case_20261215T183843`，开启 `IVFC_CONSTRUCTION_DETOUR=1`
+  且不开 nearest fallback）：S5-0004 route 100%、collision 0、Duration 70.5s<92s，
+  仅 `S5TemporaryGuidanceCompliance` 为 0 未完全通过。
+- S3 r22 复测（`r21_6ch_10case_20261215T190743`）：route 100%、collision 0，
+  仅 `S3BatchNegotiationInteraction` 失败；`end_yield_hold` 已触发但未改变该判定。
+- S6 默认 detour 会污染，测试时需单独关闭 detour 只启用 parking assist；本提交
+  使用默认配置（不开启 detour/parking 环境变量）。
+
+### 1.2 构建上下文（工作站数据盘）
 
 ```text
-myteam/model:submit-r16-1ch-v1
-```
-
-组成：
-
-- 底座：`myteam/model:remote-v4-egohull-ws-detour`（官方 SDK server 入口、
-  Python 3.10.22、`ivfc_agent` 最新代码）；
-- 推理依赖：工作站 `ivfc-model` conda 环境的 `site-packages` 直接复制到
-  `/opt/ivfc-model/site-packages`（torch 2.7.1+cu128、transformers 4.57.3、
-  peft 0.18.1、numpy 1.26.4 等，实测可用的版本组合）；
-- 模型源码：`/app/automot_src/Automot`；
-- 官方 base 权重：`/app/weights/automot/model.safetensors`（13GB）；
-- r16 增量权重：`/app/weights/lora/`（LoRA adapter + `head_params.safetensors`）；
-- 模型服务：`/app/remote_model_service.py`，监听 `127.0.0.1:50052`；
-- Agent：`/app/agent.py`（`agent_remote.py`，`IVFC_BACKEND=remote`）；
-- 启动脚本：`/app/start_submit.sh`：后台启动模型服务，**立即**
-  `exec python -m sdk.server --agent /app/agent.py`（50051 前台）。
-  模型服务未就绪时 agent 走 rule fallback，不能把 13GB 加载时间算进
-  controller 的启动超时。
-
-关键 ENV：
-
-```text
-AUTOMOT_SRC=/app/automot_src
-AUTOMOT_MODEL_PATH=/app/weights/automot
-QWEN3VL_PATH=/app/weights/automot
-IVFC_LORA_ADAPTER_DIR=/app/weights/lora
-IVFC_HEAD_PARAMS_PATH=/app/weights/lora/head_params.safetensors
-IVFC_DEVICE=cuda:0
-IVFC_MODEL_ENDPOINT=http://127.0.0.1:50052/infer
-IVFC_BACKEND=remote
-IVFC_BEV_MODE=1ch
-IVFC_CAMERA_IDS=front
-IVFC_SAFETY_LAYER=1
-IVFC_MODEL_PERIOD_STEPS=4
-IVFC_HISTORY_STRIDE=10
-IVFC_OFFICIAL_SPEED_LIMIT=1
-HF_HOME=/tmp/hf
-```
-
-## 2. 构建
-
-工作站上没有 Docker Hub 出网，`pytorch/pytorch` 底座拉不下来；因此使用
-本地 agent 镜像 + 复制 conda `site-packages`，不依赖构建期 pip。
-
-构建上下文（工作站数据盘）：
-
-```text
-/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_build/
+/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_build_r21_6ch/
   Dockerfile
-  sdk/
-  agent.py
-  remote_model_service.py
-  start_submit.sh
-  automot_src/
-  site-packages/
-  weights/automot/
-  weights/lora/
+  sdk/                       # 本地最新 Open_Docker/sdk（排除 __pycache__）
+  agent.py                   # 本地 agent_remote.py
+  remote_model_service.py    # 本地最新版本
+  start_submit.sh            # 与 r16 相同：后台起模型服务 + 前台 exec sdk.server
+  automot_src/               # AutoMoT 源码（与工作站 third_party 版本 diff 为零）
+  site-packages/             # 工作站 ivfc-model conda 环境（7.0G，硬链接复用旧上下文）
+  weights/automot/           # 官方 base 权重（13G，硬链接复用旧上下文）
+  weights/lora/              # r21 final 6 个文件，含 bev_adapter.safetensors
 ```
 
-构建：
+准备要点：
+
+- 从旧上下文 `/media/.../tmp/submit_build` 用 `cp -al` 复用 `site-packages`、
+  `automot_src`、`weights/automot`（同一数据盘硬链接，避免再复制 20GB）；
+- `weights/lora` 新建目录并完整复制 r21 final，不能覆盖旧 r16 上下文；
+- `automot_src` 与工作站 `third_party/AutoMoT-release/Automot` 做
+  `diff -rq --exclude=__pycache__` 确认为零；
+- 同步后用 md5 核对 `sdk/examples/ivfc_agent/runtime.py`、
+  `remote_model_service.py`、`agent.py` 与本地源文件一致；
+- Docker 数据根在 `/media/root1/fa7919b0-3b1a-42ed-b910-1df21677c58b/docker`，
+  不在只有约 38G 可用的根分区 `/`；但 `/tmp` 只有 4GB tmpfs，不要把大文件/tar 放 `/tmp`。
+
+### 1.3 Dockerfile 与关键 ENV
+
+`myteam/model:submit-r21-6ch-v1` 的 Dockerfile（底座与 r16 相同）：
+
+```dockerfile
+FROM myteam/model:remote-v4-egohull-ws-detour
+USER root
+WORKDIR /app
+COPY site-packages /opt/ivfc-model/site-packages
+COPY sdk /app/sdk
+COPY sdk/examples/ivfc_agent /app/ivfc_agent
+COPY agent.py /app/agent.py
+COPY remote_model_service.py /app/remote_model_service.py
+COPY start_submit.sh /app/start_submit.sh
+COPY --chown=1000:1000 automot_src /app/automot_src
+COPY --chown=1000:1000 weights/automot /app/weights/automot
+COPY --chown=1000:1000 weights/lora /app/weights/lora
+RUN chmod +x /app/start_submit.sh
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp \
+    PYTHONPATH=/opt/ivfc-model/site-packages:/app:/app/sdk/examples \
+    AUTOMOT_SRC=/app/automot_src \
+    AUTOMOT_MODEL_PATH=/app/weights/automot \
+    QWEN3VL_PATH=/app/weights/automot \
+    IVFC_LORA_ADAPTER_DIR=/app/weights/lora \
+    IVFC_HEAD_PARAMS_PATH=/app/weights/lora/head_params.safetensors \
+    IVFC_BEV_ADAPTER_PATH=/app/weights/lora/bev_adapter.safetensors \
+    IVFC_BEV_ENCODER_DIR=/app/automot_src/Automot/mot/modeling/bev_encoder \
+    IVFC_DEVICE=cuda:0 IVFC_MODEL_PORT=50052 \
+    IVFC_MODEL_ENDPOINT=http://127.0.0.1:50052/infer \
+    IVFC_BACKEND=remote IVFC_BEV_MODE=6ch \
+    IVFC_CAMERA_IDS=front,front_right,rear_right,rear,rear_left,front_left \
+    IVFC_SAFETY_LAYER=1 IVFC_MODEL_PERIOD_STEPS=20 IVFC_HISTORY_STRIDE=10 \
+    IVFC_MIN_TARGET_SPEED=3.5 IVFC_STEER_ROUTE_MODE=global \
+    IVFC_EMERGENCY_BRAKE_DISTANCE=1.0 IVFC_FRONT_OBSTACLE_DISTANCE=1.0 \
+    IVFC_FRONT_CORRIDOR_HALF_WIDTH=0.4 IVFC_DYNAMIC_CLOSING_MIN=4.5 \
+    IVFC_DYNAMIC_AEB_DISTANCE=10.0 \
+    IVFC_OFFICIAL_SPEED_LIMIT=1 HF_HOME=/tmp/hf \
+    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+USER 1000:1000
+ENTRYPOINT ["/app/start_submit.sh"]
+```
+
+ENV 必须与本地 r21 6ch 闭环配置保持一致；尤其注意：
+
+- `IVFC_BEV_MODE=6ch` 且 `IVFC_CAMERA_IDS` 为 6 路相机；官方 `fixed-rig-v1`
+  环境提供 `front/rear/front_left/front_right/rear_left/rear_right` 六路相机
+  （`docs/比赛docker准备教程` 与本项目 `sdk/fixed_sensors.py` 均如此）；
+- `IVFC_MODEL_PERIOD_STEPS=20` 是 r21 6ch 本地测试配置（不要照抄 r16 的 4）；
+- `IVFC_BEV_ADAPTER_PATH` 指向 213MB 的 `bev_adapter.safetensors`，
+  `IVFC_BEV_ENCODER_DIR` 指向镜像内 AutoMoT 源码目录；
+- 模型服务与 agent 在同一容器：`start_submit.sh` 先在后台启动
+  `remote_model_service.py`（日志写 `/tmp/model_service.log`），前台立即
+  `exec python -m sdk.server --agent /app/agent.py`，避免模型加载占用
+  controller 启动超时。
+
+`start_submit.sh`（与 r16 相同）：
 
 ```bash
-cd /media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_build
-docker build -t myteam/model:submit-r16-1ch-v1 .
+#!/usr/bin/env bash
+set -uo pipefail
+mkdir -p /tmp/hf
+python -u /app/remote_model_service.py > /tmp/model_service.log 2>&1 &
+exec python -m sdk.server --agent /app/agent.py
 ```
 
-## 3. 本地验证（官方流程）
+### 1.4 构建
 
-> 官方环境镜像 `competition-environment:public-v1` 不在工作站；工作站用
-> `autocar-environment:autopilot-basic-v3` + `IVFC_AUTOPILOT_COLLECT=0`
-> 做等价联调。最终提交前建议在能拉取官方环境镜像的机器上再跑一次。
-
-官方环境镜像（参赛手册 3.1，需要邮件里的 Harbor 账号）：
+工作站执行：
 
 ```bash
-sudo docker login 49.208.63.23:80 --username <仓库账号>
-sudo docker pull 49.208.63.23:80/ivfc2026-test/carla-environment:public-v1
-sudo docker tag \
-  49.208.63.23:80/ivfc2026-test/carla-environment:public-v1 \
-  competition-environment:public-v1
+cd /media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_build_r21_6ch
+docker build --network=host -t myteam/model:submit-r21-6ch-v1 .
 ```
+
+- 输出：构建成功 `BUILD_RC=0`；镜像大小 `36,630,902,741` B（`docker image inspect .Size`，含 base/依赖/13GB 权重/6ch adapter），
+  manifest list ID `sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d`；
+  主要耗时在导出约 20GB 镜像层（`exporting layers` 约 17 分钟）与解包（约 2.4 分钟），
+  之后 `docker images` 查看占用约 36.6GB（与旧 `submit-r16` 共享部分基础层但不是全部缓存）。
+- 构建时不要同时在 GPU 上跑训练/CARLA；先确认没有占用同一模型端口/显存的
+  `remote_model_service.py`（本项目测试前已停止旧 PID 2854102 释放 3090）。
+- 如需清空间，优先清 Build Cache 的其他无用条目，不要删官方环境镜像或旧
+  已提交的官方镜像。
+
+### 1.5 容器自检与官方流程验证
+
+> 注意：`sdk.check_client` 是合成接口自检。模型服务冷启动加载 13GB base +
+> 213MB BEV adapter 可能需要数分钟；自检前应先等 `/health` 返回
+> `weights_source=heads+lora+bev_adapter`，否则 agent 会回退 rule，看不到真实
+> 6ch 模型推理。若不改 ENV，默认周期 20 下 6 步合成自检通常来不及触发模型调用。
+
+1）容器内模型服务健康 + 真实 6ch infer 验证：为触发模型调用，临时容器覆盖
+`IVFC_MODEL_PERIOD_STEPS=1` 启动，等 health 后执行 check_client 并检查服务日志：
+
+```bash
+docker rm -f submit-r21-selfcheck >/dev/null 2>&1 || true
+docker run -d --gpus all --name submit-r21-selfcheck \
+  -e IVFC_MODEL_PERIOD_STEPS=1 myteam/model:submit-r21-6ch-v1
+# 等待容器内 /health 出现 weights_source=heads+lora+bev_adapter
+docker exec submit-r21-selfcheck python -c \
+  "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:50052/health').read().decode())"
+docker exec submit-r21-selfcheck python -m sdk.check_client --endpoint 127.0.0.1:50051 --step-timeout 60
+docker exec submit-r21-selfcheck tail -40 /tmp/model_service.log
+docker rm -f submit-r21-selfcheck
+```
+
+结果：`HEALTH_OK`（约第 4 次探针，约 20 秒内）返回
+`{"ok": true, "source": "automot", "calls": 0, "weights_source": "heads+lora+bev_adapter"}`；
+服务日志确认 `model loaded in 22.8 s`（冷启动第一次约 34s）、
+`weights_source = heads+lora+bev_adapter`、
+`adapter_info` 中 `bev_in_channels=6, bev_strategy=lidar_seq_len, bev_tensors=1146,
+bev_dtype=bfloat16`、`heads.head_tensors=16, head_missing=0`、`lora.lora_tensors=288`；
+`check_client`（`--step-timeout 60`）返回 `CHECK_RC=0`，结果
+`{"status": "passed", "kind": "synthetic_interface_only", "episodes": 2, "steps": 12,
+"max_step_latency_s": 6.08730218099663}`；服务日志有 2 次真实推理：
+`infer frame=0/1 bev_shape=[6, 256, 256] bev_source=ivfc_bev_grid
+weights_source=heads+lora+bev_adapter`，agent 日志出现
+`[decision] frame=8 source=policy decision=model_active`。
+
+> 踩坑：`sdk.check_client` 默认 `--step-timeout 2` 秒；为了在合成自检触发模型调用
+> 而覆盖 `IVFC_MODEL_PERIOD_STEPS=1` 时，单步会超过 2 秒报
+> `DEADLINE_EXCEEDED`（第一次测试就因此误报）。验证模型链路需加
+> `--step-timeout 60`；生产镜像 ENV 仍保持 `IVFC_MODEL_PERIOD_STEPS=20`。
+> 另外容器日志会有 harmless 的 `safety_trace disabled: /output ... Permission denied`
+> （临时容器没挂 `/output`）和 `history` 降级 warning，不代表推理失败。
+
+2）官方 Controller 接口自检（工作站官方环境镜像 `autocar-environment:autopilot-basic-v3`）：
 
 ```bash
 cd /home/root1/桌面/autocar/Open_Docker
 export IVFC_AUTOPILOT_COLLECT=0
-
-# 1) 接口自检
 python3 controller.py \
   --environment-image autocar-environment:autopilot-basic-v3 \
-  --agent-image myteam/model:submit-r16-1ch-v1 \
-  --agent-gpu 0 --sim-gpu 0 --check-only \
-  --startup-timeout 300 --skip-check --no-open-browser \
-  --output /tmp/submit_check_$(date +%s)
-
-# 2) 单场景
-python3 controller.py \
-  --environment-image autocar-environment:autopilot-basic-v3 \
-  --agent-image myteam/model:submit-r16-1ch-v1 \
-  --case S1-0031 --mode single \
-  --agent-gpu 0 --sim-gpu 0 \
-  --timeout 1800 --startup-timeout 300 --skip-check --no-open-browser \
-  --output /tmp/submit_case_$(date +%s)
+  --agent-image myteam/model:submit-r21-6ch-v1 \
+  --agent-gpu 0 --sim-gpu 0 --agent-cpus 8 --agent-memory 20g --check-only \
+  --startup-timeout 300 --no-open-browser \
+  --output /media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r21-6ch-v1/check_only
 ```
 
-判据：
+结果：`CONTROLLER_RC=0`；`session.json` / `report.json` 为 `completed`，
+`kind=synthetic_interface_only`，`cleanup_ok=true`，`sdk_check.log` 为
+`{"status": "passed", "episodes": 2, "steps": 12, "max_step_latency_s": 0.5753...}`。
 
-- `sdk_check.log` / `agent.log` 出现模型调用；
-- 模型服务日志 `model loaded`、`weights_source=heads+lora`；
-- 控制五字段合法；
-- 单场景有 `report.json` / evaluator `RESULT`。
+> 踩坑：本工作站当前 Docker 可用 CPU 上限为 8。第一次没传 `--agent-cpus 8`
+> 时 controller 默认生成 `--cpus 16`，`docker create` 直接失败
+> (`range of CPUs is from 0.01 to 8.00, as there are only 8 CPUs available`)；
+> 旧文档命令里如果没有写 `--agent-cpus 8`，在当前工作条件下会失败。
+>
+> 旧 r16 与新镜像的 `check-only` 日志都会显示：合成接口检查仅 12 步、约 4 秒就
+> 结束，14GB 模型服务此时还在后台加载，因此日志中出现
+> `model service unreachable` / `source=rule` / `rule_fallback` 属于正常现象；
+> 要确认模型权重真的加载成功，以同时做的 `/health` 与
+> `model_service.log`（`weights_source=heads+lora+bev_adapter`、实际 infer 日志）
+> 为准。
 
-已完成的容器内自检（未启 CARLA）：
+### 1.6 推送官方仓库与官网表单填写
 
-```text
-python -m sdk.check_client --endpoint 127.0.0.1:50051
-{"status": "passed", "kind": "synthetic_interface_only", "episodes": 2,
- "steps": 12, "max_step_latency_s": 0.493}
-model service: {"ok": true, "source": "automot", "weights_source": "heads+lora"}
-```
-
-说明 SDK server、Agent、RemoteBackend、本地模型服务、LoRA+heads 全链路可用。
-
-## 4. 推送与提交（官方教程）
+工作站（Docker 已登录官方仓库，账号/密码/仓库名来自 12 月 4 日报名邮箱邮件）：
 
 ```bash
-docker login ivfc-registry.cn-beijing.cr.aliyuncs.com
-# 账号/密码/仓库名在 12 月 4 日报名邮箱邮件里
-
-docker tag myteam/model:submit-r16-1ch-v1 \
-  ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/<仓库名>:<版本号>
-
+docker tag myteam/model:submit-r21-6ch-v1 \
+  ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r21-6ch-v1
 docker push \
-  ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/<仓库名>:<版本号>
+  ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r21-6ch-v1
 ```
 
-推送成功后记录 digest；登录 https://ivfc.caa.org.cn/ → 进入比赛 → 结果提交，
-填写镜像仓库/版本号并提交。
+推送结果（2026-12-15 20:40）：
 
-## 5. 注意
+- `PUSH_RC=0`，日志见工作站数据盘 `.../submit_release/r21-6ch-v1/push.log`；
+- 30 层中 20 层 `Layer already exists`、9 个小层 `Pushed`，最后一个 13.5GB
+  `weights/automot` 层（registry blob 约 10.6GB，上传约 34 分钟，实测速度约
+  4.5MB/s / 36Mbps）推送完成后输出：
+  `r21-6ch-v1: digest: sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d size: 856`；
+- 本地镜像 ID 与仓库 digest 相同：`sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d`；
+- 推送期间用 `ss -tnio dst 8.140.39.18` 的 `bytes_acked` 观察进度
+  （3.5GB→10.27GB），避免只看 docker push 日志只有最后一行更新而误以为卡住。
 
-- 镜像约 20GB（13GB 权重 + 7GB 依赖 + 底座），推送前确认工作站上行带宽；
-- `/tmp` 是 4GB tmpfs；模型服务只把 HF 缓存写 `/tmp/hf`，权重在镜像内；
-- 根文件系统只读；启动脚本只写 `/tmp`；
-- `start_submit.sh` 先启动 SDK server，模型服务后台加载；冷启动读 13GB
-  权重在 HDD 上可能数分钟，官方 SSD 通常约 100s。模型未就绪期间 agent
-  走 rule fallback，因此启动超时不被权重加载占用；驱动前段可能短暂使用
-  rule，模型健康后自动切回；
-- 当前 r16 是 1ch `lidar_occupancy`；不要开 6ch（没有 6ch adapter）。
+官网 `https://ivfc.caa.org.cn/` → 进入比赛 → 结果提交表单填写：
+
+| 字段 | 填写内容 |
+|---|---|
+| 队伍名称 | 与报名信息保持一致（本地旧 tag 为 `congrong-v1`，队名可能是“从容/congrong”，按报名信息核对） |
+| 镜像完整名称 | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r21-6ch-v1` |
+| 镜像摘要（tag 短名称） | `r21-6ch-v1` |
+| 备注（选填） | `r21 6ch LoRA+heads+BEV adapter, agent fb2c90d (r22), local best 6ch` |
+
+提交后保存提交编号/回执；官方测评完成后解压 `summary_*.zip` 到
+`ivfc2026_data/official_eval/` 并更新 `OFFICIAL_EVAL_*.md` 与本表。
+
+### 1.7 离线归档（按本地教程补充）
+
+工作站数据盘 `/media/.../tmp/submit_release/r21-6ch-v1/` 保存
+`image-id.txt`、`version.md`、自检/场景报告与日志；如磁盘和时间允许再执行：
+
+```bash
+docker save -o r21-6ch-v1.tar myteam/model:submit-r21-6ch-v1
+sha256sum r21-6ch-v1.tar > r21-6ch-v1.tar.sha256
+sha256sum -c r21-6ch-v1.tar.sha256
+docker load -i r21-6ch-v1.tar
+docker image inspect myteam/model:submit-r21-6ch-v1 --format '{{.Id}}'
+```
+
+归档结果（2026-12-15 20:57:50，`ARCHIVE_RC=0`，工作站数据盘
+`/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r21-6ch-v1/`）：
+
+- `r21-6ch-v1.tar`：15,159,165,440 bytes（15G）；
+- sha256：`eb37ce1331bd67a6a9a93c9cb6a792dbe71e005e5a900417359b447e90ba6a2c`，
+  `sha256sum -c r21-6ch-v1.tar.sha256` 输出 `r21-6ch-v1.tar: 成功`；
+- `docker load -i r21-6ch-v1.tar` 输出 `Loaded image: myteam/model:submit-r21-6ch-v1`，
+  重新 load 后镜像 ID 仍为
+  `sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d`；
+- 归档过程约 17 分钟（`docker save` 约 9 分钟、sha256 约 3 分钟、load 约 2 分钟）。
+- 日志与版本说明同目录：`archive.log`、`load.log`、`version.md`、`push.log`、
+  `sdk_check.log`、`model_service.log`、`check_only/` 等。
+
+### 1.8 r21 6ch 踩坑与注意事项
+
+1. **6ch 不是只开 ENV**：必须带 `bev_adapter.safetensors`，模型服务返回的
+   `meta.weights_source` / `/health` 必须为 `heads+lora+bev_adapter`；否则可能
+   落入 base 或首层通道不匹配。
+2. **`remote_model_service.py` 用最新本地版**：旧提交上下文的版本包含已修的
+   BEV 6ch 加载问题（构造 Extractor 时提前 load 1ch state、patch 后未搬 device/
+   dtype 等）；不要直接从旧 `submit_build` 复制。
+3. **agent 代码用本地最新提交**：工作站 `Open_Docker` 工作树里的 `ivfc_agent`
+   副本可能是旧版（本次对比 runtime.py md5 不同）；必须从本地仓库同步
+   `Open_Docker/sdk/` 到构建上下文，并用 md5 复核。
+4. **模型服务加载慢**：13GB base + 213MB adapter 在 HDD 上冷启动可能数分钟；
+   `start_submit.sh` 后台加载 + agent fallback rule 防止 SDK server 启动超时，
+   但评测前段可能短暂用 rule；验证权重是否生效必须等 `/health`
+   `weights_source=heads+lora+bev_adapter` 并查看 `/tmp/model_service.log`。
+5. **磁盘/路径**：`/tmp` 是 4GB tmpfs；根分区空间紧张，Docker 数据根和工作站
+   大文件放 `/media/root1/...`；构建上下文硬链接复用旧 `site-packages`/
+   `weights/automot` 减少复制，但 `docker build` 仍需副本层空间。
+6. **官方镜像 tag**：仓库名固定 `ivfc-m1n2b3v4c5x6`，tag 全小写递增；本次
+   `r21-6ch-v1`（之前 `congrong-v1`、`r16-1ch-v1` 均成功推送）。
+7. **check-only 与真实推理区分**：合成 check 不保证模型已被调用；单独启动容器
+   用 `IVFC_MODEL_PERIOD_STEPS=1` + 等 health 后看 `model_service.log` 的 infer 行
+   才能确认 6ch 权重闭环。
+8. **官方环境相机**：官方 fixed-rig 提供六路相机，6ch 配置可正常读取；不要在
+   异源环境把 `IVFC_CAMERA_IDS` 留成 `front`。
+9. **S5/S6 专项环境变量**：`IVFC_CONSTRUCTION_DETOUR=1` 等仅用于本地专项实验，
+   本提交镜像默认不开启（全局 detour 会污染 S6）；若要开启需先做全 10-case 验证。
+10. **自检超时**：覆盖 `IVFC_MODEL_PERIOD_STEPS=1` 做真实模型链路自检时，必须给
+    `sdk.check_client` 传 `--step-timeout 60`（默认 2 秒会把一次 6ch 推理误判为
+   `DEADLINE_EXCEEDED`）。
+11. **主机 CPU 限制**：工作站 Docker 可用 CPU 上限为 8，官方 controller 的
+   `--check-only` 需显式传 `--agent-cpus 8 --agent-memory 20g`，否则默认
+   `--cpus 16` 会让 `docker create` 报 `range of CPUs is from 0.01 to 8.00`。
+
+---
+
+## 2. r16-1ch-v1：历史官方提交（69.24）
+
+镜像 tag（本地）：`myteam/model:submit-r16-1ch-v1-final`（ID `5bfd96ac9316`），
+官方仓库：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r16-1ch-v1`。
+
+组成与做法与 r21 相同，但为 1ch 配置：
+
+- 底座：`myteam/model:remote-v4-egohull-ws-detour`；
+- 推理依赖：工作站 `ivfc-model` conda 环境 `site-packages` 复制到
+  `/opt/ivfc-model/site-packages`；
+- 模型源码 `/app/automot_src/Automot`、官方 base 权重 `/app/weights/automot`
+  （13GB）、r16 增量 `/app/weights/lora/`（LoRA adapter + heads）；
+- ENV 关键差异：`IVFC_BEV_MODE=1ch`、`IVFC_CAMERA_IDS=front`、
+  `IVFC_MODEL_PERIOD_STEPS=4`，不设置 BEV adapter；
+- 容器内自检：`synthetic_interface_only` passed（2 episodes / 12 steps），
+  `weights_source=heads+lora`；
+- 官方结果：总分 **69.24**，能力边界 Q **21.51**；场景分 S1 86.01、S2 0、
+  S3 35.41、S4 0、S5 0、S6 0、S7 21.53、S8 86.00、S9 8.95、S10 0；
+  33 case 中 16 passed、15 infrastructure_error（11 wall-clock 超时 + 4 CARLA
+  139）、2 agent_blocked。详细分析见 `research/project_docs/OFFICIAL_EVAL_20261215_R16_1CH.md`。
+
+旧构建目录：`/media/.../tmp/submit_build/`；旧镜像离线归档未另行保存（官方仓库
+已有 `r16-1ch-v1` 镜像）。
+
+---
+
+## 3. 通用注意事项清单（提交前）
+
+- 最终镜像必须自包含 SDK、代码、权重、依赖，前台启动 SDK server；
+- 构建前确认外部/AI 工作没有占用 GPU/端口，训练与 CARLA 串行；
+- 不要修改官方 SDK/环境镜像/评分；若同步本地 `sdk`，只把本地适配代码放入
+  算法镜像；
+- 推送前在工作站 `docker login ivfc-registry.cn-beijing.cr.aliyuncs.com`，
+  凭据只存在 `~/.docker/config.json`，不要写入仓库；
+- 推送后记录完整 digest、镜像 ID、版本说明、自检与场景报告路径；
+- 官方表单四字段：队伍名称（与报名一致）、镜像完整名称、镜像摘要（tag 短名）、
+  备注（版本/说明）；提交成功保存回执和提交编号；
+- 新版本提交通知后，等官方评测完成再把摘要/日志归档到本地数据目录，并更新
+  `OFFICIAL_EVAL_*.md`。
