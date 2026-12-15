@@ -344,6 +344,8 @@ class DrivingAgent:
         self._end_hold_steps = 0
         self._end_hold_done = False
         self._parking_route_key = None
+        self._s4_replanned = False
+        self._s4_router = None
 
     def _init_perception(self, request: dict) -> None:
         """建立与场景无关的感知、路线、BEV 和控制器组件。"""
@@ -359,6 +361,11 @@ class DrivingAgent:
         # 保存 Reset 时的导航：官方 Step 请求不含 navigation，任务变化时
         # 若 Step 没带新路线，必须退回这份基线，不能构造空折线。
         self._reset_navigation = request.get('navigation', {}) or {}
+        try:
+            raw_map = request.get('map') or {}
+            self._map_xml = str(raw_map.get('content') or '') if isinstance(raw_map, dict) else ''
+        except Exception:
+            self._map_xml = ''
         self.route = RouteTracker(self._reset_navigation)
         self.ego_estimator = EgoStateEstimator(self.config.sensors, self.route)
         self.ego_estimator.reset()
@@ -942,6 +949,42 @@ class DrivingAgent:
                 return None
         return None
 
+    def _capture_s4_debug(self, obs: Observation, ego: Any,
+                          lidar_ego: np.ndarray | None) -> None:
+        """Optional S4 field-evidence capture (IVFC_DETOUR_DUMP=1, S4 only)."""
+        if os.environ.get('IVFC_DETOUR_DUMP') != '1':
+            return
+        task_id = str(getattr(self, 'task_id', '') or '')
+        case_id = str(getattr(self, 'case_id', '') or '')
+        if not (task_id.startswith('S4-') or case_id.startswith('S4-')):
+            return
+        step = int(self.step_index)
+        if step % 20 != 0:
+            return
+        try:
+            out_dir = os.path.join(_dump_dir(), 's4_debug')
+            os.makedirs(out_dir, exist_ok=True)
+            front = obs.cameras.get('front')
+            if front is not None:
+                from PIL import Image
+                Image.fromarray(front).save(
+                    os.path.join(out_dir, 'front_%05d.jpg' % step),
+                    quality=82)
+            if lidar_ego is not None:
+                pts = np.asarray(lidar_ego, dtype=np.float32)
+                if pts.ndim == 2 and pts.shape[1] >= 3:
+                    near = pts[(pts[:, 0] > -8.0) & (pts[:, 0] < 75.0)
+                               & (np.abs(pts[:, 1]) < 14.0)
+                               & (pts[:, 2] > -1.8)]
+                    np.savez_compressed(
+                        os.path.join(out_dir, 'lidar_%05d.npz' % step),
+                        points=near[:12000],
+                        pose=np.array([ego.x, ego.y, ego.yaw,
+                                       ego.route_s, obs.simulation_time],
+                                      dtype=np.float64))
+        except Exception:
+            traceback.print_exc()
+
     def run_step(self, request: dict) -> dict:
         started = time.perf_counter()
         if self.step_index == 0:
@@ -961,6 +1004,7 @@ class DrivingAgent:
             ivfc_bev_grid, bev_channel_names = self._resolve_ivfc_bev(
                 request, obs, lidar_ego, lidar_bev)
             bev_ms = (time.perf_counter() - bev_started) * 1000.0
+            self._capture_s4_debug(obs, ego, lidar_ego)
 
             model_input = self._make_model_input(
                 request, obs, ego, lidar_bev, ivfc_bev_grid, bev_channel_names)
