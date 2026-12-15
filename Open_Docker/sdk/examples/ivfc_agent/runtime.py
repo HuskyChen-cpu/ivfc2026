@@ -821,11 +821,43 @@ class DrivingAgent:
                     ego_pos, self.step_index, 31,
                     start_parked_guard=self._is_start_parked_task(request))
                 if self._parking.update(ego_pos, ego.yaw, self.step_index):
-                    self._parking.activate(ego_pos, ego.yaw)
+                    prev_safety = {}
+                    if self.safety_layer is not None:
+                        prev_safety = getattr(
+                            self.safety_layer, 'last_telemetry', None) or {}
+                    obs_dist = (prev_safety.get('obstacle_distance')
+                                if isinstance(prev_safety, dict) else None)
+                    try:
+                        obs_dist_f = float(obs_dist)
+                    except (TypeError, ValueError):
+                        obs_dist_f = None
+                    # 实测 S4/S5/S9 在保险杠贴死障碍（gap≈0.01m）时，
+                    # 40 帧强制左转+0.45 油门完全不动，只是放弃静态安全
+                    # 让位；这种顶死状态先抑制脱困，等下次窗口重试。
+                    if (obs_dist_f is not None and math.isfinite(obs_dist_f)
+                            and obs_dist_f < 0.2):
+                        events = getattr(self._parking, 'events', None)
+                        if isinstance(events, list):
+                            events.append({
+                                'decision': 'deadlock_escape_suppressed',
+                                'reason': 'blocked_by_front_obstacle',
+                                'obstacle_distance': round(obs_dist_f, 3),
+                                'obstacle_kind': str(
+                                    prev_safety.get('obstacle_kind') or 'unknown'),
+                                'threshold_m': 0.2,
+                            })
+                        snapshots = getattr(self._parking, 'snapshots', None)
+                        if hasattr(snapshots, 'clear'):
+                            snapshots.clear()
+                        self._parking._deadlock_reported = False
+                    else:
+                        self._parking.activate(ego_pos, ego.yaw)
                 control = self._parking.override(control, ego_pos, ego.yaw)
-                # 只有当存在静态障碍或车辆确实在给油但仍不动时，才把
-                # 长时间静止视为“卡死”；红灯/停车让行时无静态障碍且
-                # 控制为刹车，在这里显式抑制并记录原因，避免误触发蠕动。
+                # 只有在前方没有障碍/安全层没有刹车、且车辆确实在给油
+                # 但仍不动时，才允许蠕行脱困。实测 S4/S5/S6/S9 的旧
+                # force_move 全部 0.75 油门顶在静态障碍上反复触发（2000+
+                # 帧），是碰撞/闯红灯的重要来源；红灯等纯刹车等待也不应
+                # 触发。这里显式抑制并记录原因。
                 allow_creep = True
                 block_info: dict[str, Any] = {}
                 require_blockage = (os.environ.get(
@@ -847,21 +879,32 @@ class DrivingAgent:
                         front_limit = float(getattr(
                             self.config.safety, 'front_obstacle_distance', 5.0)
                             or 5.0)
-                        static_obstacle = bool(
+                        obstacle_present = bool(
                             obs_dist_f is not None
                             and math.isfinite(obs_dist_f)
-                            and obs_dist_f <= front_limit
-                            and obs_kind != 'dynamic')
+                            and obs_dist_f <= front_limit)
+                        safety_applied = bool(prev_safety.get('applied'))
+                        safety_reason = str(prev_safety.get('reason') or '')
                         throttle_now = float(control.get('throttle', 0.0) or 0.0)
                         throttle_demand = throttle_now > 0.1
-                        allow_creep = bool(static_obstacle or throttle_demand)
+                        allow_creep = bool(
+                            not obstacle_present and not safety_applied
+                            and throttle_demand)
                         if not allow_creep:
+                            if obstacle_present:
+                                suppress_reason = 'blocked_by_front_obstacle'
+                            elif safety_applied:
+                                suppress_reason = 'safety_layer_active'
+                            else:
+                                suppress_reason = 'intentional_stop_no_throttle_demand'
                             block_info = {
-                                'reason': 'intentional_stop_no_static_obstacle',
+                                'reason': suppress_reason,
                                 'obstacle_distance': (
                                     round(obs_dist_f, 3)
                                     if obs_dist_f is not None else None),
                                 'obstacle_kind': obs_kind or 'unknown',
+                                'safety_applied': safety_applied,
+                                'safety_reason': safety_reason or None,
                                 'throttle': round(throttle_now, 3),
                                 'brake': round(float(
                                     control.get('brake', 0.0) or 0.0), 3),

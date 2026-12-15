@@ -186,10 +186,12 @@ sdk/server.py::close
   `[decision] frame=... source=... decision=...` 控制台摘要。
   例如卡死/蠕动：`frame 3328 stuck_detected` → `frame 3329 creep_start` →
   `frame 3343 creep_end`。
-- `IVFC_STUCK_REQUIRE_BLOCKAGE=1`（默认）：`ParkingEscape` 只有在存在静态
-  前向障碍或控制确有油门请求时才允许卡死蠕动；红灯/停车让行等无静态障碍
-  的纯刹车等待只记录 `stuck_detected`（`allow_creep=false`）和
-  `creep_suppressed`，不误触发蠕动。设为 `0` 可回退旧的纯速度判定。
+- `IVFC_STUCK_REQUIRE_BLOCKAGE=1`（默认）：只有前方无前向障碍、安全层未
+  刹车、且控制确有油门请求（`throttle>0.1`）时才允许卡死蠕动；红灯/停车
+  让行等纯刹车等待，以及贴死静态障碍（实测 S4/S5/S6/S9 的旧蠕行 100% 顶在
+  5m 内静态障碍上）都会被记录为 `stuck_detected`/`creep_suppressed` 并抑制。
+  蠕动油门固定为 `creep_throttle=0.4`，结束后重置卡死计数，避免每 2 帧重复
+  顶上障碍。设为 `0` 可回退旧的纯速度判定。
 - `IVFC_STEER_ROUTE_MODE=global`：横向参考官方 dense route。
 
 ### 已删除

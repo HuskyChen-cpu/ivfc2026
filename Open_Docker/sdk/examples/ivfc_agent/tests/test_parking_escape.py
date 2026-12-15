@@ -107,6 +107,23 @@ class TestParkingEscape(unittest.TestCase):
         start = next(ev for ev in esc.events if ev['decision'] == 'creep_start')
         self.assertEqual(start['frames'], 3)
 
+    def test_creep_throttle_capped_and_detector_reset_after_creep(self):
+        esc = ParkingEscape(stuck_threshold=2, creep_duration=2)
+        base = {'throttle': 0.75, 'brake': True}
+        controls = [esc.update_stuck(0.0, base) for _ in range(6)]
+        # 蠕动油门固定 0.4，不跟随模型 0.75 放大
+        creep = [c for c in controls if not c.get('brake')]
+        self.assertTrue(creep)
+        for out in creep:
+            self.assertAlmostEqual(out['throttle'], 0.4)
+        self.assertEqual(esc.stuck_detector, 0)
+        self.assertFalse(esc._stuck_reported)
+        # 下一帧不会立刻再次触发
+        n_events = len(esc.events)
+        out = esc.update_stuck(0.0, base)
+        self.assertEqual(len(esc.events), n_events)
+        self.assertEqual(out['throttle'], 0.75)
+
     def test_intentional_stop_suppresses_creep_with_reason(self):
         esc = ParkingEscape(stuck_threshold=2, creep_duration=3)
         base = {'throttle': 0.0, 'brake': 1.0}

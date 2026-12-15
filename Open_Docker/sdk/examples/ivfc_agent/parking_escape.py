@@ -297,12 +297,18 @@ class ParkingEscape:
                 'speed': round(speed_f, 3),
             })
         if self._creep_active and self.force_move > 0:
-            out['throttle'] = max(self.creep_throttle,
-                                  float(out.get('throttle', 0.0)))
+            # 蠕动油门固定为 creep_throttle；旧实现取 max(0.4, 模型油门)，
+            # 实测模型输出 0.75 时会以 0.75 顶向前方障碍，放大碰撞风险。
+            out['throttle'] = float(self.creep_throttle)
             out['brake'] = False
             self.force_move -= 1
         elif self._creep_active and self.force_move <= 0:
             self._creep_active = False
+            # 一次蠕动结束后清空计数，避免仍被静态障碍顶住时每 2 帧
+            # 重复触发蠕动；下一次判定至少重新累计 stuck_threshold 帧。
+            self.stuck_detector = 0
+            self._stuck_reported = False
+            self._suppression_logged = False
             self.events.append({
                 'decision': 'creep_end',
                 'reason': 'creep_finished',
