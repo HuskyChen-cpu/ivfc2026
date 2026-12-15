@@ -299,11 +299,16 @@ def detect_parking_bay(
     l_center_abs = float(np.median(flank_l))
     p_lo = float(np.percentile(l_band, 5.0))
     p_hi = float(np.percentile(l_band, 95.0))
+    p_near = float(np.percentile(l_band, 1.0))
+    p_min = float(np.min(l_band))
     span = p_hi - p_lo
-    if 1.3 <= span <= 2.3:
+    if 1.55 <= span <= 2.25:
         l_center_abs = 0.5 * (p_lo + p_hi)
-    elif span < 1.3:
-        l_center_abs = p_lo + 0.88
+    else:
+        # Far side is often occluded by the near side of parked cars; in
+        # that case anchor on the nearest visible side and add half the
+        # known parked-car body width (Audi A2 ~1.76 m).
+        l_center_abs = p_near + 0.88
     l_center = side * l_center_abs
     bay_x, bay_y, bay_yaw = point_at_route_s(world, gcenter)
     # Move from lane centerline to the shoulder lateral offset.
@@ -323,8 +328,11 @@ def detect_parking_bay(
         cy = cy0 + math.cos(cyaw) * side * cl['l_center']
         dx, dy = cx - bay_wx, cy - bay_wy
         lx = c * dx + s * dy
-        ly = -s * dx + c * dy
-        hx = max(1.75, 0.5 * cl['length'])
+        # All S9 parked vehicles sit in the same shoulder row as the bay:
+        # keep the obstacle box lateral centre on the row centre rather than
+        # the occlusion-biased per-cluster lateral percentile.
+        ly = 0.0
+        hx = max(1.92, 0.5 * cl['length'])
         hy = max(0.88, cl['half_width'])
         obstacles.append(Box2D(lx, ly, cyaw - bay_yaw, hx, hy))
     est.valid = True
@@ -344,6 +352,8 @@ def detect_parking_bay(
         'bay_world': [round(bay_wx, 2), round(bay_wy, 2)],
         'lat_p5': round(p_lo, 3),
         'lat_p95': round(p_hi, 3),
+        'lat_p1': round(p_near, 3),
+        'lat_min': round(p_min, 3),
         'lat_span': round(span, 3),
         'side': int(side),
         'clusters': clusters,
