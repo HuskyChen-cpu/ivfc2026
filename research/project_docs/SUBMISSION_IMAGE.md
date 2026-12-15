@@ -273,7 +273,7 @@ docker push \
 
 | 字段 | 填写内容 |
 |---|---|
-| 队伍名称 | 与报名信息保持一致（本地旧 tag 为 `congrong-v1`，队名可能是“从容/congrong”，按报名信息核对） |
+| 队伍名称 | 与报名信息保持一致：`从容应对`（官网结果提交页面已核对；本地旧 tag `congrong-v1`） |
 | 镜像完整名称 | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r21-6ch-v1` |
 | 镜像摘要（tag 短名称） | `r21-6ch-v1` |
 | 备注（选填） | `r21 6ch LoRA+heads+BEV adapter, agent fb2c90d (r22), local best 6ch` |
