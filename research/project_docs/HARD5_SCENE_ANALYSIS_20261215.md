@@ -208,6 +208,10 @@
     `r21_6ch_10case_20261216T005457/S6-0149` passed=True，
     RouteCompletion 100%、Collision 0、Scene6ParkingCompletion=0.695m、
     Duration 28.95s≤300s。
+  - **S6-0197（Town04 a036，P0→P1=-33.83m/垂直方向锚点）**：
+    passed=True，RouteCompletion 100%、Collision 0、
+    Scene6ParkingCompletion=0.596m、Duration 31.25s≤300s；
+    至此 pilot1 批次 4/4 全通过（S3-0012、S3-0022、S6-0149、S6-0197）。
   - **S6 L2 全量几何预检**（环境镜像内 `/opt/benchmark/cases.json` 28 个
     S6/L2 实例）：P1 沿 route 末端切向全部在前方（along_raw 17.11–42.01m，
     多数 33.83m；P1-P0 直线距离 17.11–42.01m），route_variants dense 末端
