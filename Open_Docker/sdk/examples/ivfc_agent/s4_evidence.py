@@ -18,20 +18,20 @@ import numpy as np
 @dataclass
 class S4EvidenceConfig:
     enabled: bool = True
-    min_orange_pixels: int = 120
-    min_band_width_px: int = 35
-    max_band_height_px: int = 140
-    roi_top: float = 0.18
-    roi_bottom: float = 0.82
-    roi_left: float = 0.12
-    roi_right: float = 0.88
-    # RGB orange/yellow mask thresholds
-    min_r: int = 135
-    min_r_minus_b: int = 55
-    min_g: int = 40
-    max_g: int = 210
-    max_b: int = 120
-    max_g_over_r: float = 0.92
+    min_orange_pixels: int = 100
+    min_band_width_px: int = 80
+    max_band_height_px: int = 40
+    roi_top: float = 0.515
+    roi_bottom: float = 0.595
+    roi_left: float = 0.365
+    roi_right: float = 0.670
+    # RGB warm/orange barrier mask thresholds (covers light tan/terracotta
+    # streetbarrier faces under clear/overcast daylight).
+    min_r: int = 115
+    min_r_minus_b: int = 35
+    min_r_minus_g: int = 8
+    # contiguous horizontal run may tolerate small gaps (fence/pole pixels)
+    max_run_gap_px: int = 4
     confirm_frames: int = 3
 
 
@@ -58,45 +58,76 @@ class S4ClosureDetector:
         b = arr[..., 2].astype(np.int16)
         mask = ((r >= cfg.min_r)
                 & ((r - b) >= cfg.min_r_minus_b)
-                & (g >= cfg.min_g)
-                & (g <= cfg.max_g)
-                & (b <= cfg.max_b)
-                & (g <= cfg.max_g_over_r * r))
-        y0 = int(h * cfg.roi_top)
-        y1 = int(h * cfg.roi_bottom)
-        x0 = int(w * cfg.roi_left)
-        x1 = int(w * cfg.roi_right)
+                & ((r - g) >= cfg.min_r_minus_g))
+        y0 = max(0, int(h * cfg.roi_top))
+        y1 = min(h, int(h * cfg.roi_bottom))
+        x0 = max(0, int(w * cfg.roi_left))
+        x1 = min(w, int(w * cfg.roi_right))
         roi = mask[y0:y1, x0:x1]
         total = int(np.count_nonzero(roi))
-        row_counts = roi.sum(axis=1)
-        col_any = roi.any(axis=0)
-        xs = np.flatnonzero(col_any)
-        span = int(xs[-1] - xs[0] + 1) if xs.size else 0
-        # Find the strongest horizontal band (max row count) and total height
-        # of rows with at least 25% of that row max.
+        best_len = 0
+        best_row = y0
+        best_span = (x0, x0)
+        long_rows = 0
+        if roi.size:
+            for iy in range(roi.shape[0]):
+                xs = np.flatnonzero(roi[iy])
+                if xs.size == 0:
+                    continue
+                start = prev = int(xs[0])
+                best_for_row = (0, start, prev)
+                for xv in xs[1:]:
+                    xi = int(xv)
+                    if xi - prev <= max(1, cfg.max_run_gap_px):
+                        prev = xi
+                    else:
+                        if prev - start + 1 > best_for_row[0]:
+                            best_for_row = (prev - start + 1, start, prev)
+                        start = prev = xi
+                if prev - start + 1 > best_for_row[0]:
+                    best_for_row = (prev - start + 1, start, prev)
+                length = best_for_row[0]
+                if length > best_len:
+                    best_len = length
+                    best_row = y0 + iy
+                    best_span = (x0 + best_for_row[1], x0 + best_for_row[2])
+                if length >= max(20, cfg.min_band_width_px // 2):
+                    long_rows += 1
         band_h = 0
-        band_peak = 0
-        if total > 0 and row_counts.size:
-            peak = int(row_counts.max())
-            band_peak = peak
-            rows = np.flatnonzero(row_counts >= max(4, int(0.25 * peak)))
-            if rows.size:
-                # Largest contiguous-ish vertical cluster near the peak row.
-                ip = int(row_counts.argmax())
-                lo = ip
-                while lo - 1 >= 0 and row_counts[lo - 1] >= max(
-                        4, int(0.25 * peak)):
-                    lo -= 1
-                hi = ip
-                while hi + 1 < row_counts.size and row_counts[hi + 1] >= max(
-                        4, int(0.25 * peak)):
-                    hi += 1
-                band_h = int(hi - lo + 1)
-        # Require a wide band with meaningful pixels (a barrier row across
-        # the lane), not an isolated small orange object.
+        # vertical thickness of rows whose own max run is at least half the
+        # global best run (barrier row is a multi-pixel tall band).
+        if best_len > 0 and roi.size:
+            rows_ok = []
+            for iy in range(roi.shape[0]):
+                xs = np.flatnonzero(roi[iy])
+                if xs.size == 0:
+                    rows_ok.append(0)
+                    continue
+                start = prev = int(xs[0])
+                mx = 0
+                for xv in xs[1:]:
+                    xi = int(xv)
+                    if xi - prev <= max(1, cfg.max_run_gap_px):
+                        prev = xi
+                    else:
+                        mx = max(mx, prev - start + 1)
+                        start = prev = xi
+                mx = max(mx, prev - start + 1)
+                rows_ok.append(mx)
+            rows_ok = np.asarray(rows_ok)
+            peak = int(rows_ok.max())
+            ip = int(rows_ok.argmax())
+            thr = max(20, int(0.5 * peak))
+            lo = ip
+            while lo - 1 >= 0 and rows_ok[lo - 1] >= thr:
+                lo -= 1
+            hi = ip
+            while hi + 1 < rows_ok.size and rows_ok[hi + 1] >= thr:
+                hi += 1
+            band_h = int(hi - lo + 1)
         cond = (total >= cfg.min_orange_pixels
-                and span >= cfg.min_band_width_px
-                and band_peak >= max(8, int(cfg.min_band_width_px * 0.25))
+                and best_len >= cfg.min_band_width_px
+                and band_h >= 2
                 and band_h <= cfg.max_band_height_px)
         if cond:
             self.streak += 1
@@ -107,8 +138,9 @@ class S4ClosureDetector:
             self.triggered = True
         tel = {
             'enabled': True, 'available': True,
-            'orange_pixels': total, 'span_px': span,
-            'band_peak_row': band_peak, 'band_height_px': band_h,
+            'orange_pixels': total, 'best_run_px': best_len,
+            'best_row': best_row, 'span_px': best_span,
+            'band_height_px': band_h, 'long_rows': long_rows,
             'streak': self.streak, 'triggered': self.triggered,
         }
         self.last_telemetry = tel

@@ -106,6 +106,51 @@ class S4Router:
             dense['gps'] = gps
         return {'routes': {'dense': dense}}
 
+    def branch_point(self, route_world: Iterable[Iterable[float]],
+                     closure_xy: tuple[float, float], *,
+                     radius_m: float = 12.0) -> tuple[tuple[float, float], dict] | None:
+        """Return the nominal/detour divergence point for a closure."""
+        rw = [(float(p[0]), float(p[1])) for p in route_world]
+        if len(rw) < 2:
+            return None
+        goal_xy = rw[-1]
+        start_heading = math.atan2(rw[1][1] - rw[0][1],
+                                   rw[1][0] - rw[0][0])
+        g0 = OpenDriveGraph.parse(self.map_xml)
+        s0 = g0.nearest_edge(rw[0][0], rw[0][1], heading=start_heading)
+        t0 = g0.nearest_edge(goal_xy[0], goal_xy[1])
+        if s0 is None or t0 is None:
+            return None
+        orig = g0.shortest_path(s0, t0)
+        g1 = OpenDriveGraph.parse(self.map_xml)
+        blocked = g1.block_region(float(closure_xy[0]), float(closure_xy[1]),
+                                  float(radius_m))
+        s1 = g1.nearest_edge(rw[0][0], rw[0][1], heading=start_heading)
+        t1 = g1.nearest_edge(goal_xy[0], goal_xy[1])
+        if s1 is None or t1 is None:
+            return None
+        detour = g1.shortest_path(s1, t1)
+        if not orig or not detour:
+            return None
+        prefix = 0
+        for a, b in zip(orig, detour):
+            if a == b:
+                prefix += 1
+            else:
+                break
+        if prefix <= 0 or prefix >= len(orig):
+            return None
+        edge = g0.edges[orig[prefix - 1]]
+        px, py = edge.path[-1]
+        meta = {
+            'prefix_edges': prefix,
+            'branch_edge': edge.eid,
+            'blocked_edges': blocked,
+            'orig_edges': len(orig),
+            'detour_edges': len(detour),
+        }
+        return (float(px), float(py)), meta
+
     def replan(self, ego_xy: tuple[float, float], heading: float,
                closure_xy: tuple[float, float], *,
                radius_m: float = 12.0,
