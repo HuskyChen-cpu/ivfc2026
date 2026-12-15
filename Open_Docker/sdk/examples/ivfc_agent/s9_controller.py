@@ -559,8 +559,8 @@ class S9ParkingController:
                 ex, ey = goal_x - lx, 0.0 - ly
                 eyaw = wrap_angle(0.0 - lyaw)
                 self.align_total += max(0.0, float(dt))
-                aligned = (abs(ey) <= 0.04
-                           and abs(eyaw) <= math.radians(2.5)
+                aligned = (abs(ey) <= 0.025
+                           and abs(eyaw) <= math.radians(1.5)
                            and abs(center_x) <= 1.9)
                 if aligned:
                     control = self._speed_control(
