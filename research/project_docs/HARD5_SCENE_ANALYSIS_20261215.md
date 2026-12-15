@@ -147,8 +147,30 @@
   达到后置 `Scene6RouteCompletionReady=true`，并把路线完成判定放行；
 - 旧 r21 测试全局开启 detour 污染了 S6（detour 激活 2203 帧）且 parking
   assist 仍把 P0 当目标 → collision=1、Scene6ParkingCompletion=69.67m；
-- r22 已把 parking assist 目标改为当前 route 终点（兼容 P0→P1 切换），
-  但尚未单测；下一步关闭 detour 单独跑 S6 验证。
+- r22 曾把 parking assist 目标改为 route 终点，但 published navigation 始终
+  是 nominal P0 路线（route_variants dense 终点 P0，不随 task_update 更新），
+  因此仍会停向被占用的 P0；必须收到显式 P1 后自行重建到 P1 的局部路线；
+- r33-r41 迭代（关闭 detour，`IVFC_PARKING_ASSIST=1`）：
+  - `route.py` 新增 `extended_to_parking_point()`：从当前 GPS 投影沿车道
+    直行至车位前，避让 P1 后边界车辆后平滑并入平行车位，并在终点后保留
+    直行引导段（route endpoint 不再是 P0）；
+  - `runtime.py` 在 `task_update=explicit_alternative_destination` 时重建
+    route 并同步 `ego_estimator.route`，另用 2.2m 短前视 + yaw 误差
+    `_parking_route_steer()` 覆盖长前视控制器（6m 前视会切弯并把车以
+    13° 偏航停在车位附近）；
+  - 关键发现：固定 GNSS 传感器安装位置为 **actor 后移 1.3936m**
+    （`fixed_sensors.py` x=-1.3936），`EgoStateEstimator` 的 GPS
+    位置是天线位置而非 actor 原点，因此 r39 的 GPS 到 P1 仅 0.76m 时
+    actor 实际已越过车位 1.39m；P1 候选 z=-0.1615 而实际 road z≈-0.46
+    （dz≈0.30，3D 判定容差要求水平距离≤0.743m）。r40-r41 在局部路线终点
+    后移 1.3936m 并把 `ParkingAssist.route_follow` 改为用
+    `actor=(gps+1.3936*fwd(yaw))` 计算到 P1 的 2D 距离（阈值 0.68m），
+    同时将路径末端偏移缩小到 `stop_shift=0.35m`、保持 heading≤4.5° 停车；
+  - **r41 最终通过**（`r21_6ch_10case_20261215T235121/S6-0003`）：
+    - `passed=True`，`Scene6ParkingCompletion=SUCCESS`（actual=0.67m，
+      演员中心到 P1 3D 距离 0.67<0.8，heading≈4.4°<5°，speed=0 保持 1s）；
+    - RouteCompletion 100%、Collision 0、Duration 30.15s≤300s；
+    - 603 steps / wall 420.3s；`parking_route_extend` 正常触发，无 detour。
 
 ## 5. S9-0006（L2，Town03 `site_01_town03_road3_shoulder`）
 
@@ -212,5 +234,8 @@
   `.../r21_6ch_10case_20261215T221957/`
 - S3 r32（hold remaining≤5.8m / 11.0s，**PASS**，Duration 28.75s）：
   `.../r21_6ch_10case_20261215T222947/`
-- S6 r33（route 重建 + route_follow，运行记录）：
-  `.../r21_6ch_10case_20261215T223924/`
+- S6 r33/r34（route 重建 + route_follow 调试）：
+  `.../r21_6ch_10case_20261215T223924/`、`224540/`
+- S6 r35/r37/r38/r39/r40（heading/lookahead/GNSS offset 迭代，前几轮失败）：
+  `.../r21_6ch_10case_20261215T225653/`、`230633/`、`232149/`、
+  `233253/`、`234559/`、`235121/`（其中 r41 为最终 PASS）

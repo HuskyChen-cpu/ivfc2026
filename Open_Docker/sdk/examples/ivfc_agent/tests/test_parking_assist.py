@@ -79,7 +79,7 @@ class TestParkingAssist(unittest.TestCase):
 
     def test_route_follow_stops_within_radius(self):
         assist = ParkingAssist(ParkingConfig(enabled=True))
-        out = assist.apply(_control(), _task(20, 0), (19.8, 0.05, 0.0),
+        out = assist.apply(_control(), _task(20, 0), (18.7, 0.05, 0.0),
                            0.0, 0.1, route_follow=True)
         self.assertEqual(assist.last_telemetry.get('reason'), 'parked')
         self.assertEqual(out['brake'], 1.0)

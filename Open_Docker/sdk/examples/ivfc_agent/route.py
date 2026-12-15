@@ -263,8 +263,9 @@ class RouteTracker:
         dest_z: float,
         ego_x: float,
         ego_y: float,
-        stop_margin_m: float = 0.40,
-        straight_overshoot_m: float = 1.5,
+        stop_margin_m: float = 0.35,
+        straight_overshoot_m: float = 2.5,
+        gps_offset_m: float = 0.0,
         step_m: float = 0.5,
     ) -> 'RouteTracker | None':
         """Extend/rebuild the route from the current ego projection to a
@@ -287,10 +288,13 @@ class RouteTracker:
             yaw = float(proj.tangent_yaw)
             fx, fy = math.cos(yaw), math.sin(yaw)
             dx, dy = float(dest_x) - float(proj.x), float(dest_y) - float(proj.y)
-            along = dx * fx + dy * fy
-            if not math.isfinite(along) or along < 0.5:
+            along_raw = dx * fx + dy * fy
+            if not math.isfinite(along_raw) or along_raw < 0.5:
                 return None
-            lat_x, lat_y = dx - along * fx, dy - along * fy
+            lat_x, lat_y = dx - along_raw * fx, dy - along_raw * fy
+            along = along_raw - max(0.0, float(gps_offset_m))
+            if along < 0.5:
+                return None
             lateral = math.hypot(lat_x, lat_y)
             if lateral > 1e-6:
                 ux, uy = lat_x / lateral, lat_y / lateral
@@ -301,16 +305,17 @@ class RouteTracker:
             stop_shift = min(float(stop_margin_m), lateral * 0.5)
             alpha_stop = ((lateral - stop_shift) / lateral
                           if lateral > 1e-6 else 0.0)
-            pre_frac = min(0.16, alpha_stop * 0.5)
+            pre_frac = min(0.20, alpha_stop * 0.5)
             if along <= 8.0:
                 pre_start = pre_end = 0.0
-                merge_start = 0.0
+                merge_start = merge_end = 0.0
                 pre_frac = 0.0
             else:
                 pre_end = max(2.0, along - 14.5)
                 pre_start = max(0.0, pre_end - 6.0)
                 merge_start = max(pre_end + 0.5, along - 5.4)
-            merge_len = max(0.5, along - merge_start)
+                merge_end = max(merge_start + 0.5, along - 1.0)
+            merge_len = max(0.5, merge_end - merge_start)
 
             def _smooth(t: float) -> float:
                 t = max(0.0, min(1.0, t))
@@ -326,6 +331,8 @@ class RouteTracker:
                         (s - pre_start) / max(1e-6, pre_end - pre_start))
                 if s <= merge_start:
                     return pre_frac
+                if merge_len <= 0.5:
+                    return alpha_stop
                 return pre_frac + (alpha_stop - pre_frac) * _smooth(
                     (s - merge_start) / merge_len)
 
@@ -348,8 +355,11 @@ class RouteTracker:
                     # continue straight along the bay heading so short
                     # look-ahead controllers settle parallel to the bay.
                     extra = max(0.0, s - along)
-                    px = dest_x - ux * stop_shift + fx * extra
-                    py = dest_y - uy * stop_shift + fy * extra
+                    gps_off = max(0.0, float(gps_offset_m))
+                    px = (dest_x - ux * stop_shift - fx * gps_off
+                          + fx * extra)
+                    py = (dest_y - uy * stop_shift - fy * gps_off
+                          + fy * extra)
                 path_xy.append((px, py))
             # Avoid zero-length segment between prefix end and path start.
             for px, py in path_xy:

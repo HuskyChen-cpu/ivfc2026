@@ -131,7 +131,11 @@ class ParkingAssist:
                 # keep the controller's route-following steer and slow/stop
                 # by 2-D distance to the instructed destination.  Direct
                 # steering from 25 m would cut across parked boundary cars.
-                inside = (distance <= 0.70
+                # GNSS is mounted 1.3936 m behind the actor origin.
+                ax = x + 1.3936 * math.cos(yaw)
+                ay = y + 1.3936 * math.sin(yaw)
+                actor_distance = math.hypot(tx - ax, ty - ay)
+                inside = (actor_distance <= 0.68
                           and abs(yaw_err) <= math.radians(cfg.stop_yaw_deg))
                 if inside:
                     out['throttle'] = 0.0
@@ -150,7 +154,7 @@ class ParkingAssist:
                     # Cruise down the open lane at a useful speed, then
                     # taper smoothly for the parallel merge/stop.  Stronger
                     # low-speed throttle avoids the weak P-law limit cycle.
-                    desired = min(2.2, max(0.25, 0.42 * (distance - 0.45)))
+                    desired = min(2.2, max(0.25, 0.42 * (actor_distance - 0.45)))
                     if speed < desired - 0.08:
                         out['throttle'] = max(0.0, min(
                             0.75, 0.22 + 0.18 * desired

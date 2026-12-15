@@ -728,8 +728,8 @@ class DrivingAgent:
             tyaw = float(yaws[min(idx + 1, len(yaws) - 1)]) \
                 if yaws is not None and len(yaws) else float(proj.tangent_yaw)
             yaw_err = (tyaw - yaw + math.pi) % (2.0 * math.pi) - math.pi
-            steer = 1.15 * bearing + 0.9 * yaw_err
-            return float(max(-0.45, min(0.45, steer)))
+            steer = 1.25 * bearing + 1.35 * yaw_err
+            return float(max(-0.55, min(0.55, steer)))
         except Exception:
             return None
 
@@ -770,7 +770,8 @@ class DrivingAgent:
                     self._parking_route_key = None
                     return False
             new_route = self.route.extended_to_parking_point(
-                dx, dy, dz, float(ego.x), float(ego.y))
+                dx, dy, dz, float(ego.x), float(ego.y),
+                gps_offset_m=1.3936)
             if new_route is not None and new_route.world.shape[0] >= 2:
                 self.route = new_route
                 self.ego_estimator.route = new_route
