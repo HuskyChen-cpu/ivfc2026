@@ -346,6 +346,9 @@ class DrivingAgent:
         self._parking_route_key = None
         self._s4_replanned = False
         self._s4_router = None
+        self._s4_goal_xy = None
+        self._s4_gps_anchor = None
+        self._s4_gps_scale = 1.0
 
     def _init_perception(self, request: dict) -> None:
         """建立与场景无关的感知、路线、BEV 和控制器组件。"""
@@ -367,6 +370,16 @@ class DrivingAgent:
         except Exception:
             self._map_xml = ''
         self.route = RouteTracker(self._reset_navigation)
+        try:
+            if self.route.world.shape[0] >= 2:
+                self._s4_goal_xy = (float(self.route.world[-1, 0]),
+                                    float(self.route.world[-1, 1]))
+            if self.route.gps.shape[0] >= 2:
+                self._s4_gps_anchor = (float(self.route.gps[0, 0]),
+                                       float(self.route.gps[0, 1]))
+                self._s4_gps_scale = float(getattr(self.route, '_scale', 1.0))
+        except Exception:
+            self._s4_goal_xy = None
         self.ego_estimator = EgoStateEstimator(self.config.sensors, self.route)
         self.ego_estimator.reset()
 
@@ -949,6 +962,66 @@ class DrivingAgent:
                 return None
         return None
 
+    def _detect_s4_closure(self, obs: Observation, ego: Any,
+                           lidar_ego: np.ndarray | None) -> tuple[float, float] | None:
+        """Return a world-space closure point once field evidence is seen.
+
+        Filled in after on-track camera/LiDAR calibration; returning None
+        keeps the nominal route active until evidence is available.
+        """
+        return None
+
+    def _replan_s4(self, request: dict, obs: Observation, ego: Any,
+                   closure_xy: tuple[float, float], radius_m: float = 12.0) -> bool:
+        if self._s4_replanned or not getattr(self, '_map_xml', ''):
+            return False
+        if self._s4_goal_xy is None:
+            return False
+        try:
+            from .s4_router import S4Router
+            router = S4Router(
+                self._map_xml, gps_anchor=self._s4_gps_anchor,
+                gps_scale=self._s4_gps_scale)
+            res = router.replan(
+                (float(ego.x), float(ego.y)), float(ego.yaw),
+                (float(closure_xy[0]), float(closure_xy[1])),
+                radius_m=float(radius_m), goal_xy=self._s4_goal_xy)
+            meta = res.get('meta', {})
+            if not meta.get('found'):
+                self._emit_decision(request, 's4_router', 's4_replan_failed',
+                                    obs=obs, meta=meta)
+                return False
+            navigation = res.get('navigation') or {}
+            new_route = RouteTracker(navigation)
+            new_route.reset()
+            self.route = new_route
+            self.ego_estimator.route = new_route
+            if getattr(self, 'ego_feature_builder', None) is not None:
+                self.ego_feature_builder.origin_xy = self.route.start_xy
+            if getattr(self, 'policy', None) is not None:
+                self.policy._prediction = None
+            proj = new_route.project_world(float(ego.x), float(ego.y))
+            if proj is not None:
+                try:
+                    ego.route_s = float(proj.s)
+                    ego.route_index = int(proj.index)
+                except Exception:
+                    pass
+            self._s4_replanned = True
+            self._emit_decision(request, 's4_router', 's4_replan',
+                                obs=obs, meta=meta)
+            if self.logger is not None:
+                self.logger.write({
+                    'type': 's4_replan',
+                    'frame_id': request.get('frame_id', self.frame_idx),
+                    'closure': list(closure_xy),
+                    'meta': meta,
+                })
+            return True
+        except Exception:
+            traceback.print_exc()
+            return False
+
     def _capture_s4_debug(self, obs: Observation, ego: Any,
                           lidar_ego: np.ndarray | None) -> None:
         """Optional S4 field-evidence capture (IVFC_DETOUR_DUMP=1, S4 only)."""
@@ -1005,6 +1078,12 @@ class DrivingAgent:
                 request, obs, lidar_ego, lidar_bev)
             bev_ms = (time.perf_counter() - bev_started) * 1000.0
             self._capture_s4_debug(obs, ego, lidar_ego)
+            _case_s4 = (self.task_id.startswith('S4-')
+                        or str(getattr(self, 'case_id', '')).startswith('S4-'))
+            if _case_s4 and not self._s4_replanned:
+                closure_xy = self._detect_s4_closure(obs, ego, lidar_ego)
+                if closure_xy is not None:
+                    self._replan_s4(request, obs, ego, closure_xy)
 
             model_input = self._make_model_input(
                 request, obs, ego, lidar_bev, ivfc_bev_grid, bev_channel_names)
