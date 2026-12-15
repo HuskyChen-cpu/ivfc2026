@@ -1,0 +1,688 @@
+"""Pure-pursuit / feedforward follower for S9 parallel-parking paths."""
+
+from __future__ import annotations
+
+import math
+import time
+from dataclasses import dataclass, field
+from typing import Any, Sequence
+
+import numpy as np
+
+from .parallel_park import PathPoint, VehicleSpec, wrap_angle
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+@dataclass
+class FollowerConfig:
+    max_speed: float = 0.75
+    min_speed: float = 0.20
+    stop_ramp_dist: float = 0.55
+    stop_distance: float = 0.12
+    gear_stop_distance: float = 0.16
+    gear_dwell_s: float = 0.45
+    k_cte: float = 0.75
+    k_yaw: float = 1.15
+    steer_limit: float = 0.78
+    steer_output_scale: float = 0.8185
+    throttle_base: float = 0.18
+    throttle_speed_gain: float = 0.30
+    throttle_error_gain: float = 0.45
+    throttle_max: float = 0.55
+    brake_base: float = 0.15
+    brake_speed_gain: float = 0.60
+    brake_max: float = 0.90
+
+
+@dataclass
+class PathFollower:
+    path: Sequence[PathPoint]
+    config: FollowerConfig = field(default_factory=FollowerConfig)
+    vehicle: VehicleSpec = field(default_factory=VehicleSpec)
+
+    idx: int = 0
+    seg_end_idx: int = 0
+    gear: int = 1
+    dwell_time: float = 0.0
+    completed: bool = False
+    _last_speed: float = 0.0
+    _at_segment_end: bool = False
+    _waiting_switch: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.path:
+            self.completed = True
+            return
+        self.idx = 0
+        self.gear = int(self.path[0].gear)
+        self._update_segment_end()
+
+    def _update_segment_end(self) -> None:
+        i = self.idx
+        gear = int(self.path[i].gear)
+        self.gear = gear
+        j = i
+        while j + 1 < len(self.path) and int(self.path[j + 1].gear) == gear:
+            j += 1
+        self.seg_end_idx = j
+
+    def _locate(self, x: float, y: float) -> None:
+        # Monotonic nearest-point search around the current index.  Allow a
+        # small backward window to recover from measurement jitter.
+        # Monotonic progress: never jump back into a previous gear segment
+        # whose start/end points overlap the current one.
+        lo = self.idx
+        hi = min(len(self.path), self.idx + 25)
+        best_i = self.idx
+        best_d = float('inf')
+        for i in range(lo, hi):
+            p = self.path[i]
+            d = (p.x - x) ** 2 + (p.y - y) ** 2
+            if d < best_d:
+                best_d = d
+                best_i = i
+        self.idx = max(lo, min(hi - 1, best_i))
+        self._update_segment_end()
+
+    def _steer_to_point(self, x: float, y: float, yaw: float,
+                        p: PathPoint) -> float:
+        cfg = self.config
+        # Feedforward steer of the current path node (motion primitive steer).
+        ex_f = math.cos(yaw)
+        ex_l = math.sin(yaw)
+        dx, dy = x - p.x, y - p.y
+        # Ego position in path-node frame; lateral error positive when path
+        # point lies to the left of ego.
+        c, s = math.cos(p.yaw), math.sin(p.yaw)
+        px = c * dx + s * dy      # ego longitudinal along path
+        py = -s * dx + c * dy     # ego lateral (left positive)
+        cte = -py
+        yaw_err = wrap_angle(p.yaw - yaw)
+        steer = (p.steer
+                 + cfg.k_cte * cte
+                 + self.gear * cfg.k_yaw * yaw_err)
+        return _clamp(steer, -cfg.steer_limit, cfg.steer_limit)
+
+    def update(self, x: float, y: float, yaw: float, speed: float,
+               dt: float) -> tuple[dict, dict]:
+        """Return five-field control and status telemetry."""
+        cfg = self.config
+        if self.completed or not self.path:
+            return self._stop_control(), {
+                'completed': True, 'idx': self.idx, 'gear': self.gear,
+                'edge': 'completed'}
+        self._locate(x, y)
+        p_end = self.path[self.seg_end_idx]
+        d_end = math.hypot(p_end.x - x, p_end.y - y)
+        last_segment = self.seg_end_idx >= len(self.path) - 1
+        speed_mag = abs(float(speed))
+        self._last_speed = speed_mag
+
+        # Wait at segment end until nearly stopped; intermediate segments
+        # also dwell briefly for a direction change (Apollo gear partition).
+        if self._waiting_switch:
+            if speed_mag > 0.08:
+                self.dwell_time = 0.0
+                out = self._brake_control()
+                return out, self._status('stopping_at_switch', d_end)
+            if last_segment:
+                self.completed = True
+                return self._brake_control(), self._status(
+                    'completed', d_end)
+            self.dwell_time += max(0.0, float(dt))
+            if self.dwell_time < cfg.gear_dwell_s:
+                return self._brake_control(), self._status(
+                    'gear_dwell', d_end)
+            # Advance into the next gear segment.
+            self.idx = min(len(self.path) - 1, self.seg_end_idx + 1)
+            self._update_segment_end()
+            self._waiting_switch = False
+            self.dwell_time = 0.0
+        else:
+            if self.idx >= self.seg_end_idx or d_end <= cfg.gear_stop_distance:
+                self._waiting_switch = True
+                self.dwell_time = 0.0
+                return self._brake_control(), self._status(
+                    'segment_end', d_end)
+
+        # Speed command: taper near the active segment end.
+        if d_end <= cfg.stop_ramp_dist:
+            desired = max(cfg.min_speed,
+                          cfg.max_speed * (d_end - cfg.stop_distance)
+                          / max(1e-3, cfg.stop_ramp_dist - cfg.stop_distance))
+            if d_end <= cfg.stop_distance + 0.02:
+                desired = 0.0
+        else:
+            desired = cfg.max_speed
+        p = self.path[self.idx]
+        steer = self._steer_to_point(x, y, yaw, p)
+        steer_out = _clamp(steer * cfg.steer_output_scale, -1.0, 1.0)
+        out = {
+            'steer': float(steer_out),
+            'reverse': bool(self.gear < 0),
+            'hand_brake': False,
+        }
+        if desired <= 0.01:
+            out.update({'throttle': 0.0, 'brake': 1.0})
+            return out, self._status('final_stop', d_end)
+        if speed_mag < desired - 0.05:
+            thr = (cfg.throttle_base
+                   + cfg.throttle_speed_gain * desired
+                   + cfg.throttle_error_gain * (desired - speed_mag))
+            out.update({'throttle': _clamp(thr, 0.0, cfg.throttle_max),
+                        'brake': 0.0})
+        elif speed_mag > desired + 0.12:
+            brk = (cfg.brake_base
+                   + cfg.brake_speed_gain * (speed_mag - desired))
+            out.update({'throttle': 0.0,
+                        'brake': _clamp(brk, cfg.brake_base,
+                                        cfg.brake_max)})
+        else:
+            out.update({'throttle': min(cfg.throttle_max,
+                                        cfg.throttle_base
+                                        + 0.35 * desired),
+                        'brake': 0.0})
+        return out, self._status('follow', d_end)
+
+    @staticmethod
+    def _stop_control() -> dict:
+        return {'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
+                'reverse': False, 'hand_brake': False}
+
+    def _brake_control(self) -> dict:
+        return {'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
+                'reverse': bool(self.gear < 0), 'hand_brake': False}
+
+    def _status(self, edge: str, d_end: float) -> dict:
+        return {
+            'completed': bool(self.completed),
+            'idx': int(self.idx),
+            'seg_end_idx': int(self.seg_end_idx),
+            'gear': int(self.gear),
+            'd_end': round(float(d_end), 3),
+            'dwell_s': round(float(self.dwell_time), 3),
+            'edge': edge,
+        }
+
+
+__all__ = ['FollowerConfig', 'PathFollower']
+
+
+# ---------------------------------------------------------------------------
+# S9 persistent-fault -> shoulder-bay parking controller
+# ---------------------------------------------------------------------------
+from .s9_parking import (  # noqa: E402
+    BayEstimate, S9Config, detect_parking_bay, point_at_route_s,
+    project_points_to_polyline,
+    world_path_from_local, world_to_local_pose)
+from .parallel_park import (  # noqa: E402
+    Box2D, PathPoint, PlannerConfig, plan_parallel_park)
+
+
+@dataclass
+class S9ControllerConfig:
+    enabled: bool = True
+    staging_offset_m: float = -7.5
+    caution_speed: float = 1.0
+    approach_speed: float = 1.3
+    park_speed: float = 0.45
+    exit_speed: float = 0.55
+    resume_speed: float = 1.5
+    hold_seconds: float = 3.4
+    max_hold_speed: float = 0.12
+    stop_enter_distance: float = 0.35
+    clear_stop_speed: float = 0.08
+    planner_margin_m: float = 0.28
+    planner_max_expansions: int = 40000
+    s9_bay: S9Config = field(default_factory=S9Config)
+    follower: FollowerConfig = field(default_factory=FollowerConfig)
+
+
+class S9ParkingController:
+    """Stage machine: wait -> bay search -> approach -> park -> hold -> exit."""
+
+    def __init__(self, config: S9ControllerConfig | None = None,
+                 vehicle: VehicleSpec | None = None) -> None:
+        self.config = config or S9ControllerConfig()
+        self.vehicle = vehicle or VehicleSpec()
+        self.last_telemetry: dict = {'state': 'idle'}
+        self.reset()
+
+    def reset(self) -> None:
+        self.state = 'waiting'
+        self.bay: BayEstimate | None = None
+        self.bay_origin = (0.0, 0.0, 0.0)
+        self.staging_s = 0.0
+        self.staging_pose_local = (0.0, 0.0, 0.0)
+        self.entry_plan: list[PathPoint] = []
+        self.exit_plan: list[PathPoint] = []
+        self.follower: PathFollower | None = None
+        self.hold_timer = 0.0
+        self.resume_timer = 0.0
+        self.plan_wall_s = 0.0
+        self.retries = 0
+        self.state_history: list[str] = ['waiting']
+        self._stop_timer = 0.0
+        self._evt_counter = 0
+        self.align_timer = 0.0
+        self.align_total = 0.0
+        self.align_gear = 1
+        self.last_telemetry = {'state': self.state}
+
+    def _set_state(self, state: str) -> None:
+        if state != self.state:
+            self.state = state
+            self.state_history.append(state)
+
+    @staticmethod
+    def _route_s_at(route_world: Any, x: float, y: float) -> float:
+        s, _lat, _yaw = project_points_to_polyline(
+            np.asarray([[x, y]], dtype=np.float64),
+            np.asarray(route_world, dtype=np.float64))
+        return float(s[0]) if s.size else 0.0
+
+    def _world_pose_local(self, ego: Any) -> tuple[float, float, float]:
+        ox, oy, oyaw = self.bay_origin
+        return world_to_local_pose(
+            float(ego.x), float(ego.y), float(ego.yaw), ox, oy, oyaw)
+
+    def _local_point_to_world(self, lx: float, ly: float
+                              ) -> tuple[float, float]:
+        ox, oy, oyaw = self.bay_origin
+        c, s = math.cos(oyaw), math.sin(oyaw)
+        return ox + c * lx - s * ly, oy + s * lx + c * ly
+
+    def _speed_control(self, base: dict | None, speed: float,
+                       desired: float, *, reverse: bool = False,
+                       steer: float | None = None,
+                       max_throttle: float = 0.55) -> dict:
+        out = dict(base or {})
+        if steer is not None:
+            out['steer'] = float(steer)
+        out['reverse'] = bool(reverse)
+        out['hand_brake'] = False
+        speed_mag = abs(float(speed))
+        if desired <= 0.01:
+            out['throttle'] = 0.0
+            out['brake'] = 1.0
+        elif speed_mag < desired - 0.08:
+            out['throttle'] = _clamp(
+                0.20 + 0.25 * desired + 0.40 * (desired - speed_mag),
+                0.0, max_throttle)
+            out['brake'] = 0.0
+        elif speed_mag > desired + 0.12:
+            out['throttle'] = 0.0
+            out['brake'] = _clamp(
+                0.15 + 0.70 * (speed_mag - desired), 0.15, 0.90)
+        else:
+            out['throttle'] = _clamp(0.20 + 0.15 * desired, 0.0,
+                                     max_throttle)
+            out['brake'] = 0.0
+        return out
+
+    def _lane_follow(self, route_world: np.ndarray, ego: Any,
+                     route_s: float, desired_speed: float,
+                     base: dict | None) -> tuple[dict, float]:
+        """Steer toward the route centreline ahead; return (control, dist)."""
+        spec = self.vehicle
+        route_world = np.asarray(route_world, dtype=np.float64)
+        ego_s = float(route_s)
+        lookahead = max(1.6, 0.9 * max(0.5, abs(float(ego.speed))))
+        s_tgt = min(float(len(route_world)) + 1e4, ego_s + lookahead)
+        # Route polyline is in metres; s is arc length already handled by
+        # point_at_route_s, so s_tgt is clamped inside the helper.
+        tx, ty, _tyaw = point_at_route_s(route_world, s_tgt)
+        dx, dy = tx - float(ego.x), ty - float(ego.y)
+        c, s = math.cos(float(ego.yaw)), math.sin(float(ego.yaw))
+        fx = c * dx + s * dy
+        fy = -s * dx + c * dy
+        Ld = max(0.4, math.hypot(fx, fy))
+        steer = math.atan2(2.0 * spec.wheelbase * fy, Ld * Ld)
+        steer = _clamp(steer, -0.55, 0.55)
+        ctrl = self._speed_control(
+            base, float(ego.speed), desired_speed, steer=steer)
+        return ctrl, math.hypot(dx, dy)
+
+    def _make_entry_follower(self) -> bool:
+        if self.bay is None:
+            return False
+        spec = self.vehicle
+        ox, oy, oyaw = self.bay_origin
+        # Entry target: actor centre at bay centre -> rear-axle reference
+        # is shifted backward by reference_to_center along bay heading.
+        goal_local = (-float(spec.reference_to_center), 0.0, 0.0)
+        planner_cfg = PlannerConfig(
+            step_size=0.7, xy_resolution=0.2,
+            yaw_resolution=math.radians(8.0),
+            goal_xy_tolerance=0.10,
+            goal_yaw_tolerance=math.radians(3.0),
+            heuristic_weight=1.5,
+            obstacle_margin=self.config.planner_margin_m,
+            gear_switch_penalty=5.0,
+            steer_change_penalty=0.4,
+            max_expansions=self.config.planner_max_expansions)
+        t0 = time.perf_counter()
+        # Use the canonical staging pose relative to the bay; the approach
+        # controller stops within a few centimetres of it so the planned
+        # maneuver stays deterministic and fast across start jitter.
+        start_local = (float(self.config.staging_offset_m),
+                       -float(self.bay.l_center), 0.0)
+        path = plan_parallel_park(
+            start_local, goal_local, self.bay.obstacles,
+            spec=spec, cfg=planner_cfg)
+        self.plan_wall_s = time.perf_counter() - t0
+        if not path:
+            return False
+        world_path = world_path_from_local(path, ox, oy, oyaw)
+        fcfg = FollowerConfig(
+            max_speed=self.config.park_speed,
+            k_cte=1.2, k_yaw=1.8)
+        self.entry_plan = world_path
+        self.follower = PathFollower(world_path, fcfg, spec)
+        return True
+
+    def _make_exit_follower(self, ego: Any) -> bool:
+        if self.bay is None:
+            return False
+        spec = self.vehicle
+        ox, oy, oyaw = self.bay_origin
+        start_local = world_to_local_pose(
+            float(ego.x), float(ego.y), float(ego.yaw), ox, oy, oyaw)
+        exit_lane_y = -float(self.bay.l_center)
+        # Criterion wants actor centre x > bay x_max + 3m (bay half length
+        # 4.5m -> +7.5m from bay centre); aim a bit beyond, back on lane.
+        goal_local = (10.0, exit_lane_y, 0.0)
+        planner_cfg = PlannerConfig(
+            step_size=0.7, xy_resolution=0.2,
+            yaw_resolution=math.radians(8.0),
+            goal_xy_tolerance=0.30,
+            goal_yaw_tolerance=math.radians(5.0),
+            heuristic_weight=1.5,
+            obstacle_margin=self.config.planner_margin_m,
+            max_expansions=self.config.planner_max_expansions,
+            bounds_x=(-3.5, 15.0),
+            bounds_y=(-abs(exit_lane_y) - 2.5, 2.5))
+        t0 = time.perf_counter()
+        path = plan_parallel_park(
+            start_local, goal_local, self.bay.obstacles,
+            spec=spec, cfg=planner_cfg)
+        self.plan_wall_s = time.perf_counter() - t0
+        if not path:
+            return False
+        world_path = world_path_from_local(path, ox, oy, oyaw)
+        fcfg = FollowerConfig(
+            max_speed=self.config.exit_speed,
+            k_cte=1.2, k_yaw=1.8)
+        self.exit_plan = world_path
+        self.follower = PathFollower(world_path, fcfg, spec)
+        return True
+
+    def update(
+        self,
+        *,
+        now: float,
+        dt: float,
+        ego: Any,
+        lidar_ego: Any,
+        route_world: Any,
+        task_id: str,
+        monitor_phase: str,
+        monitor_confirmed: bool,
+        monitor_recovered: bool,
+        base_control: dict | None,
+    ) -> tuple[dict | None, dict]:
+        cfg = self.config
+        if not cfg.enabled:
+            self.last_telemetry = {'state': 'disabled'}
+            return None, self.last_telemetry
+        route_world = np.asarray(route_world, dtype=np.float64)
+        route_s = getattr(ego, 'route_s', None)
+        try:
+            route_s = float(route_s)
+        except (TypeError, ValueError):
+            route_s = float('nan')
+        if not math.isfinite(route_s) or route_s <= 0.0:
+            route_s = self._route_s_at(route_world, float(ego.x), float(ego.y))
+        try:
+            speed = float(ego.speed)
+        except (TypeError, ValueError):
+            speed = 0.0
+        control: dict | None = None
+        status: dict[str, Any] = {'state': self.state}
+
+        if self.state == 'waiting':
+            if monitor_confirmed:
+                self._set_state('bay_search')
+            elif monitor_phase == 'suspect':
+                # Transient or persistent anomaly not yet confirmed: slow
+                # down gently while keeping lane steering from the policy.
+                steer = float((base_control or {}).get('steer', 0.0) or 0.0)
+                control = self._speed_control(
+                    base_control, speed, cfg.caution_speed, steer=steer,
+                    max_throttle=0.35)
+                status = {'state': 'caution_suspect'}
+            else:
+                self.last_telemetry = {'state': 'waiting'}
+                return None, self.last_telemetry
+
+        if self.state == 'caution_suspect':
+            # handled above; keep explicit for clarity
+            self._set_state('waiting')
+
+        if self.state == 'bay_search':
+            # Keep the lane at caution speed while scanning for a bay.
+            steer = float((base_control or {}).get('steer', 0.0) or 0.0)
+            ctrl, _ = self._lane_follow(
+                route_world, ego, route_s, cfg.caution_speed, base_control)
+            control = ctrl
+            est = detect_parking_bay(
+                lidar_ego, float(ego.x), float(ego.y), float(ego.yaw),
+                route_world, route_s, cfg.s9_bay)
+            status = {'state': 'bay_search', 'bay_reason': est.reason,
+                      'debug': est.debug}
+            if est.valid:
+                self.bay = est
+                self.bay_origin = (est.world_center[0], est.world_center[1],
+                                   est.yaw)
+                self.staging_s = est.s_center + cfg.staging_offset_m
+                self.staging_pose_local = (
+                    cfg.staging_offset_m, -est.l_center, 0.0)
+                self._set_state('approach')
+
+        if self.state == 'approach':
+            if self.bay is None:
+                self._set_state('bay_search')
+            else:
+                dist_s = self.staging_s - route_s
+                desired = _clamp(0.45 * max(0.0, dist_s - 0.12), 0.12,
+                                 cfg.approach_speed)
+                if dist_s <= 0.12:
+                    desired = 0.0
+                ctrl, _ = self._lane_follow(
+                    route_world, ego, route_s, desired, base_control)
+                if dist_s <= 0.18 and abs(speed) < 0.08:
+                    self._stop_timer += max(0.0, float(dt))
+                else:
+                    self._stop_timer = 0.0
+                if dist_s <= 0.15:
+                    ctrl = self._speed_control(
+                        ctrl, speed, 0.0,
+                        steer=float(ctrl.get('steer', 0.0) or 0.0))
+                control = ctrl
+                status = {
+                    'state': 'approach',
+                    'dist_s': round(dist_s, 3),
+                    'stop_timer': round(self._stop_timer, 2),
+                }
+                if dist_s <= 0.20 \
+                        and abs(speed) < 0.08 \
+                        and self._stop_timer >= 0.25:
+                    self._entry_start_local = \
+                        self._world_pose_local(ego)
+                    t0 = time.perf_counter()
+                    ok = self._make_entry_follower()
+                    if ok:
+                        self._set_state('parking')
+                    else:
+                        self.retries += 1
+                        self._set_state('bay_search')
+                        status['state'] = 'approach_plan_failed'
+                    status['plan_wall_s'] = round(
+                        time.perf_counter() - t0, 2)
+
+        if self.state == 'parking':
+            if self.follower is None:
+                self._set_state('bay_search')
+            else:
+                ctrl, fst = self.follower.update(
+                    float(ego.x), float(ego.y), float(ego.yaw),
+                    speed, float(dt))
+                control = ctrl
+                status = {'state': 'parking', 'follower': fst,
+                          'plan_wall_s': round(self.plan_wall_s, 2)}
+                if fst.get('completed'):
+                    self.align_timer = 0.0
+                    self.align_total = 0.0
+                    self.align_gear = 0
+                    self._set_state('aligning')
+
+        if self.state == 'aligning':
+            if self.bay is None:
+                self._set_state('holding')
+            else:
+                lx, ly, lyaw = self._world_pose_local(ego)
+                goal_x = -float(self.vehicle.reference_to_center)
+                center_x = lx + float(self.vehicle.reference_to_center)
+                ex, ey = goal_x - lx, 0.0 - ly
+                eyaw = wrap_angle(0.0 - lyaw)
+                self.align_total += max(0.0, float(dt))
+                aligned = (abs(ey) <= 0.04
+                           and abs(eyaw) <= math.radians(2.5)
+                           and abs(center_x) <= 1.9)
+                if aligned:
+                    control = self._speed_control(
+                        base_control, speed, 0.0, steer=0.0)
+                    if abs(speed) < 0.06:
+                        self.align_timer += max(0.0, float(dt))
+                    else:
+                        self.align_timer = 0.0
+                    status = {
+                        'state': 'aligning', 'aligned': True,
+                        'ex': round(ex, 3), 'ey': round(ey, 3),
+                        'eyaw_deg': round(math.degrees(eyaw), 2),
+                        'timer': round(self.align_timer, 2),
+                    }
+                    if self.align_timer >= 0.25:
+                        self.hold_timer = 0.0
+                        self._set_state('holding')
+                else:
+                    self.align_timer = 0.0
+                    # Choose the direction whose motion immediately reduces
+                    # lateral error, then cascade lateral error -> desired
+                    # heading -> steering.  This stays inside the bay while
+                    # taking at most ~1-2 m of longitudinal room.
+                    want_right = ly < 0.0
+                    yaw = lyaw
+                    if abs(yaw) > math.radians(3.0):
+                        lat_vel_sign = math.copysign(1.0, math.sin(yaw))                             if abs(math.sin(yaw)) > 1e-6 else 0.0
+                        gear = 1 if ((lat_vel_sign > 0.0) == want_right) \
+                            else -1
+                    else:
+                        gear = 1 if ex > 0.0 else -1
+                    if gear > 0 and center_x > 1.45:
+                        gear = -1
+                    elif gear < 0 and center_x < -1.45:
+                        gear = 1
+                    self.align_gear = gear
+                    desired_yaw = _clamp(-gear * 2.2 * ly,
+                                         -math.radians(18.0),
+                                         math.radians(18.0))
+                    yaw_err_cmd = wrap_angle(desired_yaw - lyaw)
+                    steer_rad = _clamp(gear * 2.2 * yaw_err_cmd,
+                                       -0.65, 0.65)
+                    steer_cmd = steer_rad * 0.8185
+                    desired = _clamp(0.8 * abs(ey) + 0.08, 0.10, 0.25)
+                    ctrl = self._speed_control(
+                        base_control, speed, desired,
+                        reverse=(gear < 0), steer=steer_cmd,
+                        max_throttle=0.35)
+                    control = ctrl
+                    status = {
+                        'state': 'aligning', 'aligned': False,
+                        'ex': round(ex, 3), 'ey': round(ey, 3),
+                        'eyaw_deg': round(math.degrees(eyaw), 2),
+                        'gear': gear, 'steer_deg': round(
+                            math.degrees(steer_rad), 1),
+                        'center_x': round(center_x, 2),
+                        'total_s': round(self.align_total, 2),
+                    }
+                    if self.align_total > 10.0:
+                        self.hold_timer = 0.0
+                        self._set_state('holding')
+
+        if self.state == 'holding':
+            control = {'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
+                       'reverse': False, 'hand_brake': False}
+            if abs(speed) < cfg.max_hold_speed:
+                self.hold_timer += max(0.0, float(dt))
+            else:
+                self.hold_timer = 0.0
+            status = {'state': 'holding',
+                      'hold_s': round(self.hold_timer, 2),
+                      'recovered': bool(monitor_recovered)}
+            if (self.hold_timer >= cfg.hold_seconds
+                    and monitor_recovered):
+                t0 = time.perf_counter()
+                if self._make_exit_follower(ego):
+                    self._set_state('exiting')
+                else:
+                    self.retries += 1
+                    self.hold_timer = max(0.0, cfg.hold_seconds - 0.5)
+                status['exit_plan_wall_s'] = round(
+                    time.perf_counter() - t0, 2)
+
+        if self.state == 'exiting':
+            if self.follower is None:
+                self._set_state('resume_lane')
+            else:
+                ctrl, fst = self.follower.update(
+                    float(ego.x), float(ego.y), float(ego.yaw),
+                    speed, float(dt))
+                control = ctrl
+                status = {'state': 'exiting', 'follower': fst,
+                          'plan_wall_s': round(self.plan_wall_s, 2)}
+                if fst.get('completed'):
+                    self.resume_timer = 0.0
+                    self._set_state('resume_lane')
+
+        if self.state == 'resume_lane':
+            ctrl, _ = self._lane_follow(
+                route_world, ego, route_s, cfg.resume_speed, base_control)
+            control = ctrl
+            if speed > 0.85 and abs(float(ego.yaw)) >= 0.0:
+                self.resume_timer += max(0.0, float(dt))
+            status = {'state': 'resume_lane',
+                      'resume_timer': round(self.resume_timer, 2),
+                      'speed': round(speed, 2)}
+            if self.resume_timer >= 0.8:
+                self._set_state('done')
+
+        if self.state == 'done':
+            self.last_telemetry = {'state': 'done',
+                                   'history': list(self.state_history)}
+            return None, self.last_telemetry
+
+        status['state'] = self.state
+        status['history'] = list(self.state_history)
+        if self.bay is not None:
+            status['bay'] = {
+                's': round(self.bay.s_center, 2),
+                'l': round(self.bay.l_center, 2),
+                'gap': round(self.bay.gap_length, 2),
+                'obstacles': len(self.bay.obstacles),
+            }
+        self.last_telemetry = status
+        return control, status

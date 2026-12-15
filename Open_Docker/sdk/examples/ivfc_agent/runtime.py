@@ -30,11 +30,13 @@ from .lidar_fusion import fuse_lidar
 from .models import create_backend
 from .parking_assist import ParkingAssist
 from .parking_escape import ParkingEscape
+from .perception_monitor import PerceptionFreezeConfig, PerceptionFreezeMonitor
 from .policy import AsyncPolicy
 from .radar import RadarBEVBuilder, RadarFusion
 from .route import RouteTracker
 from .safety_layer import SafetyLayer
 from .safety_trace import SafetyTraceLogger
+from .s9_controller import S9ControllerConfig, S9ParkingController
 from .sensors import (
     ObservationBuffer,
     SensorRegistry,
@@ -318,6 +320,21 @@ class DrivingAgent:
                          if getattr(self.config.control, 'use_parking_escape', False) else None)
         self._detour = ConstructionDetour()
         self._parking_assist = ParkingAssist()
+        if not hasattr(self, 'perception_monitor'):
+            self.perception_monitor = PerceptionFreezeMonitor(
+                PerceptionFreezeConfig())
+        else:
+            self.perception_monitor.reset()
+        s9_enabled = os.environ.get(
+            'IVFC_S9_PARKING', '0').strip().lower() in (
+                '1', 'true', 'yes', 'on')
+        if not hasattr(self, 's9_controller'):
+            self.s9_controller = S9ParkingController(
+                S9ControllerConfig(enabled=s9_enabled))
+        else:
+            self.s9_controller.config.enabled = s9_enabled
+            self.s9_controller.reset()
+        self._s9_last_state = None
         self.policy = None
         self.safety_layer = None
         self.logger = None
@@ -1200,6 +1217,38 @@ class DrivingAgent:
                                         quality=80)
                             except Exception:  # noqa: BLE001 - debug only
                                 pass
+
+            # S9 多车位故障停车：相机冻结确认 -> LiDAR 找空车位 ->
+            # Hybrid A* 泊入 -> 停稳 3s -> 健康恢复后驶出回到原路线。
+            s9_task = bool(
+                self.task_id.startswith('S9-')
+                or str(getattr(self, 'case_id', '')).startswith('S9-'))
+            if (s9_task and self.s9_controller is not None
+                    and self.s9_controller.config.enabled):
+                freeze_tel = self.perception_monitor.update(obs)
+                telemetry['perception_freeze'] = freeze_tel
+                now_s9 = float(getattr(obs, 'simulation_time', 0.0) or 0.0)
+                s9_ctrl, s9_tel = self.s9_controller.update(
+                    now=now_s9, dt=float(self.dt), ego=ego,
+                    lidar_ego=lidar_ego, route_world=self.route.world,
+                    task_id=self.task_id or self.case_id,
+                    monitor_phase=freeze_tel.get('phase', 'healthy'),
+                    monitor_confirmed=bool(freeze_tel.get('confirmed')),
+                    monitor_recovered=bool(freeze_tel.get('recovered')),
+                    base_control=control)
+                telemetry['s9_parking'] = s9_tel
+                state_now = str(s9_tel.get('state', ''))
+                if state_now != self._s9_last_state:
+                    self._s9_last_state = state_now
+                    self._emit_decision(
+                        request, 's9_parking', state_now, obs=obs,
+                        history=s9_tel.get('history'),
+                        bay=s9_tel.get('bay'),
+                        follower=s9_tel.get('follower'),
+                        freeze_phase=freeze_tel.get('phase'))
+                if s9_ctrl is not None:
+                    control = s9_ctrl
+                    telemetry['safety_source'] = 's9_parking'
 
             # S3 L2 协商场景：ego 清出瓶颈后对手需恢复并通过瓶颈，路线完成
             # 判定早于对手通过会触发 S3BatchNegotiationInteraction 失败。
