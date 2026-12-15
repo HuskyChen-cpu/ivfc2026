@@ -305,7 +305,10 @@ class RouteTracker:
             stop_shift = min(float(stop_margin_m), lateral * 0.5)
             alpha_stop = ((lateral - stop_shift) / lateral
                           if lateral > 1e-6 else 0.0)
-            pre_frac = min(0.20, alpha_stop * 0.5)
+            # Keep the early pre-shift small: shifting toward the parked
+            # row by ~0.5 m while yaw-angled can clip a wider boundary
+            # vehicle (S6-0169 collision at p1_rear_boundary).
+            pre_frac = min(0.12, alpha_stop * 0.5)
             if along <= 8.0:
                 pre_start = pre_end = 0.0
                 merge_start = merge_end = 0.0
