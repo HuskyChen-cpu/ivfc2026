@@ -67,21 +67,23 @@ class S4Router:
                                                  np.diff(arr[:, 1])))))
         start = np.asarray(start_xy, dtype=np.float64)
         i0 = int(np.argmin(((arr - start) ** 2).sum(axis=1)))
+        i_end = len(arr) - 1
         end = arr[-1]
         if goal_xy is not None:
             g = np.asarray(goal_xy, dtype=np.float64)
             ig = int(np.argmin(((arr - g) ** 2).sum(axis=1)))
-            # Only trim if it shortens the path end (goal already passed or
-            # reached before the edge's far end).
+            # Stop at the goal projection instead of continuing to the edge's
+            # far end (avoids driving past the goal and looping back).
             if ig > i0:
+                i_end = ig
                 end = arr[ig]
         pts = [(float(start[0]), float(start[1]))]
-        for k in range(i0, len(arr)):
+        for k in range(i0, i_end + 1):
             x, y = float(arr[k, 0]), float(arr[k, 1])
             if math.hypot(x - pts[-1][0], y - pts[-1][1]) > 0.25:
                 pts.append((x, y))
-        if goal_xy is not None and math.hypot(end[0] - pts[-1][0],
-                                              end[1] - pts[-1][1]) > 0.2:
+        if math.hypot(end[0] - pts[-1][0],
+                      end[1] - pts[-1][1]) > 0.05:
             pts.append((float(end[0]), float(end[1])))
         return pts
 
