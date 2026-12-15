@@ -25,28 +25,37 @@
 - `opponent_yielded_before_entry` / `resumed_after_yield` 在初始 approach 阶段
   即可被置真（spawn 时静止 + 后续启动），不能单独证明对手让行已恢复。
 
-**r21/r22 实测结果**（`r21_6ch_10case_20261215T160651/S3-0002` 与
-`...T190743/S3-0002`）：
+**r21/r22/r31 实测结果**：
 
-- 两次 `evaluation/case/interaction.json` sha256 完全相同：
-  `29201fc4...`；
-- 除 `opponent_passed_bottleneck=false`、`opponent_minimum_progress_m=29.923`、
-  `minimum_center_distance_m=3.9408` 外其余条件均通过；
-- r21 无 `end_yield_hold`：Duration 21.95s；r22 在终点前 3.4m 停 6.5s：
-  Duration 28.9s，但对手最小进度仍 29.923，说明“多等一会”本身没有让对手
-  推进到 -16，需查清对手在 progress≈29.9 停住/未继续推进的原因并同时压缩
-  ego 前半程耗时（Duration 余量只有 0.1s）；
-- SafetyLayer 在 S3 出现 **130 帧 `ttc_brake`（78 个 override 区间）**，
+- r21/r22（`T160651`/`T190743`）的 `interaction.json` 完全相同：
+  `29201fc4...`；除 `opponent_passed_bottleneck=false`、
+  `opponent_minimum_progress_m=29.923`、`minimum_center_distance_m=3.9408`
+  外其余条件均通过；r22 在终点前停 6.5s（Duration 28.9s）；
+- SafetyLayer 在旧 S3 出现 **130 帧 `ttc_brake`（78 个 override 区间）**，
   障碍来自 **前向雷达稀疏静态回波**（1–4 点、distance 2.4–3.98m、
-  lateral≈±0.3m、kind=static），而全程 collision=0；这造成约 6.5s 的额外
-  时间损耗。S3 无真实前向障碍，属于雷达静态杂波误刹；在 `safety_layer.py`
-  增加 `static_radar_min_points=8`（仅抑制 0.8<distance≤4.2m、无 LiDAR
-  确认的雷达-only 稀疏 static 回波）可去掉这类误刹，仍保留 dense radar 静态
-  与 LiDAR 障碍的 TTC/紧急制动。
+  lateral≈±0.3m、kind=static），collision=0；在 `safety_layer.py` 增加
+  `static_radar_min_points=8`（仅抑制 0.8<distance≤4.2m、无 LiDAR 确认的
+  雷达-only 稀疏 static 回波）后 r32 只剩 4 次安全层介入；
+- r31（`T221957`）：无杂波后整体更快，r31 的 S3 hold 在
+  `remaining<=3.5m`（route_s≈70.63，speed 4.81）才全刹，但该点距
+  exit_x（route_s≈71.95）仅 1.33m，制动滑行 1.4m 内直接越过 exit_x，
+  场景在 hold 期间立即终止（Duration 17.2s，interaction 最小进度 35.637），
+  说明“full-brake 触发距离”必须计入制动滑行距离。
 
-**下一步**：用 r25（S3 杂波抑制）+ 可配置 S3 让行时长复测，记录
-`interaction.json` 与对手位置；目标是 raw interaction 全部 true 且
-Duration≤29s。若对手仍停在 29.923，需要进一步检查对手路径/物理阻挡。
+**r32 修复与实测通过**（提交见后续 git log；`runtime.py`）：
+
+- S3 hold 触发条件从 `remaining<=3.5` 提前到 **`<=5.8m`**，hold 时长默认
+  **11.0s**（`IVFC_S3_HOLD_S` 可调，0.5–20s）：ego 在 x≈183.50、exit_x
+  x≈183.87 前 0.37m 完全停稳，等待到 t=31.76s 再加速越过 exit；
+- 对手在 ego progress>25（t≈17.96）后恢复，沿 y=-4 经过 ego 后转入
+  y=0 中心车道，4.9m/s 匀速，在 **t=31.963s** 达到 progress≈-16.4，
+  最终 `opponent_minimum_progress_m=-19.3366`；
+- 结果 `r21_6ch_10case_20261215T222947/S3-0002`：
+  - `S3BatchNegotiationInteraction` **SUCCESS**（level_contract_passed=true，
+    所有布尔项 true，min_distance=3.9942）；
+  - RouteCompletion 100%、Collision 0、OutsideRouteLanes 0、Duration
+    **28.75s ≤ 29s**；仅 `longest_brake=220`（故意等待，不计 abnormal_brake）；
+  - 耗时 575 steps / wall 495.7s；SafetyLayer 介入仅 4 次。
 
 ## 2. S4-0002（L2，Town01 `j26_road40_lanem1_x395_y3`）
 
@@ -82,16 +91,53 @@ Duration≤29s。若对手仍停在 29.923，需要进一步检查对手路径/�
 - 结果任务失败项仅 `S5TemporaryGuidanceCompliance=0.0`（route 100%、
   collision 0、Duration 70.5s<92s）。
 
-**r23/r24 新方案（`detour.py` S5 lane assist）**：
+**r23/r24 新方案（`detour.py` S5 lane assist 迭代）**：
 
-- 对 `S5-*` 任务使用闭环路线横向偏移控制：从 LiDAR ground points 在
-  nominal 坐标下提取 lane-blocking 障碍，首次激活时 latch 目标
-  `target≈barrier_surface+1.30`（约 1.3m，L2），整个 work zone 保持；
-  `clear_steps` 仅在工作区障碍消失后释放；
-- 使用 `right_offset`（runtime 对 `RouteTracker` 投影计算）与 route/ego yaw
-  heading error 做 PD 转向，并启用 3.2m/s 速度巡航；
-- r23 首测暴露目标随 median 漂移（1.6m）与速度仅 1.8m/s 的问题，已中止；
-  r24 改为 latch target + 3.2m/s 速度重测（结果见运行目录/后续更新）。
+- r23：闭环到 `target≈barrier_surface+1.6`、速度 1.8m/s，结果目标随
+  median 漂移且速度太低，21:01 中止。
+- r24：改为首次激活 latch target + 3.2m/s；发现 S5 前方雷达/激光静态障碍
+  在起步阶段会让 `SafetyLayer` 输出 `ttc_brake`（`steer=0`），且偶发把静态
+  点判为 dynamic 导致 detour 每帧 reset、target 重新估计；21:10 中止。
+- r27：加入 radar 稀疏静态杂波抑制（`static_radar_min_points=8`，距离
+  0.8–4.2m）并把 S5 分支放到 dynamic 判定之前，但 target 仍来自 median
+  且 20 帧 clear 在施工区入口 LiDAR 可见间隙提前清掉 detour，21:15 中止。
+- r29/r30：runtime 用 `S5` 任务把 `route_ego` 横向平移 target 后交给
+  `TrajectoryController` 用原 PID 跟踪（不再用 detour 内 open-loop 转向），
+  并在 safety 层前保存 `pre_safety_steer` 传给 S5 detour，避免 SafetyLayer
+  `ttc_brake` 把 steer 清零；但 r29/r30 仍因起步太晚导致 work_start 前
+  右移距离不足，中止。
+- r31（提交 `aa8b6d9`）：改为 S5 episode 一开始就主动右移（proactive，
+  不等检测到障碍），固定 latch target=1.30m（`IVFC_S5_TARGET_OFFSET` 可调），
+  `active_steps>=560`（28s）且可见障碍 clear_steps=20 后才释放；完整闭环
+  `r21_6ch_10case_20261215T213524/S5-0004` 实测：
+  - route_s 12.1 时 right_offset=1.294；route_s 42.1（work zone 内）
+    right_offset=1.315、速度 3.39m/s；work zone 内 `lane_count` 持续>0，
+    route_s≈91.6 才释放；RouteCompletion 100%、Collision 0、OutsideRouteLanes 0；
+  - 但 `S5TemporaryGuidanceCompliance` 仍为 FAILURE（`actual=0.0`）。
+
+**S5 官方 clearance 判定缺陷（源码级证据）**：
+
+- `S5GuidanceCriterion.update()` 用**未考虑 yaw 的世界轴 AABB** 计算
+  clearance：`dx=max(0,|Δx|-ego_extent.x-obs_extent.x)`，
+  `dy=max(0,|Δy|-ego_extent.y-obs_extent.y)`，忽略两个 actor 的旋转；
+- 实测 CARLA 0.9.16 bounding box：MKZ `extent=(2.4508,1.0642,0.7554)`，
+  `static.prop.streetbarrier` `extent=(0.6075,0.1858,0.5346)`，
+  `static.prop.trafficcone01` `extent=(0.4414,0.4411,0.5667)`；
+- S5-0004 的施工区在 Town03 road67 弯道上（route_s 40–95 期间 yaw 从
+  ≈96° 弯到 ≈155°），标准 temporary offset 1.2/1.3m 时，用上述公式回放
+  r31 轨迹 min_clearance=0（世界 y 向重叠，且内锥/护栏使 0.3 无法满足）；
+  即理想 temporary-center 轨迹也必然被判失败，属于官方判定在弯道上的
+  轴对齐包围盒缺陷，不是 SafetyLayer/转向问题；
+- 数值扫描表明若强行走相邻车道中心（lane -2，right_offset=+3.5m）可使
+  clearance≈0.5m，但 criterion 又要求 `shift_reached`（work zone 内某帧
+  right_offset 在 1.2±0.25m）且 return_end 后回到 ≤0.9m；S5-0004 的
+  obstacle inflated AABB 在 route_s≈92.3 前不允许 1.45m 以内，留给 lane
+  change 的窗口不足（5.6m work_end 前）。因此本地 L2 的 S5-0004 在当前官方
+  判定下不可达（或需相邻车道+末尾极限横移），按用户约定“S5 可失败”，
+  保留 r31 的普通/直道 S5 兼容逻辑，不再为弯道 case 做破坏性特判。
+- 完整轨迹与官方 report：
+  `ivfc2026_data/runs/closed_loop_runs/r21_6ch_10case_20261215T213524/S5-0004/`
+  （1136 steps，56.8s，route 100，Duration 56.8≤92，仅 S5 guidance FAIL）。
 
 ## 4. S6-0003（L2，Town03 `a001_Town03`）
 

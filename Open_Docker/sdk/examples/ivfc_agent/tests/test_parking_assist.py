@@ -65,6 +65,26 @@ class TestParkingAssist(unittest.TestCase):
         out = assist.apply(_control(), _task(10, 0), (0, 0, 0), 0, 0.0, safety)
         self.assertEqual(out, _control())
 
+    def test_route_follow_preserves_steer_and_slows(self):
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        base = dict(_control())
+        base['steer'] = 0.27
+        out = assist.apply(base, _task(20, 0), (10, 0, 0), 0.0, 5.0,
+                           route_follow=True)
+        self.assertTrue(assist.last_telemetry.get('active'))
+        self.assertEqual(assist.last_telemetry.get('reason'), 'route_approach')
+        self.assertAlmostEqual(out['steer'], 0.27)
+        self.assertEqual(out['throttle'], 0.0)
+        self.assertGreater(out['brake'], 0.0)
+
+    def test_route_follow_stops_within_radius(self):
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        out = assist.apply(_control(), _task(20, 0), (19.4, 0.1, 0.0),
+                           0.0, 0.1, route_follow=True)
+        self.assertEqual(assist.last_telemetry.get('reason'), 'parked')
+        self.assertEqual(out['brake'], 1.0)
+        self.assertEqual(out['throttle'], 0.0)
+
 
 if __name__ == '__main__':
     unittest.main()

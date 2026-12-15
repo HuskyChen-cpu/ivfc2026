@@ -256,6 +256,151 @@ class RouteTracker:
         far = world_to_ego(p_far, x, y, state.yaw)
         return np.asarray(near, dtype=np.float32), np.asarray(far, dtype=np.float32)
 
+    def extended_to_parking_point(
+        self,
+        dest_x: float,
+        dest_y: float,
+        dest_z: float,
+        ego_x: float,
+        ego_y: float,
+        stop_margin_m: float = 0.60,
+        step_m: float = 0.5,
+    ) -> 'RouteTracker | None':
+        """Extend/rebuild the route from the current ego projection to a
+        parking destination that lies beyond the nominal route end.
+
+        Scene 6 can redirect from an occupied P0 to a later parallel bay
+        (e.g. P1) while the published nominal route still ends at P0 in the
+        parking strip.  The rebuilt polyline keeps the current driving lane
+        until clear of the bay's rear boundary vehicle, then performs a
+        smooth lateral merge and stops within the evaluator's 0.8 m
+        destination radius.  GPS is regenerated with the tracker's existing
+        metre/degree scale so projection keeps working.
+        """
+        try:
+            if self.world.shape[0] < 2:
+                return None
+            proj = self.project_world(float(ego_x), float(ego_y))
+            if proj is None:
+                return None
+            yaw = float(proj.tangent_yaw)
+            fx, fy = math.cos(yaw), math.sin(yaw)
+            dx, dy = float(dest_x) - float(proj.x), float(dest_y) - float(proj.y)
+            along = dx * fx + dy * fy
+            if not math.isfinite(along) or along < 0.5:
+                return None
+            lat_x, lat_y = dx - along * fx, dy - along * fy
+            lateral = math.hypot(lat_x, lat_y)
+            if lateral > 1e-6:
+                ux, uy = lat_x / lateral, lat_y / lateral
+            else:
+                ux, uy = 0.0, 0.0
+            # Stop slightly toward the driving lane from the bay centre:
+            # still inside the 0.8 m completion radius, with margin.
+            stop_shift = min(float(stop_margin_m), lateral * 0.5)
+            alpha_stop = ((lateral - stop_shift) / lateral
+                          if lateral > 1e-6 else 0.0)
+            pre_frac = min(0.16, alpha_stop * 0.5)
+            if along <= 8.0:
+                pre_start = pre_end = 0.0
+                merge_start = 0.0
+                pre_frac = 0.0
+            else:
+                pre_end = max(2.0, along - 14.5)
+                pre_start = max(0.0, pre_end - 6.0)
+                merge_start = max(pre_end + 0.5, along - 5.4)
+            merge_len = max(0.5, along - merge_start)
+
+            def _smooth(t: float) -> float:
+                t = max(0.0, min(1.0, t))
+                return t * t * (3.0 - 2.0 * t)
+
+            def _alpha(s: float) -> float:
+                if lateral <= 1e-6:
+                    return 0.0
+                if s <= pre_start:
+                    return 0.0
+                if s <= pre_end:
+                    return pre_frac * _smooth(
+                        (s - pre_start) / max(1e-6, pre_end - pre_start))
+                if s <= merge_start:
+                    return pre_frac
+                return pre_frac + (alpha_stop - pre_frac) * _smooth(
+                    (s - merge_start) / merge_len)
+
+            # Prefix of the existing route up to the current projection.
+            idx = max(1, min(int(proj.index) + 1,
+                             int(self.world.shape[0]) - 1))
+            prefix = self.world[:idx].copy()
+            new_world = [tuple(map(float, p)) for p in prefix]
+            z_ref = float(self.world[0, 1]) * 0.0
+            z_prev = float(dest_z) if math.isfinite(float(dest_z)) else 0.0
+            if new_world:
+                # Small z slope from route start is irrelevant for 2-D
+                # projection; keep destination z at the extension end.
+                pass
+            n_steps = max(1, int(math.ceil(along / max(0.1, float(step_m)))))
+            path_xy = []
+            for k in range(n_steps + 1):
+                s = along * k / n_steps
+                a = _alpha(s)
+                px = proj.x + fx * s + lat_x * a
+                py = proj.y + fy * s + lat_y * a
+                if k == n_steps:
+                    # Exact stop point for numerical determinism.
+                    px = dest_x - ux * stop_shift
+                    py = dest_y - uy * stop_shift
+                path_xy.append((px, py))
+            # Avoid zero-length segment between prefix end and path start.
+            for px, py in path_xy:
+                if new_world:
+                    lx, ly = new_world[-1]
+                    if math.hypot(px - lx, py - ly) < 1e-4:
+                        continue
+                new_world.append((px, py))
+            if len(new_world) < 2:
+                return None
+            yaws_deg = []
+            for i in range(len(new_world)):
+                if i + 1 < len(new_world):
+                    ax, ay = new_world[i]
+                    bx, by = new_world[i + 1]
+                    seg_yaw = math.atan2(by - ay, bx - ax)
+                else:
+                    seg_yaw = yaw
+                # Preserve curvature-free terminal heading for bay alignment.
+                if i == len(new_world) - 1:
+                    seg_yaw = yaw
+                yaws_deg.append(math.degrees(seg_yaw))
+            world_dicts = [
+                {'x': float(x), 'y': float(y), 'z': 0.0,
+                 'yaw': float(yaw_deg), 'command': 'LANEFOLLOW'}
+                for (x, y), yaw_deg in zip(new_world, yaws_deg)
+            ]
+            gps_dicts = []
+            if self.gps.shape[0] >= 2 and math.isfinite(float(self._scale)):
+                scale = float(self._scale)
+                if scale > 1e-6:
+                    lon0, lat0 = float(self.gps[0, 0]), float(self.gps[0, 1])
+                    wx0, wy0 = float(self.world[0, 0]), float(self.world[0, 1])
+                    for x, y in new_world:
+                        gps_dicts.append({
+                            'lon': lon0 + (x - wx0) / scale,
+                            'lat': lat0 + (y - wy0) / scale,
+                            'z': float(dest_z) if math.isfinite(float(dest_z)) else 0.0,
+                            'command': 'LANEFOLLOW',
+                        })
+            navigation = {'routes': {'dense': {
+                'kind': 'dense', 'point_count': len(world_dicts),
+                'world': world_dicts, 'gps': gps_dicts,
+            }}, 'default_route': 'dense'}
+            new_route = RouteTracker(navigation)
+            if new_route.world.shape[0] < 2:
+                return None
+            return new_route
+        except Exception:
+            return None
+
     def remaining_distance(self, s: float) -> float:
         return max(0.0, self.route_length - float(s))
 

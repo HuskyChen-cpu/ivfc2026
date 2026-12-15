@@ -213,6 +213,7 @@ class DrivingAgent:
         self.task_id = ''
         self._end_hold_steps = 0
         self._end_hold_done = False
+        self._parking_route_key = None
 
     @staticmethod
     def _task_snapshot(task: Any) -> str | None:
@@ -324,6 +325,7 @@ class DrivingAgent:
         self.task_id = ''
         self._end_hold_steps = 0
         self._end_hold_done = False
+        self._parking_route_key = None
 
     def _init_perception(self, request: dict) -> None:
         """建立与场景无关的感知、路线、BEV 和控制器组件。"""
@@ -698,6 +700,72 @@ class DrivingAgent:
         except Exception:  # noqa: BLE001 - telemetry must never break control
             return None, None
 
+    @staticmethod
+    def _parking_destination_key(task: Any) -> tuple[float, float] | None:
+        if not isinstance(task, dict):
+            return None
+        if 'park' not in str(task.get('type') or '').lower():
+            return None
+        dest = task.get('destination')
+        if not isinstance(dest, dict):
+            return None
+        try:
+            x, y = float(dest['x']), float(dest['y'])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return None
+        return round(x, 2), round(y, 2)
+
+    def _maybe_extend_parking_route(self, park_task: Any, ego) -> bool:
+        """Scene6: redirect/rebuild route when an explicit alternative bay
+        lies beyond the nominal route end (P0 occupied → P1/etc)."""
+        key = self._parking_destination_key(park_task)
+        if key is None:
+            self._parking_route_key = None
+            return False
+        if self._parking_route_key == key:
+            return True
+        try:
+            dest = park_task['destination']
+            dx, dy = float(dest['x']), float(dest['y'])
+            dz = float(dest.get('z', 0.0) or 0.0)
+            world = getattr(self.route, 'world', None)
+            if world is not None and len(world) >= 2:
+                ex, ey = float(world[-1][0]), float(world[-1][1])
+                if math.hypot(dx - ex, dy - ey) <= 1.2:
+                    self._parking_route_key = None
+                    return False
+            new_route = self.route.extended_to_parking_point(
+                dx, dy, dz, float(ego.x), float(ego.y))
+            if new_route is not None and new_route.world.shape[0] >= 2:
+                self.route = new_route
+                self.ego_estimator.route = new_route
+                self._parking_route_key = key
+                if self.logger is not None:
+                    self.logger.write({
+                        'type': 'parking_route_extend',
+                        'frame_id': self.frame_idx,
+                        'simulation_time': self._as_float_safe(
+                            getattr(ego, 'timestamp', None)),
+                        'destination': [dx, dy, dz],
+                        'route_length_m': round(float(self.route.route_length), 3),
+                        'points': int(self.route.world.shape[0]),
+                    })
+                return True
+        except Exception:  # noqa: BLE001 - navigation must never break control
+            pass
+        self._parking_route_key = None
+        return False
+
+    @staticmethod
+    def _as_float_safe(value, default: float = 0.0) -> float:
+        try:
+            out = float(value)
+        except (TypeError, ValueError):
+            return default
+        return out if math.isfinite(out) else default
+
     def _log_detour_decision(self, request: dict, obs: Observation,
                              telemetry: dict) -> None:
         det = telemetry.get('detour')
@@ -1061,30 +1129,21 @@ class DrivingAgent:
                             except Exception:  # noqa: BLE001 - debug only
                                 pass
                 if self._parking_assist is not None:
+                    park_task = obs.task or request.get('task')
+                    # Scene6 may redirect to an explicit candidate beyond the
+                    # nominal route end (P0 occupied → P1/etc).  Rebuild the
+                    # local route to that bay and follow it instead of forcing
+                    # the stale P0 endpoint.
+                    route_follow = self._maybe_extend_parking_route(
+                        park_task, ego)
                     target_yaw = (float(self.route.world_yaw[-1])
                                   if self.route.world_yaw.size else float(ego.yaw))
-                    park_task = obs.task or request.get('task')
-                    # Scene6 can update the route to a new alternative bay while
-                    # task.destination still carries the original blocked P0.
-                    # Use the current route terminal point as the parking target
-                    # when the route has moved to the instructed candidate.
-                    if (isinstance(park_task, dict)
-                            and 'park' in str(park_task.get('type') or '').lower()
-                            and getattr(self.route, 'world', None) is not None
-                            and len(self.route.world) > 0):
-                        try:
-                            dest = dict(park_task.get('destination') or {})
-                            dest['x'] = float(self.route.world[-1][0])
-                            dest['y'] = float(self.route.world[-1][1])
-                            park_task = dict(park_task)
-                            park_task['destination'] = dest
-                        except Exception:
-                            pass
                     control = self._parking_assist.apply(
                         control, park_task,
                         (float(ego.x), float(ego.y), float(ego.yaw)),
                         target_yaw, float(getattr(ego, 'speed', 0.0) or 0.0),
-                        telemetry.get('safety_layer'))
+                        telemetry.get('safety_layer'),
+                        route_follow=route_follow)
                     telemetry['parking_assist'] = \
                         self._parking_assist.last_telemetry
                     self._log_parking_assist_decision(request, obs, telemetry)
@@ -1113,8 +1172,18 @@ class DrivingAgent:
                     remain_m = float(model_input.remaining_distance)
                 except (TypeError, ValueError):
                     remain_m = None
-                if remain_m is not None and math.isfinite(remain_m) and remain_m <= 3.5:
-                    hold_s = 9.5
+                # Stop just before the exit/goal gate (remaining≈2.0m at
+                # exit) so the coasting distance cannot cross exit_x and
+                # terminate the scenario before the opponent passes.
+                if remain_m is not None and math.isfinite(remain_m) and remain_m <= 5.8:
+                    try:
+                        hold_s = float(os.environ.get(
+                            'IVFC_S3_HOLD_S', '11.0') or '11.0')
+                    except (TypeError, ValueError):
+                        hold_s = 11.0
+                    if not math.isfinite(hold_s):
+                        hold_s = 11.0
+                    hold_s = max(0.5, min(20.0, hold_s))
                     self._end_hold_steps = max(1, int(round(hold_s / max(self.dt, 0.05))))
                     self._end_hold_done = True
                     self._emit_decision(

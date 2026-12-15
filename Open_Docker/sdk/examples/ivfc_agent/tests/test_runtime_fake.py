@@ -115,7 +115,7 @@ class TestRuntimeContract(unittest.TestCase):
         for key in ('IVFC_BACKEND', 'IVFC_LOG_DIR', 'IVFC_WARMUP_STEPS',
                     'IVFC_MODEL_PERIOD_STEPS', 'IVFC_PRINT_EVERY_N',
                     'IVFC_USE_LIDAR_FUSION', 'IVFC_USE_PARKING_ESCAPE',
-                    'IVFC_STUCK_REQUIRE_BLOCKAGE'):
+                    'IVFC_PARKING_ASSIST', 'IVFC_STUCK_REQUIRE_BLOCKAGE'):
             os.environ.pop(key, None)
 
     def test_reset_step_close(self):
@@ -261,6 +261,27 @@ class TestRuntimeContract(unittest.TestCase):
         self.assertEqual(agent._task_change_count, 1)
         self.assertGreater(agent.route.route_length, old_length)
         self.assertIs(agent.ego_estimator.route, agent.route)
+        self.assertEqual(set(control), {'throttle', 'brake', 'steer',
+                                        'reverse', 'hand_brake'})
+        agent.close()
+
+    def test_explicit_parking_destination_extends_route(self):
+        """S6 P0→P1 redirect: destination beyond route end rebuilds route."""
+        os.environ['IVFC_PARKING_ASSIST'] = '1'
+        agent = DrivingAgent()
+        agent.reset(_reset_request())
+        request = _step_request(1)
+        request['task'] = {
+            'task_id': 'S6-test', 'active': True,
+            'type': 'park_at_destination',
+            'destination': {'id': 'P1', 'x': 50.0, 'y': 5.0, 'z': 0.0},
+        }
+        control = agent.run_step(request)
+        self.assertEqual(agent._parking_route_key, (50.0, 5.0))
+        self.assertGreater(agent.route.route_length, 40.0)
+        end = agent.route.world[-1]
+        self.assertLessEqual(((end[0] - 50.0) ** 2
+                              + (end[1] - 5.0) ** 2) ** 0.5, 0.8)
         self.assertEqual(set(control), {'throttle', 'brake', 'steer',
                                         'reverse', 'hand_brake'})
         agent.close()

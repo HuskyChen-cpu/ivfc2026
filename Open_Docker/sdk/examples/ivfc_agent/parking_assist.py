@@ -80,6 +80,8 @@ class ParkingAssist:
         target_yaw: float,
         speed: float,
         safety: dict | None = None,
+        *,
+        route_follow: bool = False,
     ) -> dict:
         cfg = self.config
         try:
@@ -123,6 +125,46 @@ class ParkingAssist:
                       and abs(cross) <= cfg.stop_cross
                       and abs(yaw_err) <= math.radians(cfg.stop_yaw_deg))
             out = dict(control or {})
+            if route_follow:
+                # Scene6 redirected explicit parallel bay (beyond P0):
+                # keep the controller's route-following steer and slow/stop
+                # by 2-D distance to the instructed destination.  Direct
+                # steering from 25 m would cut across parked boundary cars.
+                inside = (distance <= 0.78
+                          and abs(yaw_err) <= math.radians(cfg.stop_yaw_deg))
+                if inside:
+                    out['throttle'] = 0.0
+                    out['brake'] = 1.0
+                    out['steer'] = 0.0
+                    out['reverse'] = False
+                    out['hand_brake'] = False
+                    reason = 'parked'
+                else:
+                    out['steer'] = max(-0.8, min(
+                        0.8, float(control.get('steer', 0.0) or 0.0)))
+                    desired = min(
+                        cfg.max_speed,
+                        max(0.25, 0.30 * distance))
+                    if speed < desired:
+                        out['throttle'] = max(
+                            0.0, min(0.35, 0.15 + 0.4 * (desired - speed)))
+                        out['brake'] = 0.0
+                    else:
+                        out['throttle'] = 0.0
+                        out['brake'] = min(
+                            1.0, max(0.15, 0.3 + 2.0 * (speed - desired)))
+                    out['reverse'] = False
+                    out['hand_brake'] = False
+                    reason = 'route_approach'
+                self.last_telemetry = {
+                    'enabled': True, 'active': True, 'reason': reason,
+                    'route_follow': True,
+                    'distance': round(distance, 2),
+                    'along': round(along, 2),
+                    'cross': round(cross, 2),
+                    'yaw_err_deg': round(math.degrees(yaw_err), 1),
+                }
+                return out
             if inside:
                 out['throttle'] = 0.0
                 out['brake'] = 1.0
