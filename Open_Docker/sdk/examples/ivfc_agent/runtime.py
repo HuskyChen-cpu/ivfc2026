@@ -38,6 +38,7 @@ from .safety_layer import SafetyLayer
 from .safety_trace import SafetyTraceLogger
 from .s9_controller import S9ControllerConfig, S9ParkingController
 from .s4_evidence import S4ClosureDetector, S4EvidenceConfig
+from .s4_recovery import S4RecoveryController
 from .sensors import (
     ObservationBuffer,
     SensorRegistry,
@@ -351,6 +352,9 @@ class DrivingAgent:
         self._s4_gps_anchor = None
         self._s4_gps_scale = 1.0
         self._s4_detector = None
+        self.s4_recovery = S4RecoveryController()
+        self._s4_closure_xy = None
+        self._s4_rec_prev_state = None
 
     def _init_perception(self, request: dict) -> None:
         """建立与场景无关的感知、路线、BEV 和控制器组件。"""
@@ -1103,10 +1107,49 @@ class DrivingAgent:
             self._capture_s4_debug(obs, ego, lidar_ego)
             _case_s4 = (self.task_id.startswith('S4-')
                         or str(getattr(self, 'case_id', '')).startswith('S4-'))
-            if _case_s4 and not self._s4_replanned:
+            if (_case_s4 and not self._s4_replanned
+                    and self._s4_closure_xy is None
+                    and not (self.s4_recovery is not None
+                             and self.s4_recovery.active)):
                 closure_xy = self._detect_s4_closure(obs, ego, lidar_ego)
                 if closure_xy is not None:
-                    self._replan_s4(request, obs, ego, closure_xy)
+                    self._s4_closure_xy = closure_xy
+                    started = False
+                    try:
+                        if self._s4_goal_xy is not None and self._map_xml:
+                            from .s4_router import S4Router
+                            router = S4Router(self._map_xml)
+                            br = router.branch_point(
+                                self.route.world, closure_xy, radius_m=12.0)
+                            if br is not None:
+                                bx, by = br[0]
+                                proj = self.route.project_world(bx, by)
+                                if proj is not None:
+                                    staging_s = max(
+                                        5.0,
+                                        float(proj.s) - float(
+                                            self.s4_recovery.config.staging_margin_m))
+                                    cur_proj = self.route.project_world(
+                                        float(ego.x), float(ego.y))
+                                    cur_s = (float(cur_proj.s)
+                                             if cur_proj is not None
+                                             else float(ego.route_s))
+                                    started = self.s4_recovery.start(
+                                        ego, self.route.world, staging_s, cur_s)
+                                    self._emit_decision(
+                                        request, 's4_recovery',
+                                        's4_reverse_start', obs=obs,
+                                        closure=[round(closure_xy[0], 2),
+                                                 round(closure_xy[1], 2)],
+                                        staging_s=round(staging_s, 2),
+                                        current_s=round(cur_s, 2),
+                                        branch=br[1])
+                    except Exception:
+                        traceback.print_exc()
+                        started = False
+                    if not started:
+                        if self._replan_s4(request, obs, ego, closure_xy):
+                            self._s4_closure_xy = None
 
             model_input = self._make_model_input(
                 request, obs, ego, lidar_bev, ivfc_bev_grid, bev_channel_names)
@@ -1396,6 +1439,31 @@ class DrivingAgent:
                 if s9_ctrl is not None:
                     control = s9_ctrl
                     telemetry['safety_source'] = 's9_parking'
+
+            # S4 晚可见封路：先倒车回到分岔前 staging，再切换绕行路线。
+            if (_case_s4 and self.s4_recovery is not None
+                    and self.s4_recovery.active):
+                s4_ctrl, s4_tel = self.s4_recovery.update(
+                    ego, float(self.dt))
+                telemetry['s4_recovery'] = s4_tel
+                if s4_ctrl is not None:
+                    control = s4_ctrl
+                    telemetry['safety_source'] = 's4_recovery'
+                st = str(s4_tel.get('state', ''))
+                if st != self._s4_rec_prev_state:
+                    self._s4_rec_prev_state = st
+                    self._emit_decision(request, 's4_recovery', st,
+                                        obs=obs, telemetry=s4_tel)
+                if st == 'replan_ready' and self._s4_closure_xy is not None:
+                    ok = self._replan_s4(
+                        request, obs, ego, self._s4_closure_xy, radius_m=12.0)
+                    self.s4_recovery.stop()
+                    if ok:
+                        self._s4_closure_xy = None
+                    self._emit_decision(
+                        request, 's4_recovery',
+                        's4_reverse_done' if ok else 's4_replan_failed',
+                        obs=obs, replanned=bool(ok))
 
             # S3 L2 协商场景：ego 清出瓶颈后对手需恢复并通过瓶颈，路线完成
             # 判定早于对手通过会触发 S3BatchNegotiationInteraction 失败。

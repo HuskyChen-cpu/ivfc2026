@@ -52,3 +52,35 @@ reset packet 公开 `map.content`）：
   LiDAR `npz` 到 `/output/s4_debug/`，用于标定首次可见距离/障碍证据；
 - 新增 `tests/test_s4_router.py`（3 tests：合成 XODR 绕行+GPS 投影一致、
   全封路无路径、runtime 路由替换单元测试）通过；agent 全量单测 195 passed。
+
+## S4 现场证据标定（debug run `r21_6ch_10case_20261216T054506`）
+
+- 镜像 `remote-v4-6ch-r49-s9` + `IVFC_DETOUR_DUMP=1`，每20步保存前视
+  `front_*.jpg` 与过滤 LiDAR `lidar_*.npz`；实际沿 nominal 路线行驶到
+  closure 前 x=227（t=51s）停下。
+- **可见性实测**：场景天气 `fog_density=8.0, fog_distance=95.0`；barriers
+  在 route_s≤71（x≥325，距 closure>100m）时不可见/未渲染；route_s≈76
+  （x=320.2，距 closure≈98.6m，t=29.07s）起全宽 barrier 排突然显现：
+  - 前视 ROI `x∈[0.365W,0.670W], y∈[0.515H,0.595H]` 出现暖色横带
+    （帧420：row491，连续 run 169px，band height4px），此前各帧该 ROI
+    无满足条件横带（reduce false positives from 房屋/交通灯/限速牌）。
+  - closure 距右转分岔点 x=348 约 113m；证据可见时车辆已过 junction
+    ~30m（route_s≈76 vs 分岔 route_s≈55），因此必须**倒车回分岔前**。
+- 新增 `s4_evidence.py`：warm/orange mask（R-B≥35, R≥115, R-G≥8），
+  逐行最长水平连续 run（gap≤4px），要求 `run≥80px, band_h∈[2,40]`,
+  连续3帧确认；离线扫描全部49帧 debug 图像首次触发于 step420（之前0次）。
+- 新增 `s4_recovery.py`：检测触发后：
+  1. `braking` 到 speed<0.18；
+  2. 以原路线折线反向采样生成 gear=-1 PathFollower 路径，倒车回
+     `staging_s = branch_s - 18m`（branch_s 由 `S4Router.branch_point`
+     比较 nominal/detour 公共前缀得到：edge `0:0:-1` end `(348.23,-2)`，
+     route_s≈55.3 → staging route_s≈37.3，倒车约39m）；
+  3. `replan_ready` 时在 staging 位姿调用 `S4Router.replan` 替换 route
+     （世界坐标走 road0→46→16→253→10→341→25→85→2→118→3，距右转出口
+     0.0m、总长约500m），清 policy prediction 后交还模型控制；
+- runtime 接入 S4 任务：`_detect_s4_closure` → `s4_recovery` override →
+  `_replan_s4` 同步 route/ego_estimator/feature origin；离线单测新增
+  `test_s4_recovery.py`（直线倒车回归2cm内停准）、`test_s4_evidence.py`
+  更新；agent 全量单测 200 passed。
+- r50 镜像 `myteam/model:remote-v4-6ch-r50-s4` 已构建，S4-0002 真实全流程
+  pilot（wall timeout 3600s）进行中。
