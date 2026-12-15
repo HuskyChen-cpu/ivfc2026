@@ -314,12 +314,16 @@ class ConstructionDetour:
                     'right_offset': round(right, 3),
                 }
                 return control
-            # Estimate the guided temporary-lane centre from the inner barrier
-            # row in nominal coordinates: centre = barrier_right_edge + 1.5 m.
-            # A small +0.1 m bias keeps clearance above the 0.30 m criterion.
+            # Estimate the guided temporary-lane centre from the observed
+            # barrier surface at activation.  In the S5 generator the barrier
+            # centre is 1.5 m left of temporary_center; LiDAR ground returns
+            # sample the mesh surface ~0.2 m toward the lane, so a +1.30 m
+            # latch gives an actual right offset around 1.2-1.4 m.  Latch the
+            # target for the whole work zone (do not chase changing sparse
+            # point clusters frame-by-frame).
             barrier_y = float(np.median(lane_y))
             max_offset = max(cfg.max_offset, 4.0)
-            target = self._clip(barrier_y + 1.60, 0.6, max_offset)
+            target = self._clip(barrier_y + 1.30, 0.7, max_offset)
             self._active = True
             self._mode = 's5_lane'
             self._s5_target = target
@@ -329,11 +333,6 @@ class ConstructionDetour:
             self._hold = 0
         else:
             if blocked:
-                # Track gradual taper changes while keeping the estimate smooth.
-                barrier_y = float(np.median(lane_y))
-                max_offset = max(cfg.max_offset, 4.0)
-                est = self._clip(barrier_y + 1.60, 0.6, max_offset)
-                self._s5_target += 0.10 * (est - self._s5_target)
                 self._clear = 0
             else:
                 self._clear += 1
@@ -375,12 +374,16 @@ class ConstructionDetour:
             path_blocked = int(np.count_nonzero(corridor)) >= 3
         else:
             path_blocked = False
+        # Keep a brisk temporary-lane cruise (3.2 m/s) so S5 stays inside
+        # the duration envelope; the generic 2.5 m/s detour cap is too slow.
+        s5_speed_cap = max(cfg.speed_cap, 3.2)
         if path_blocked:
             throttle, brake = 0.0, 1.0
-        elif speed_f > cfg.speed_cap + 0.4:
-            throttle, brake = 0.0, 0.35
+        elif speed_f > s5_speed_cap + 0.4:
+            throttle, brake = 0.0, 0.20
         else:
-            throttle = self._clip(0.55 * (cfg.speed_cap - speed_f), 0.0, 0.55)
+            throttle = self._clip(
+                0.45 + 0.30 * (s5_speed_cap - speed_f), 0.0, 0.72)
             brake = 0.0
         out = dict(control or {})
         out['throttle'] = float(throttle)

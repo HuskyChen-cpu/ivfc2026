@@ -143,8 +143,9 @@ class TestConstructionDetour(unittest.TestCase):
 
     def test_s5_lane_assist_tracks_right_offset_and_holds(self):
         detour = ConstructionDetour(DetourConfig(enabled=True))
-        # S5 L2 barrier row around nominal lateral -0.3 m (right shift +1.2 m).
-        pts = _grid(2.5, 8.0, -0.42, -0.18, step=0.08)
+        # Observed barrier surface near nominal lateral 0 m; latched target
+        # should land near the S5 L2 temporary centre +1.2 m.
+        pts = _grid(2.5, 8.0, -0.12, 0.12, step=0.08)
         out = detour.apply(
             _control(), pts, 1.5, {'obstacle_kind': 'static'}, 'S5-0004',
             task_id='S5-0004-navigation', right_offset=0.0,
