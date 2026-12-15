@@ -2648,6 +2648,23 @@
 - 详见 `REASONPLAN_NOTE.md`、`experiments/ad_models/README.md` 7es。
 - 本轮未跑 CARLA/GPU；只读论文 PDF/abs + GitHub 源码 snapshot + CPU 契约/许可校验。
 
+### Round 179（本轮新增：DriveLaW）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **DriveLaW**（CVPR 2026，arXiv 2512.23421v3）论文/代码/许可/契约检查。
+- 事实：
+  - **DriveLaW: Unifying Planning and Video Generation in a Latent Driving World**，CVPR 2026；arXiv **2512.23421v3**（v1 2025-12-29，v3 2026-04-17）；华中科技大学/小米 EV；paper arXiv nonexclusive；
+  - 代码 `xiaomi-research/drivelaw` 根 **Apache-2.0** commit `243e0e41`（2026-08-25），repo ~32MB 含 vendored diffusers；**但 `DriveLaW-Act/setup.py` classifier 写 “License :: Free for non-commercial use” 与 `license="apache-2.0"` 矛盾**（继承 NAVSIM setup 元数据）；HF `tz2026/DriveLaW` 权重 README 声称 2026-03-25 发布（DriveLaW-Video + DriveLaW-Act），未下载/未核 license/size/hash；base LTX-Video-0.9.5；
+  - 方法：**2B LTX-Video DiT**（28 self/cross blocks hidden 2048 + spatiotemporal VAE + noise reinjection）生成未来视频 latent，直接注入 **133M diffusion planner**；三阶段：视频预训练两课程（8Hz nuScenes+NuPlan，740×352×121 →1280×704×25，各30k iters batch4 lr1e-5）+ 轨迹微调（44k steps batch192 lr3e-5）；论文推理 30 video steps + 5 trajectory steps；
+  - 输入/输出：论文/eval config **单前视**（`view_mode: front`，front resize **768×1344**）；`forward_test` assert **T_cond == 4**；history ego[:4]+vel+acc+driving_command；输出 `action_chunk=8`/`action_dim=3`（8×3 x,y,heading），denorm_odo 常量同 NAVSIM；`TrajectorySampling` 4s@0.5s；代码另有 surround6 mosaic 选项（6×512×256 → 256×3072），非 paper eval；
+  - **代码级发现**：`pipe.infer` 硬编码 **`num_inference_steps=10`**、**`num_frames=18`**、`return_action=True`、`return_video=False`、`output_type="latent"`；算出的 `num_steps` 未用；config `num_inference_step: 5`；论文 30 视频步 + 5 规划步 → 三处不一致；`VideoDriveAgent.forward_train` 直接 **raise NotImplementedError**（训练走单独 run_training_videodrive/GEnie trainer）；eval/training/caching 脚本占位 `/path/to/...` + torchrun；
+  - 结果：NAVSIM v1 **PDMS 89.1**（NC99.0/DAC97.1/TTC96.7/Comf100/EP81.3，无 RL/post-processing）；nuScenes 视频 **FID 4.6/FVD 81.3**（Epona 7.5/82.8）；nuScenes 开环 L2 **1.15m**/碰撞 **0.24%**（Epona 1.25/0.36）；video-pretrain scaling 0→76k→3.8M→7.6M：85.9→87.0→87.8→89.1；H20 1024×512 ~2.0B：Traj **0.71s**/Frame **0.21s**；4090 30steps 1280×704 0.39s/frame；
+  - 无本地权重/GPU/CARLA 运行。
+- 结论：DriveLaW 是单前视 video-latent 注入 planner 的强架构参考（NAVSIM 89.1、视频 FID 4.6），但非 fixed-rig 6V、2B LTX+133M 推理重（H20 0.71s）、代码/论文推理步数不一致、`forward_train` 未实现、setup license classifier 冲突、HF 权重未核；只进 watchlist，不替代 S7 6V 主候选；S5 无 work-zone 评测。
+- 新增 `repos/ad_models/drivelaw/`（README/LICENSE/Act/Video configs+scripts snapshot + repo_audit）、`DRIVELAW_NOTE.md`、`test_drivelaw_contract.py`。
+- 未证明：本地权重/推理/显存/延迟、HF 许可、10 vs 30 steps 对 PDMS 影响、S7 适配、CARLA/B2D/S5。**CPU-only；未跑 CARLA/GPU**。
+- 详见 `DRIVELAW_NOTE.md`、`experiments/ad_models/README.md` 7et。
+- 本轮未跑 CARLA/GPU；只读论文 PDF/abs + GitHub 源码 snapshot + CPU 契约/许可校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2908,6 +2925,10 @@
 256. **ReasonPlan 无 LICENSE 文件、无 checkpoint、需魔改 transformers**：GitHub API license null、仅 pyproject Apache classifier（继承 LLaVA）；eval 脚本要求本地 `checkpoint-12710`/`TEAM_CONFIG`；README 要求改 `transformers/models/qwen2/modeling_qwen2.py` 第 1210 行；无权重/数据未下载。
 257. **ReasonPlan paper/training 6 图 vs online 单 CAM_FRONT 不一致**：论文/训练 6×1600×900 AnyRes 10×384×384，但 online `team_code/dataset_utils.py` 仅用 `sample_dict['CAM_FRONT']`；agent 6 相机 FOV70/110 + IMU/GNSS/speedometer+B2D bev 1024×1024、无 LiDAR sensor，但硬编码 B2D lidar2img/lidar2cam/lidar2ego；prompt 写 8s/16 点但代码 `planning_traj[:6]`、解析失败回退零轨迹。
 258. **ReasonPlan 只进闭环 MLLM/推理数据 watchlist**：NSP+DeCoT+PDR 可借鉴；无 LICENSE/checkpoint、B2D 分数低于 S7 头部模型、非 fixed-rig 6V，不可直接部署；S5 无 work-zone 评测。
+259. **DriveLaW（CVPR 2026）2B LTX-Video + 133M diffusion planner，NAVSIM PDMS 89.1，视频 FID 4.6/FVD 81.3**：单前视 768×1344、4 条件帧、8×3@0.5s；nuScenes 开环 L2 1.15m/碰撞 0.24%；video-pretrain scaling 7.6M→89.1；repo 根 Apache-2.0 commit `243e0e41`；HF 权重未核。
+260. **DriveLaW 代码/论文/许可不一致**：`pipe.infer` 硬编码 10 视频步/num_frames=18，config `num_inference_step=5`，论文 30 video+5 planner；`forward_train` raise NotImplementedError；`setup.py` classifier “Free for non-commercial use” vs Apache-2.0；eval 脚本占位 `/path/to/...`。
+261. **DriveLaW 推理重且非 6V**：2B LTX-Video + 133M planner，H20 1024×512 Traj 0.71s/Frame 0.21s，4090 30steps 1280×704 0.39s/frame；return_video=False 仍做视频 latent 去噪；单前视/front eval（surround6 仅代码选项）；无 CARLA/B2D/work-zone。
+262. **DriveLaW 只进单前视视频-潜空间规划 watchlist**：video latent 注入 planner + 视频预训练 scaling + noise reinjection 可借鉴；非 fixed-rig 6V、推理超预算、license/权重未核，不替代 S7 主候选；S5 方法参考。
 
 ## 4. 未做 / 待办
 
@@ -2973,6 +2994,7 @@
 | P3 | SGDrive watchlist | CVPR 2026；InternVL3-2B+DiT；4帧cam_f0；8×3 traj；NAVSIM PDMS 87.4/91.1、v2 86.2、navhard27.1；cam_type未使用；1–2TB缓存/32×H20；权重未核 | 层级世界认知架构参考（非6V/无CARLA/B2D） |
 | P3 | WorldRFT watchlist | AAAI 2026；VGGT+ResNet+层级 target/path/traj+K3 local refine+GRPO碰撞reward；NAVSIM 87.0 IL/87.8 RFT（3前视拼接256×1024）；nuScenes 0.05%；repo仅占位readme无code/weights；8×3090训练 | 训练/架构参考（不可复现，非6V/无CARLA） |
 | P3 | ReasonPlan watchlist | CoRL 2025；SigLIP+Qwen-0.5B；NSP+DeCoT；B2D DS64.01/SR34.55、DOS avg78.02；PDR 210k；无LICENSE/无checkpoint/需qwen2 patch；online仅CAM_FRONT与论文6图不一致；B2D 70/110硬编码标定 | 闭环MLLM/推理数据参考（不可直接部署） |
+| P3 | DriveLaW watchlist | CVPR 2026；2B LTX-Video+133M DiT；单前视768×1344 4帧；NAVSIM PDMS89.1；视频FID4.6/FVD81.3；H20 traj0.71s/frame0.21s；code硬编码10steps/18frames；setup Free-noncommercial classifier vs Apache；HF权重未核 | 单前视视频-潜空间规划参考（非6V/无CARLA） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -3169,6 +3191,7 @@
 - 第 176 轮只读/生成：arXiv 2412.01718v1 HUGSIM PDF/abs、arXiv 2601.05640v2 SGDrive PDF/abs、GitHub `hyzhou404/HUGSIM` commit `62c690d` + `LogosRoboticsGroup/SGDrive` commit `d25cdce` sparse snapshot + repo_audit；新增 `repos/ad_models/{hugsim,sgdrive}/` + `test_hugsim_contract.py` + `test_sgdrive_contract.py` + `HUGSIM_ENV_NOTE.md` + `SGDRIVE_NOTE.md`；无权重/资产下载。
 - 第 177 轮只读/生成：arXiv 2512.19133v1 WorldRFT PDF/abs、GitHub `pengxuanyang/WorldRFT` commit `e59a4b99` repo snapshot；新增 `repos/ad_models/worldrft/` + `test_worldrft_contract.py` + `WORLDRFT_NOTE.md`；确认 repo 仅 LICENSE+占位 readme、无 code/weights。
 - 第 178 轮只读/生成：arXiv 2505.20024v2 ReasonPlan PDF/abs、GitHub `Liuxueyi/ReasonPlan` commit `62cd39a8` 源码 snapshot + repo_audit；新增 `repos/ad_models/reasonplan/` + `test_reasonplan_contract.py` + `REASONPLAN_NOTE.md`；无权重/数据下载。
+- 第 179 轮只读/生成：arXiv 2512.23421v3 DriveLaW PDF/abs、GitHub `xiaomi-research/drivelaw` commit `243e0e41` sparse snapshot + repo_audit；新增 `repos/ad_models/drivelaw/` + `test_drivelaw_contract.py` + `DRIVELAW_NOTE.md`；无权重下载。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
