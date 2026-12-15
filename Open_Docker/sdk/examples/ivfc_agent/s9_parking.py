@@ -342,6 +342,10 @@ def detect_parking_bay(
         'bay_s': round(gcenter, 2),
         'bay_l': round(l_center, 2),
         'bay_world': [round(bay_wx, 2), round(bay_wy, 2)],
+        'lat_p5': round(p_lo, 3),
+        'lat_p95': round(p_hi, 3),
+        'lat_span': round(span, 3),
+        'side': int(side),
         'clusters': clusters,
     })
     return est
