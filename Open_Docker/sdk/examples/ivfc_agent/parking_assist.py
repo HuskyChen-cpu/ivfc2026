@@ -142,17 +142,24 @@ class ParkingAssist:
                 else:
                     out['steer'] = max(-0.8, min(
                         0.8, float(control.get('steer', 0.0) or 0.0)))
-                    desired = min(
-                        cfg.max_speed,
-                        max(0.25, 0.30 * distance))
-                    if speed < desired:
-                        out['throttle'] = max(
-                            0.0, min(0.35, 0.15 + 0.4 * (desired - speed)))
+                    # Cruise down the open lane at a useful speed, then
+                    # taper smoothly for the parallel merge/stop.  The old
+                    # 1.2 m/s cap + weak P throttle settled at ~0.85 m/s and
+                    # risked the Scene6 route timeout.
+                    desired = min(2.2, max(0.35, 0.35 * (distance - 0.5)))
+                    if speed < desired - 0.05:
+                        out['throttle'] = max(0.0, min(
+                            0.65, 0.12 + 0.16 * desired
+                            + 0.35 * (desired - speed)))
                         out['brake'] = 0.0
-                    else:
+                    elif speed > desired + 0.05:
                         out['throttle'] = 0.0
                         out['brake'] = min(
-                            1.0, max(0.15, 0.3 + 2.0 * (speed - desired)))
+                            1.0, max(0.12, 0.2 + 0.8 * (speed - desired)))
+                    else:
+                        out['throttle'] = max(0.0, min(
+                            0.55, 0.12 + 0.16 * desired))
+                        out['brake'] = 0.0
                     out['reverse'] = False
                     out['hand_brake'] = False
                     reason = 'route_approach'

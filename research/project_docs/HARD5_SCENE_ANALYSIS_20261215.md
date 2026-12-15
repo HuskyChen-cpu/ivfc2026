@@ -171,5 +171,15 @@
   `ivfc2026_data/runs/closed_loop_runs/r21_6ch_10case_20261215T183843/`
 - S3 r21/r22：
   `.../r21_6ch_10case_20261215T160651/`、`.../20261215T190743/`
-- S5 r23 中止：`.../r21_6ch_10case_20261215T205250/`
-- S5 r24：`.../r21_6ch_10case_20261215T210354/`（运行中，见后续更新）
+- S5 r23/r24/r27/r29/r30 中止与调试：
+  `.../r21_6ch_10case_20261215T205250/`、`210354/`、`211115/`、
+  `211657/`、`212445/`
+- S5 r30（未 proactive 起步，失败）：`.../r21_6ch_10case_20261215T213009/`
+- S5 r31（proactive 起步，Duration 56.8s，仅 guidance clearance=0.0 失败）：
+  `.../r21_6ch_10case_20261215T213524/`
+- S3 r31（hold 触发太晚越过 exit，Duration 17.2s 失败）：
+  `.../r21_6ch_10case_20261215T221957/`
+- S3 r32（hold remaining≤5.8m / 11.0s，**PASS**，Duration 28.75s）：
+  `.../r21_6ch_10case_20261215T222947/`
+- S6 r33（route 重建 + route_follow，运行记录）：
+  `.../r21_6ch_10case_20261215T223924/`
