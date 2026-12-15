@@ -247,7 +247,7 @@ def detect_parking_bay(
         l_min = float(np.percentile(lc, 5.0))
         l_max = float(np.percentile(lc, 95.0))
         l_center = 0.5 * (l_min + l_max)
-        half_width = max(0.70, 0.5 * (l_max - l_min))
+        half_width = max(0.88, 0.5 * (l_max - l_min))
         clusters.append({
             's_start': float(cs),
             's_end': float(ce),
@@ -282,16 +282,20 @@ def detect_parking_bay(
         est.reason = 'no_gap'
         return est
     a, b, gstart, gend, gcenter, glen = best_gap
-    # Lateral center from the flanking parked cars (fallback to pooled
-    # shoulder median).  Both flanks sit at the same shoulder lateral offset.
+    # Lateral center: parked cars form a row whose outer envelope spans
+    # roughly one car width (1.7-2.0 m).  Use the pooled near/far percentiles
+    # when both sides are visible; if the far side is occluded, anchor on the
+    # near side plus half a typical parked-car width.
     flank_l = [a['l_center'], b['l_center']]
     l_center_abs = float(np.median(flank_l))
+    p_lo = float(np.percentile(l_band, 5.0))
+    p_hi = float(np.percentile(l_band, 95.0))
+    span = p_hi - p_lo
+    if 1.3 <= span <= 2.3:
+        l_center_abs = 0.5 * (p_lo + p_hi)
+    elif span < 1.3:
+        l_center_abs = p_lo + 0.88
     l_center = side * l_center_abs
-    # Pool ALL shoulder vehicle points for a robust lateral center.
-    pooled_center = float(np.percentile(l_band, 50.0))
-    if abs(pooled_center - l_center_abs) <= 0.6:
-        l_center_abs = 0.5 * (l_center_abs + pooled_center)
-        l_center = side * l_center_abs
     bay_x, bay_y, bay_yaw = point_at_route_s(world, gcenter)
     # Move from lane centerline to the shoulder lateral offset.
     left_x, left_y = -math.sin(bay_yaw), math.cos(bay_yaw)
@@ -312,7 +316,7 @@ def detect_parking_bay(
         lx = c * dx + s * dy
         ly = -s * dx + c * dy
         hx = max(1.75, 0.5 * cl['length'])
-        hy = max(0.85, cl['half_width'])
+        hy = max(0.88, cl['half_width'])
         obstacles.append(Box2D(lx, ly, cyaw - bay_yaw, hx, hy))
     est.valid = True
     est.reason = 'ok'
