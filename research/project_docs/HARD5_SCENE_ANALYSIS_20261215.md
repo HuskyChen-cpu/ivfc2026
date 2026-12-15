@@ -198,9 +198,9 @@
     Duration 34.05s<300s，Scene6ParkingCompletion=0.586m，681 steps / wall 640.5s（说明重建路线/天线补偿
     对其它 Town04 直线锚点同样生效）。
   - 扩大试点 **S6-0149（Town04 a026，P0→P1=-26.7m/反向 x 锚点）**：
-    `r21_6ch_10case_20261216T005457/S6-0063?` 实际 case_id=S6-0149，
-    passed=True，RouteCompletion 100%、Collision 0、
-    Scene6ParkingCompletion=0.695m、Duration 28.95s≤300s。
+    `r21_6ch_10case_20261216T005457/S6-0149` passed=True，
+    RouteCompletion 100%、Collision 0、Scene6ParkingCompletion=0.695m、
+    Duration 28.95s≤300s。
 
 ## 5. S9-0006（L2，Town03 `site_01_town03_road3_shoulder`）
 
