@@ -2,8 +2,10 @@
 
 import math
 import unittest
+from types import SimpleNamespace
 
 from ivfc_agent.route import RouteTracker
+from ivfc_agent.runtime import DrivingAgent
 from ivfc_agent.s4_router import S4Router
 
 XODR = """<?xml version="1.0"?>
@@ -108,6 +110,35 @@ class TestS4Router(unittest.TestCase):
         res = router.replan((10.0, 2.0), 0.0, (60.0, 2.0), radius_m=200.0,
                             goal_xy=(110.0, 2.0))
         self.assertFalse(res['meta']['found'])
+
+    def test_runtime_replan_swaps_route_and_reprojects_ego(self):
+        agent = object.__new__(DrivingAgent)
+        agent.logger = None
+        agent.step_index = 0
+        agent.frame_idx = 0
+        agent._map_xml = XODR
+        agent._s4_goal_xy = (110.0, 2.0)
+        agent._s4_gps_anchor = (120.0, 30.0)
+        agent._s4_gps_scale = 1e5
+        agent._s4_replanned = False
+        agent._s4_router = None
+        agent.route = RouteTracker({'routes': {'dense': {'world': [
+            {'x': 0.0, 'y': 2.0, 'yaw': 0.0, 'command': 'LANEFOLLOW'},
+            {'x': 120.0, 'y': 2.0, 'yaw': 0.0, 'command': 'LANEFOLLOW'}]}}})
+        agent.ego_feature_builder = SimpleNamespace(origin_xy=agent.route.start_xy)
+        agent.ego_estimator = SimpleNamespace(route=agent.route)
+        agent.policy = None
+        ego = SimpleNamespace(x=10.0, y=2.0, yaw=0.0, route_s=0.0, route_index=0)
+        ok = agent._replan_s4({'frame_id': 1}, None, ego, (60.0, 2.0), radius_m=8.0)
+        self.assertTrue(ok)
+        self.assertTrue(agent._s4_replanned)
+        self.assertIs(agent.ego_estimator.route, agent.route)
+        self.assertGreater(agent.route.route_length, 80.0)
+        # The replanned polyline starts at the current ego position.
+        self.assertGreaterEqual(ego.route_s, 0.0)
+        proj2 = agent.route.project_world(20.0, 2.0)
+        self.assertIsNotNone(proj2)
+        self.assertGreater(proj2.s, 5.0)
 
 
 if __name__ == '__main__':
