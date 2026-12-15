@@ -56,6 +56,11 @@
   - RouteCompletion 100%、Collision 0、OutsideRouteLanes 0、Duration
     **28.75s ≤ 29s**；仅 `longest_brake=220`（故意等待，不计 abnormal_brake）；
   - 耗时 575 steps / wall 495.7s；SafetyLayer 介入仅 4 次。
+- 扩大试点（`r21_6ch_10case_20261216T005457`）：同套 r41 镜像在
+  - **S3-0012**（Town01 heavy_rain，effective speed scale=0.837，queue=2，
+    route len 73.81）：passed，interaction min_progress=-19.5、Duration 28.55s；
+  - **S3-0022**（Town01 clear_day，speed scale=0.97，queue=1，
+    route len 73.95）：passed，interaction min_distance=3.999、Duration 28.75s；
 
 ## 2. S4-0002（L2，Town01 `j26_road40_lanem1_x395_y3`）
 
@@ -192,6 +197,10 @@
     RouteCompletion 100%、Collision 0、Scene6ParkingCompletion SUCCESS，
     Duration 34.05s<300s，Scene6ParkingCompletion=0.586m，681 steps / wall 640.5s（说明重建路线/天线补偿
     对其它 Town04 直线锚点同样生效）。
+  - 扩大试点 **S6-0149（Town04 a026，P0→P1=-26.7m/反向 x 锚点）**：
+    `r21_6ch_10case_20261216T005457/S6-0063?` 实际 case_id=S6-0149，
+    passed=True，RouteCompletion 100%、Collision 0、
+    Scene6ParkingCompletion=0.695m、Duration 28.95s≤300s。
 
 ## 5. S9-0006（L2，Town03 `site_01_town03_road3_shoulder`）
 
