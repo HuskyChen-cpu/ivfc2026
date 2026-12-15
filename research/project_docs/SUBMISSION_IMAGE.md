@@ -382,3 +382,28 @@ docker image inspect myteam/model:submit-r21-6ch-v1 --format '{{.Id}}'
   备注（版本/说明）；提交成功保存回执和提交编号；
 - 新版本提交通知后，等官方评测完成再把摘要/日志归档到本地数据目录，并更新
   `OFFICIAL_EVAL_*.md`。
+
+## 2. 2026-12-16 后续本地优化（尚未重新推送官方 tag）
+
+r21-6ch-v1 推送后继续完成 hard5 本地修复与验证，当前本地候选镜像
+`myteam/model:remote-v4-6ch-r41`（模型权重/装配不变，仅 agent 代码更新）：
+
+- **S3-0002 PASS**（`r21_6ch_10case_20261215T222947`）：
+  `runtime.py` S3 hold 触发提前到 `remaining<=5.8m`、默认 hold
+  `11.0s`（`IVFC_S3_HOLD_S` 可调），ego 在 exit_x 前停稳等待对手
+  progress<-16 后恢复；Duration 28.75s≤29s，interaction 全 true。
+- **S6-0003 PASS**（`r21_6ch_10case_20261215T235121`）：
+  `route.py` 新增 `extended_to_parking_point()`；收到显式替代车位
+  （P0→P1）时重建局部泊车路线，并用 2.2m 短前视路径跟踪 +
+  GNSS 后移 1.3936m 天线补偿（actor 位置 = GPS + 1.3936*fwd(yaw)），
+  `ParkingAssist.route_follow` 用 actor 到 P1 的 2D 距离≤0.68m 停车；
+  Scene6ParkingCompletion=0.67m/heading≈4.4° 通过，Collision 0。
+- **S5-0004**：确认官方 `S5GuidanceCriterion` 使用世界轴 AABB（忽略
+  yaw）导致弯道 case 对标准临时车道 offset 必判 clearance=0，属判定缺陷；
+  按约定 S5 可失败，不再做破坏性特判。
+- **S4/S9**：已写入 `HARD5_SCENE_ANALYSIS_20261215.md` 的根因/几何约束
+  与待实现项（S4 需 OpenDRIVE lane graph 绕行；S9 需相机冻结状态机 +
+  全包围盒并行泊车）。
+- 若后续提交新 tag（如 `r42-6ch-v1`）：需要把 S6 的
+  `IVFC_PARKING_ASSIST=1` 写入镜像 ENV（S2/S9 等非 park 任务不受影响），
+  重新做 easy5 全量回归 + 官方打包/自检/推送/归档，并更新官网表单四字段。
