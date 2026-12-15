@@ -53,3 +53,26 @@
   `bay_obstacles`（bay-local OBB）到 step telemetry；
 - 单测更新为 actor-origin LiDAR；全量 agent 单测 191 passed。
 - 第二轮批次：`r21_6ch_10case_20261216T033945`（结果待补记）。
+
+### 第二轮实际检测数据（`r21_6ch_10case_20261216T033945`，r44）
+
+- 修正 LiDAR actor-origin 偏移后：确认正常，t=15.73s 检测
+  `bay s=37.52,l=3.05,gap=9.50,obstacles=3`（实际 bay s=37.744,l=2.967；
+  纵向误差 -0.22m，已满足纵向容差）。
+- `bay_debug`：
+  - `lat_p5=2.171`、`lat_p95=3.206`、`lat_span=1.035`、`ground_z=-0.039`、
+    shoulder 点 1938；
+  - clusters：occupied B01 s=23.02–26.52（l_center=2.622）；
+    separator_01 s=29.27–32.77（l_center=2.747）；
+    separator_02 部分可见 s=42.27–44.02（l_center=2.893）。
+  - 结论：远侧被近侧车辆/遮挡截断，`span` 只有 1.04m，不能用 p5/p95
+    中点或 per-cluster l_center（偏小 0.2–0.35m）表示车位横向中心；
+    `p5+0.88=3.051` 偏右 0.084m，边缘过于紧。
+- 第二轮因检测已确认横向偏差会收紧全包围盒裕量，主动中止（未等停车），
+  按新数据修复：
+  1. 横向中心改用最近可见侧 1% 分位 `p_near + 0.88m`（停车车辆均为
+     `vehicle.audi.a2`，车宽 1.76m，半宽0.88m）；
+  2. 所有泊车障碍物 OBB 在 bay-local 坐标系中 `cy=0`（与 bay 同一排），
+     不用受遮挡偏置的逐簇 l_center；`hx=max(1.92, len/2)`、
+     `hy=max(0.88, half_width)` 保守包围盒。
+- r45-s9 镜像与第三轮（`r21_6ch_10case_20261216T034...`）验证中。
