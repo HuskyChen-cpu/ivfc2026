@@ -350,6 +350,7 @@ class DrivingAgent:
         self._s4_router = None
         self._s4_goal_xy = None
         self._s4_gps_anchor = None
+        self._s4_world_anchor = None
         self._s4_gps_scale = 1.0
         self._s4_detector = None
         self.s4_recovery = S4RecoveryController()
@@ -384,6 +385,9 @@ class DrivingAgent:
             if self.route.world.shape[0] >= 2:
                 self._s4_goal_xy = (float(self.route.world[-1, 0]),
                                     float(self.route.world[-1, 1]))
+            if self.route.world.shape[0] >= 1:
+                self._s4_world_anchor = (float(self.route.world[0, 0]),
+                                         float(self.route.world[0, 1]))
             if self.route.gps.shape[0] >= 2:
                 self._s4_gps_anchor = (float(self.route.gps[0, 0]),
                                        float(self.route.gps[0, 1]))
@@ -1008,7 +1012,8 @@ class DrivingAgent:
             from .s4_router import S4Router
             router = S4Router(
                 self._map_xml, gps_anchor=self._s4_gps_anchor,
-                gps_scale=self._s4_gps_scale)
+                gps_scale=self._s4_gps_scale,
+                world_anchor=getattr(self, '_s4_world_anchor', None))
             res = router.replan(
                 (float(ego.x), float(ego.y)), float(ego.yaw),
                 (float(closure_xy[0]), float(closure_xy[1])),
@@ -1160,6 +1165,9 @@ class DrivingAgent:
             policy_ms = (time.perf_counter() - policy_started) * 1000.0
             # 记录 6ch BEV 实际来源，便于闭环部署时确认训练权重是否生效。
             telemetry['bev_source'] = self.last_bev_source
+            if getattr(self, '_s4_detector', None) is not None:
+                telemetry['s4_evidence'] = dict(
+                    self._s4_detector.last_telemetry or {})
             # history 范式降级（warmup 官方只给 2 帧）显式进遥测，不伪造帧。
             telemetry['history_degraded'] = bool(self._history_degraded)
             telemetry['history_frames_used'] = len(model_input.rgb_sequence)

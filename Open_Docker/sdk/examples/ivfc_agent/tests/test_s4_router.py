@@ -79,7 +79,8 @@ XODR = """<?xml version="1.0"?>
 
 class TestS4Router(unittest.TestCase):
     def test_replan_blocks_straight_and_builds_route(self):
-        router = S4Router(XODR, gps_anchor=(120.0, 30.0), gps_scale=1e5)
+        router = S4Router(XODR, gps_anchor=(120.0, 30.0), gps_scale=1e5,
+                          world_anchor=(0.0, 2.0))
         # Lane -1 for hdg=0 sits at world y=+2 in our frame; probe both signs.
         # Replan from the straight road to the far straight road with a closure
         # placed on road 10's lane centre.
@@ -96,8 +97,8 @@ class TestS4Router(unittest.TestCase):
         tracker = RouteTracker(nav)
         # Synthetic GPS should reproduce absolute world coordinates.
         x, y = res['polyline'][5]
-        lon = 120.0 + (x - res['polyline'][0][0]) / 1e5
-        lat = 30.0 + (y - res['polyline'][0][1]) / 1e5
+        lon = 120.0 + (x - 0.0) / 1e5
+        lat = 30.0 + (y - 2.0) / 1e5
         proj = tracker.project_gps([lat, lon, 0.0])
         self.assertIsNotNone(proj)
         self.assertAlmostEqual(proj.raw_x, x, delta=0.05)
@@ -120,6 +121,7 @@ class TestS4Router(unittest.TestCase):
         agent._s4_goal_xy = (110.0, 2.0)
         agent._s4_gps_anchor = (120.0, 30.0)
         agent._s4_gps_scale = 1e5
+        agent._s4_world_anchor = (0.0, 2.0)
         agent._s4_replanned = False
         agent._s4_router = None
         agent.route = RouteTracker({'routes': {'dense': {'world': [
