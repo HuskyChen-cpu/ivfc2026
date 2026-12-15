@@ -2665,6 +2665,31 @@
 - 详见 `DRIVELAW_NOTE.md`、`experiments/ad_models/README.md` 7et。
 - 本轮未跑 CARLA/GPU；只读论文 PDF/abs + GitHub 源码 snapshot + CPU 契约/许可校验。
 
+### Round 180（本轮新增：ReWorld + TakeAD）
+
+- 读取 `STATE.md` / `SUMMARY.md` 后，新增 **ReWorld**（arXiv 2606.27504v2，论文+代码）与 **TakeAD**（arXiv 2512.17370v2，RA-L 2026，仅论文）两项论文/代码/许可/契约检查。
+- **ReWorld**：
+  - **ReWorld: Representation Learning for World Action Models**，arXiv **2606.27504v2**（v1 2026-06-25，v2 2026-08-24），稿件页眉 **submitted to IEEE TPAMI（未录用）**；华中科技大学/小米 EV；paper arXiv nonexclusive；Tianze Xia/Lijun Zhou 共同一作，Xinggang Wang 通讯；
+  - 代码 `xiaomi-research/reworld` 根 **Apache-2.0**，GitHub API 14,146 KB/26 stars，commit `7dfacf354ac13c41ab5f3f3059beb1b02b1b1d59`（2026-08-24T17:17:32Z）；`DriveLaW-Act/setup.py` 仍有 **“Free for non-commercial use” classifier vs Apache-2.0** 冲突（继承 NAVSIM）；README 称 2026-08-25 发布 HF `tz2026/ReWorld` 权重，**HF API 超时未核/未下载**；
+  - 方法：基于 **DriveLaW 的 2B Video DiT + 133M Action DiT** 链式 WAM，三阶段表征课程：① Stage1 Video DiT 中间 block 8 未来流监督 + 自引导采样 γ=1.4（代码按 Internal Guidance per-block velocity heads 实现）；② Stage2 冻结视频分支，Action DiT 第 12 层 post-cross-attention 状态与 stopgrad attention-weighted video readout 做 cosine 对齐（λ=0.05）；③ Stage3 联合微调两分支 + BeyondDrive 难负样本 RDE（PDM<0.6 中离 expert 最近，delta 轨迹 L1 排斥，λ_RDE=0.04，**不保留 L_align**）；无外部 encoder/teacher，论文称 +0.3% per-step Video DiT 成本；
+  - 输入/输出：eval config `view_mode: front` **单前视 768×1344**；`forward_test` assert **T_cond == 4**；ego history[:4]+vel+acc+driving_command；输出 8×3（x,y,heading）@0.5s 4s，`denorm_odo` 常数 66.74/42/3.53 偏移 -1.57/-19.68/-1.67；代码另有 surround6 mosaic 256×3072，非 paper eval；无 LiDAR；
+  - **代码级发现**：eval agent 仍硬编码 **`num_inference_steps = 10`**、**`num_frames=18`**，config `num_inference_step: 5`，论文 **30 video sampling steps（γ=1.4）+ 5 trajectory FM steps**；`fast_wam_inference`/`fast_wam_strict` 开关存在但 eval config 为 false；`return_video=False` 时 pipeline 仅 step 0 跑 video forward 并缓存 `video_states_buffer`，后续 action 步复用；`forward_train` 仍 NotImplementedError；
+  - **训练配置差异**：论文 Stage1 20k steps/global batch64/lr1e-5、Stage2 6k/batch128、Stage3 10k/batch160；repo 示例 config 为 Stage1 60k/batch1/lr1e-4、Stage2/3 各 50k/batch1/lr3e-5，未在 repo 调和；
+  - 结果：NAVSIM Navtest **PDMS 90.4**（NC99.1/DAC98.2/TTC97.7/Comf99.8/EP82.0，无 RL/test-time scoring；DriveLaW 89.1）；nuScenes 视频 **FID 4.4/FVD 61.9**（DriveLaW 4.6/81.3）；UCF-101 冻结线性探针 **80.2%**（DriveLaW 68.3%）；统一 120k 从头协议 FVD **270.4** vs Vanilla 304.1，训练成本 1.003×；消融 align-only 89.5 / RDE-only 89.8 / full 90.4，γ1.0 78.9→γ1.4 61.9；
+  - 论文**无 runtime/latency/GPU 型号**；单前视非 fixed-rig 6V、无 CARLA/B2D/work-zone；只进 WAM 表征学习 watchlist/训练方法参考，不替代 S7 主候选。
+  - 新增 `repos/ad_models/reworld/`（README/LICENSE/pyproject/configs/scripts/src/DriveLaW-Act key files + repo_audit）、`REWORLD_NOTE.md`、`test_reworld_contract.py`。
+- **TakeAD**：
+  - **TakeAD: Preference-based Post-optimization for End-to-end Autonomous Driving with Expert Takeover Data**，IEEE **RA-L 2026**（Vol.11 Issue 2, pp.1738-1745；accepted 2025-11-24，online 2025-12-12），arXiv **2512.17370v2**（2025-12-22）；中科院自动化所/国科大、北京科技大学、重庆长安汽车；paper arXiv nonexclusive；**无公开代码/权重**（GitHub repo 搜索 0，arXiv/paper 无链接）；
+  - 方法：VAD-style 场景编码器（ResNet-50，**6 路环视 768×1280**，感知 60m×30m）+ 多模态轨迹分支（k-means 词表 **k=4096**，6 类导航命令）+ 多模态 reactive control 分支（离散 throttle 5/brake 2/steer 9）；集成 throttle/steer 取平均、brake 取 max；评测安全蠕行（无前车且静止 2.5s → throttle 0.7 持续 1s）；
+  - 接管数据采集：CARLA Leaderboard v2 训练路线选平均 DS<60 场景；**PDM-Lite 特权专家 shadow mode**；碰撞风险或 `|steer差|>0.2` 触发接管，固定 2s，记录传感器与专家/模型控制，人工/日志清洗；与 B2D 测试路线分开；
+  - 后优化：多轮 **DAgger（KL，1 epoch lr5e-5）+ SimPO/DPO（expert preferred vs policy argmax，β=0.1/γ=0.1，10 epochs lr1e-6）**；6×A800 total batch48，每轮 ~18h（DAgger 15h + DPO 3h）；5 轮接管样本 8596/6106/5799/6395/6078；预处理 B2D-base（Think2Drive）2×A800 batch8；
+  - 结果：B2D 220 闭环 **DS 71.39 / SR 40.83%**（无后优化 61.82/25.35；DriveAdapter 64.22/33.08、UniAD 45.81/16.36、VAD 42.35/15.00；PDM-Lite 96.25/83.49）；multi-ability mean **43.00%**（无后优化 29.32）；DOS zero-shot avg **76.67**（71.54/79.01/76.41/79.71；无后优化 68.17）；消融控制分支+蠕行 ID1 53.20→ID3 61.82；多轮至第4轮后饱和；
+  - B2D 版本未 pin 0.0.3/0.0.4；局限：信号灯路口惯性仍在（base 不识别灯态）、依赖规则蠕行；非 fixed-rig 6V、无 CARLA/GPU 本地；只做接管数据/偏好后优化方法参考，不是 S7 部署候选。
+  - 新增 `repos/ad_models/takead/{FACTS.json,ABSTRACT.md,SOURCE.md}`、`TAKEAD_NOTE.md`、`test_takead_contract.py`。
+- 未证明：ReWorld 本地权重/推理/显存/延迟、HF 许可、代码 10/18 vs 论文 30+5 与 repo 训练配比影响、S7 适配；TakeAD 代码/权重复现、B2D 版本、CARLA 本地运行、S7/S5 效果。**CPU-only；未跑 CARLA/GPU；未下载权重**。
+- 详见 `REWORLD_NOTE.md`、`TAKEAD_NOTE.md`、`experiments/ad_models/README.md` 7eu/7ev。
+- 本轮未跑 CARLA/GPU；只读论文 PDF/abs + GitHub 源码 snapshot + CPU 契约/许可校验。
+
 ## 3. 关键发现（滚动）
 
 1. **S5 根因已定位到代码层**：官方 ScenarioRunner v0.9.16 的 `ConstructionObstacle` **不写 `CarlaDataProvider.active_scenarios`**；LEAD 的修改版才写 `ActiveScenario`，LEAD expert 只在该队列非空时绕行。只手动摆锥桶或只用官方 ScenarioRunner 不会触发绕行。下一轮直接用 LEAD 修改版 scenario_runner + route XML。
@@ -2929,6 +2954,11 @@
 260. **DriveLaW 代码/论文/许可不一致**：`pipe.infer` 硬编码 10 视频步/num_frames=18，config `num_inference_step=5`，论文 30 video+5 planner；`forward_train` raise NotImplementedError；`setup.py` classifier “Free for non-commercial use” vs Apache-2.0；eval 脚本占位 `/path/to/...`。
 261. **DriveLaW 推理重且非 6V**：2B LTX-Video + 133M planner，H20 1024×512 Traj 0.71s/Frame 0.21s，4090 30steps 1280×704 0.39s/frame；return_video=False 仍做视频 latent 去噪；单前视/front eval（surround6 仅代码选项）；无 CARLA/B2D/work-zone。
 262. **DriveLaW 只进单前视视频-潜空间规划 watchlist**：video latent 注入 planner + 视频预训练 scaling + noise reinjection 可借鉴；非 fixed-rig 6V、推理超预算、license/权重未核，不替代 S7 主候选；S5 方法参考。
+263. **ReWorld（arXiv 2606.27504v2，submitted TPAMI 非录用）在 DriveLaW 上做三阶段表征学习，NAVSIM PDMS 90.4、FID 4.4/FVD 61.9、UCF-101 probe 80.2%**：Stage1 block8 未来流辅助监督 + self-guidance γ1.4；Stage2 layer12 stopgrad video readout 对齐（λ0.05）；Stage3 BeyondDrive 难负样本 RDE（λ0.04，PDM<0.6 取离 expert 最近 delta 轨迹）；repo Apache-2.0 commit `7dfacf35`，HF 权重未核。
+264. **ReWorld 代码/论文/许可/训练配置不一致**：eval agent 硬编码 10 steps/18 frames，config `num_inference_step=5`，论文 30 video+5 action；`forward_train` NotImplementedError；repo 示例 Stage1 60k/batch1/lr1e-4、Stage2/3 50k/batch1/lr3e-5 vs 论文 20k/global batch64、6k/batch128、10k/batch160；setup.py classifier “Free for non-commercial use” vs Apache-2.0；HF API 超时未核；`fast_wam` 开关默认 false。
+265. **ReWorld 仍是单前视 2B WAM**：eval 单前视 768×1344、4 条件帧、8×3@0.5s；无 runtime/GPU 数据；非 fixed-rig 6V、无 CARLA/B2D/work-zone；只进表征学习/训练方法 watchlist，不替代 S7 主候选；S5 方法参考。
+266. **TakeAD（IEEE RA-L 2026，arXiv 2512.17370v2）接管数据 + 多轮 DAgger/SimPO 后优化，B2D 220 DS 71.39/SR 40.83%、DOS avg 76.67、multi-ability 43.00%**：VAD-style ResNet-50 6 路环视 768×1280 + 轨迹词表 k=4096 + reactive control throttle5/brake2/steer9 集成；无后优化 61.82/25.35；eval 安全蠕行。
+267. **TakeAD 无公开代码/权重，需 CARLA/Leaderboard v2 训练路线 + PDM-Lite 特权 shadow 专家（DS<60 场景，碰撞或 steer差>0.2 触发 2s 接管）**：6×A800、每轮~18h；B2D 版本未 pin；base 缺灯态/nav waypoint、惯性仍在；非 fixed-rig 6V，不是 S7 部署候选；S7/S5 后优化方法参考。
 
 ## 4. 未做 / 待办
 
@@ -2995,6 +3025,8 @@
 | P3 | WorldRFT watchlist | AAAI 2026；VGGT+ResNet+层级 target/path/traj+K3 local refine+GRPO碰撞reward；NAVSIM 87.0 IL/87.8 RFT（3前视拼接256×1024）；nuScenes 0.05%；repo仅占位readme无code/weights；8×3090训练 | 训练/架构参考（不可复现，非6V/无CARLA） |
 | P3 | ReasonPlan watchlist | CoRL 2025；SigLIP+Qwen-0.5B；NSP+DeCoT；B2D DS64.01/SR34.55、DOS avg78.02；PDR 210k；无LICENSE/无checkpoint/需qwen2 patch；online仅CAM_FRONT与论文6图不一致；B2D 70/110硬编码标定 | 闭环MLLM/推理数据参考（不可直接部署） |
 | P3 | DriveLaW watchlist | CVPR 2026；2B LTX-Video+133M DiT；单前视768×1344 4帧；NAVSIM PDMS89.1；视频FID4.6/FVD81.3；H20 traj0.71s/frame0.21s；code硬编码10steps/18frames；setup Free-noncommercial classifier vs Apache；HF权重未核 | 单前视视频-潜空间规划参考（非6V/无CARLA） |
+| P3 | ReWorld watchlist | arXiv 2606.27504v2（submitted TPAMI 非录用）；DriveLaW 2B+133M + 三阶段表征学习（block8 self-guidance γ1.4/layer12 align/BeyondDrive RDE）；NAVSIM PDMS90.4；FID4.4/FVD61.9；UCF probe80.2；code 10steps/18frames vs config5/paper30+5；repo 60k/50k batch1 vs paper 20k/6k/10k；setup license 冲突；HF未核 | 单前视 WAM 表征学习参考（非6V/无CARLA） |
+| P3 | TakeAD method | RA-L 2026；接管数据+多轮DAgger/SimPO；VAD-style 6×768×1280+reactive control；B2D 220 DS71.39/SR40.83、DOS76.67、multi-ability43.00；无 code/weights；需 PDM-Lite 特权 shadow 专家；B2D版本未pin；非fixed-rig | 接管数据/偏好后优化方法参考（非部署） |
 | P2 | Longest6 v2 eval env | carla_garage；36 routes/Town01–06；median 1.556km/total 55.618km；**actual parser: 36/36 split, 1466 keypoints/429 scenarios; combined fails** | 长程补充（非 held-out） |
 | P3 | Patronus architecture | arXiv 2611.38400；TONY + async Alpamayo 1.5 10B；4-bit/16GB；8.4–24s/call；36 ep audit；无 B2D/无 code | 架构参考（非模型） |
 | P2 | AnchorVLA 1V candidate | arXiv 2607.03182；B2D 89.92/77.28；74ms；20+10 waypoints；InternVL2-1B；无 code/weights | 1V latency 参考（待权重/非6V） |
@@ -3192,6 +3224,7 @@
 - 第 177 轮只读/生成：arXiv 2512.19133v1 WorldRFT PDF/abs、GitHub `pengxuanyang/WorldRFT` commit `e59a4b99` repo snapshot；新增 `repos/ad_models/worldrft/` + `test_worldrft_contract.py` + `WORLDRFT_NOTE.md`；确认 repo 仅 LICENSE+占位 readme、无 code/weights。
 - 第 178 轮只读/生成：arXiv 2505.20024v2 ReasonPlan PDF/abs、GitHub `Liuxueyi/ReasonPlan` commit `62cd39a8` 源码 snapshot + repo_audit；新增 `repos/ad_models/reasonplan/` + `test_reasonplan_contract.py` + `REASONPLAN_NOTE.md`；无权重/数据下载。
 - 第 179 轮只读/生成：arXiv 2512.23421v3 DriveLaW PDF/abs、GitHub `xiaomi-research/drivelaw` commit `243e0e41` sparse snapshot + repo_audit；新增 `repos/ad_models/drivelaw/` + `test_drivelaw_contract.py` + `DRIVELAW_NOTE.md`；无权重下载。
+- 第 180 轮只读/生成：arXiv 2606.27504v2 ReWorld PDF/abs、GitHub `xiaomi-research/reworld` commit `7dfacf35` snapshot + repo_audit；arXiv 2512.17370v2 TakeAD PDF/abs（无公开 repo）；新增 `repos/ad_models/{reworld,takead}/` + `test_reworld_contract.py` + `test_takead_contract.py` + `REWORLD_NOTE.md` + `TAKEAD_NOTE.md`；无权重下载。
 - **未运行**：CARLA、模型推理、训练、Docker、systemd；未下载权重。
 
 ## 6. 风险 / 注意事项
