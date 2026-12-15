@@ -47,9 +47,11 @@ class S4Router:
     """Lane-graph route replanner and dense-navigation builder."""
 
     def __init__(self, map_xml: str, *, gps_anchor: tuple[float, float] | None = None,
-                 gps_scale: float = 1.0) -> None:
+                 gps_scale: float = 1.0,
+                 world_anchor: tuple[float, float] | None = None) -> None:
         self.map_xml = map_xml
         self.gps_anchor = gps_anchor
+        self.world_anchor = world_anchor
         self.gps_scale = float(gps_scale) if gps_scale > 1e-12 else 1.0
         self.last_meta: dict[str, Any] = {}
 
@@ -97,8 +99,10 @@ class S4Router:
                           'yaw': float(yaw), 'command': 'LANEFOLLOW'})
             if self.gps_anchor is not None:
                 lon0, lat0 = self.gps_anchor
-                lon = lon0 + (x - pts[0][0]) / self.gps_scale
-                lat = lat0 + (y - pts[0][1]) / self.gps_scale
+                wx0, wy0 = (self.world_anchor
+                            if self.world_anchor is not None else pts[0])
+                lon = lon0 + (x - wx0) / self.gps_scale
+                lat = lat0 + (y - wy0) / self.gps_scale
                 gps.append({'lon': float(lon), 'lat': float(lat), 'z': 0.0,
                             'command': 'LANEFOLLOW'})
         dense: dict[str, Any] = {'world': world}

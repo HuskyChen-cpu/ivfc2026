@@ -19,7 +19,7 @@ import numpy as np
 class S4EvidenceConfig:
     enabled: bool = True
     min_orange_pixels: int = 100
-    min_band_width_px: int = 80
+    min_band_width_px: int = 120
     max_band_height_px: int = 40
     roi_top: float = 0.515
     roi_bottom: float = 0.595
@@ -125,8 +125,12 @@ class S4ClosureDetector:
             while hi + 1 < rows_ok.size and rows_ok[hi + 1] >= thr:
                 hi += 1
             band_h = int(hi - lo + 1)
+        center_x = 0.5 * w
+        covers_center = bool(best_len > 0
+                             and best_span[0] <= center_x <= best_span[1])
         cond = (total >= cfg.min_orange_pixels
                 and best_len >= cfg.min_band_width_px
+                and covers_center
                 and band_h >= 2
                 and band_h <= cfg.max_band_height_px)
         if cond:
