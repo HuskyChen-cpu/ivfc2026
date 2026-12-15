@@ -103,3 +103,25 @@ reset packet 公开 `map.content`）：
   - runtime 增加 `telemetry['s4_evidence']` 便于下一轮诊断；
   - 单测200 passed；r51 镜像 `remote-v4-6ch-r51-s4` 已构建并运行 S4-0002
     （`r21_6ch_10case_20261216T060813`）。
+
+### r51 实测缺陷与 r52 修复
+
+- r51 真实 pilot（`r21_6ch_10case_20261216T060813`）：
+  - 检测 t=28.59s（route_s73.75）正确触发；braking→reversing 倒车到
+    staging route_s31.3（约30s），t=59.14s 完成反向并在 staging 位姿
+    replan（roads `0,46,16,253,10,341,25,85,2,118,3`）；
+  - 模型前向沿新路线行驶：右转进入 road46、road16 北行、road253/road10
+    西行均正常；到 t≈137s 在 road85 急弯（x155.4,y0.1）模型欠转、压内侧
+    被安全层 static obstacle 0.93m `emergency_brake` 锁死，无法脱困；
+  - 另发现 `S4Router._trim_path` 在 goal 边上未在最近 goal 点停止，路线会
+    越过 goal（x25.6）继续到 x11 再折返。
+- r52 修复：
+  - `_trim_path` 严格截断到最近 goal 投影点（route_len 470.5→440.5m，
+    终点对齐 nominal goal）；
+  - 新增 `s4_follow.py`：确定性 pure-pursuit 跟随重规划折线，动态
+    lookahead `2.8–5.5m`、曲率前视降速（`lat_accel_max=1.05`,
+    `max_speed=4.0`）、steer 归一化 0.97 有效轮角；避免模型在急弯欠转；
+  - `_replan_s4` 成功后自动启动 follower 并覆盖控制直至到达 goal；
+  - 单测新增 `test_s4_follow.py`（直道+90°弯，过弯横向误差<1m、到达）；
+    agent 全量单测 201 passed；r52 本地镜像与真实 pilot
+    `r21_6ch_10case_20261216T064214` 进行中。
