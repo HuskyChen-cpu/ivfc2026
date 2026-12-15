@@ -31,3 +31,24 @@ reset packet 公开 `map.content`）：
   **运行时闭合检测**（公开 map 不包含临时 closure，需由相机/
   前视证据或路线障碍触发）以及把重规划路径写回
   `RouteTracker`/控制器；当前尚未接入 runtime。
+
+## 2026-12-16 S4 runtime 接线（原型）
+
+- 新增 `Open_Docker/sdk/examples/ivfc_agent/s4_router.py`：
+  - `S4Router.replan(ego_xy, heading, closure_xy, radius_m=12, goal_xy=...)`：
+    解析公开 `map.content` OpenDRIVE，屏蔽 closure 区域，用 A* 生成绕行
+    lane 折线（2m 采样→1.5m dense），并构造与原 reset 相同 schema 的
+    `navigation.routes.dense`（world + **合成 GPS 折线**，用原始 route 的
+    first gps/scale 反算，确保 `RouteTracker.project_gps` 的 raw_x/raw_y
+    仍等于 CARLA 世界坐标）；
+  - 真实 Town01 S4-0002 离线：`block_region(221.63,-2.04,12)` 后 found，
+    roads `11,0,46,16,253,10,341,25,85,2,118,3`，length≈494.7m，
+    polyline 480 点；
+- runtime 已预留 `_detect_s4_closure()` / `_replan_s4()`：检测到 closure
+  世界坐标后替换 `self.route`、同步 `ego_estimator.route`/feature origin，
+  清空 policy 缓存并记录 `s4_replan` decision；当前 detector 返回 None
+  （待真实视觉/LiDAR 校准）；
+- `IVFC_DETOUR_DUMP=1` 时 S4 任务每 20 步保存前视 jpg + ego 系过滤
+  LiDAR `npz` 到 `/output/s4_debug/`，用于标定首次可见距离/障碍证据；
+- 新增 `tests/test_s4_router.py`（3 tests：合成 XODR 绕行+GPS 投影一致、
+  全封路无路径、runtime 路由替换单元测试）通过；agent 全量单测 195 passed。
