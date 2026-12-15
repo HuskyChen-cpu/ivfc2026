@@ -16,6 +16,7 @@
 |---|---|---|---|---|---|---|
 | r16-1ch-v1 | `myteam/model:submit-r16-1ch-v1-final` (`5bfd96ac9316`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r16-1ch-v1` | r16 1ch LoRA+heads | 2026-12-14 提交版 | 官方总分 **69.24**，Q 21.51 | 历史官方提交，仅前视 1ch |
 | r21-6ch-v1 | `myteam/model:submit-r21-6ch-v1` (`sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r21-6ch-v1` | r21 6ch LoRA+heads+BEV adapter | `fb2c90d`（r22） | 本地 6ch 最优；easy 5 = 5/5 | 2026-12-15 20:40 push 成功，仓库 digest `sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d` |
+| r42-6ch-v1 | `myteam/model:submit-r42-6ch-v1` (`sha256:b9d1ac0217a1f2497ab37756e6d69aba7ef6a91fd831ac27048502ead7ef9b38`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r42-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r42 | r42（S6 pre_frac 修复） | easy5 5/5；S6 6/6；hard5 待官方评测 | 2026-12-16 04:27 push 成功，仓库 digest 同构建 digest；离线归档 sha256 `31f687440c1e67482b59bc81064369fb74ead7ff5630e5cb35f35317cd3d48d1` |
 
 ---
 
@@ -450,4 +451,21 @@ r21-6ch-v1 推送后继续完成 hard5 本地修复与验证，当前本地候�
   - **官方 controller --check-only**：`CONTROLLER_RC=0`，case S1-0001
     report status=completed、kind=synthetic_interface_only；
     证据在 `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r42-6ch-v1/`。
-  - 官方仓库 tag/push 结果待补记。
+  - **离线归档**：工作站
+    `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r42-6ch-v1/`，
+    `archive.sh` 返回 `ARCHIVE_RC=0`（2026-12-16 04:17:46）：`docker save`
+    → `r42-6ch-v1.tar`（15,159,184,896 B），sha256
+    `31f687440c1e67482b59bc81064369fb74ead7ff5630e5cb35f35317cd3d48d1`
+    （`sha256sum -c` 成功），`docker load` 后
+    `loaded_id=sha256:b9d1ac0217a1f2497ab37756e6d69aba7ef6a91fd831ac27048502ead7ef9b38`
+    与构建 digest 一致；日志 `archive.log`/`load.log`/`r42-6ch-v1.tar.sha256`。
+  - **官方仓库推送**：2026-12-16 04:27:35 `docker push
+    ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r42-6ch-v1`
+    成功（`PUSH_RC=0`，耗时约 21 分钟）；日志 `push.log` 末行：
+    `r42-6ch-v1: digest: sha256:b9d1ac0217a1f2497ab37756e6d69aba7ef6a91fd831ac27048502ead7ef9b38 size: 856`，
+    与本地构建 digest 一致。发布目录另有 `version.md`（版本记录）。
+  - 官网结果提交表单四字段：
+    - 队伍：`从容应对`
+    - 镜像完整名称：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r42-6ch-v1`
+    - 镜像摘要（tag）：`r42-6ch-v1`
+    - 备注：`r42 6ch LoRA+heads+BEV adapter; agent r42 (S3 hold + S6 pre_frac=0.12 + IVFC_PARKING_ASSIST=1); S6 6/6, easy5 5/5`
