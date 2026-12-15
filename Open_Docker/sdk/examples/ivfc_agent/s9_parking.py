@@ -307,8 +307,10 @@ def detect_parking_bay(
     else:
         # Far side is often occluded by the near side of parked cars; in
         # that case anchor on the nearest visible side and add half the
-        # known parked-car body width (Audi A2 ~1.76 m).
-        l_center_abs = p_near + 0.88
+        # known parked-car body width (Audi A2 ~1.76 m).  Prefer the true
+        # minimum unless it looks like an isolated outlier.
+        near_ref = p_min if (p_near - p_min) <= 0.12 else p_near
+        l_center_abs = near_ref + 0.88
     l_center = side * l_center_abs
     bay_x, bay_y, bay_yaw = point_at_route_s(world, gcenter)
     # Move from lane centerline to the shoulder lateral offset.
