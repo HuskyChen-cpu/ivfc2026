@@ -39,6 +39,7 @@ from .safety_trace import SafetyTraceLogger
 from .s9_controller import S9ControllerConfig, S9ParkingController
 from .s4_evidence import S4ClosureDetector, S4EvidenceConfig
 from .s4_recovery import S4RecoveryController
+from .s4_follow import S4RouteFollower
 from .sensors import (
     ObservationBuffer,
     SensorRegistry,
@@ -354,6 +355,8 @@ class DrivingAgent:
         self._s4_gps_scale = 1.0
         self._s4_detector = None
         self.s4_recovery = S4RecoveryController()
+        self.s4_follower = S4RouteFollower()
+        self._s4_follow_prev_state = None
         self._s4_closure_xy = None
         self._s4_rec_prev_state = None
 
@@ -1040,6 +1043,10 @@ class DrivingAgent:
                 except Exception:
                     pass
             self._s4_replanned = True
+            try:
+                self.s4_follower.start(new_route, ego)
+            except Exception:
+                traceback.print_exc()
             self._emit_decision(request, 's4_router', 's4_replan',
                                 obs=obs, meta=meta)
             if self.logger is not None:
@@ -1472,6 +1479,24 @@ class DrivingAgent:
                         request, 's4_recovery',
                         's4_reverse_done' if ok else 's4_replan_failed',
                         obs=obs, replanned=bool(ok))
+
+            # S4 绕行路线：确定性 pure-pursuit 跟随，避免模型在急弯处
+            # 欠转/压内侧路缘后被安全层锁死。
+            if _case_s4 and self.s4_follower is not None:
+                if self.s4_follower.active:
+                    f_ctrl, f_tel = self.s4_follower.update(
+                        ego, float(self.dt))
+                    telemetry['s4_follow'] = f_tel
+                    if f_ctrl is not None:
+                        control = f_ctrl
+                        telemetry['safety_source'] = 's4_route_follow'
+                    fs = 'active' if self.s4_follower.active else 'done'
+                    if fs != self._s4_follow_prev_state:
+                        self._s4_follow_prev_state = fs
+                        self._emit_decision(request, 's4_router',
+                                            's4_follow_' + fs, obs=obs,
+                                            route_s=f_tel.get('route_s'),
+                                            steps=f_tel.get('steps'))
 
             # S3 L2 协商场景：ego 清出瓶颈后对手需恢复并通过瓶颈，路线完成
             # 判定早于对手通过会触发 S3BatchNegotiationInteraction 失败。

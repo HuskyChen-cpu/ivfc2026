@@ -84,3 +84,22 @@ reset packet 公开 `map.content`）：
   更新；agent 全量单测 200 passed。
 - r50 镜像 `myteam/model:remote-v4-6ch-r50-s4` 已构建，S4-0002 真实全流程
   pilot（wall timeout 3600s）进行中。
+
+### r50 实测缺陷与 r51 修复
+
+- r50 真实 pilot（`r21_6ch_10case_20261216T055900`）在 t=16.09s
+  （route_s≈14，尚未到分岔）发生两处问题后中止：
+  1. 检测器误触发（左侧木栅栏/暖色横带短时进入 ROI）；
+  2. 触发后立即 `S4Router.replan`，新路线合成 GPS 锚点用了新路线起点
+     世界坐标而非原 reset GPS 锚点对应世界原点，导致下一帧
+     `project_gps` raw 坐标跳变 (-12.5,-6.2)m（ego 从 (382.3,-3.3)
+     跳到 (369.8,-9.6)）。
+- r51 修复：
+  - `S4Router` 增加 `world_anchor`（原 reset world[0]），合成 GPS 用
+    绝对映射 `gps = gps_anchor + (world - world_anchor)/scale`，离线验证
+    `project_gps` raw 误差≈0；
+  - 检测器要求连续暖色 run ≥120px 且**跨图像中心 x=0.5W**（barrier 横跨
+    车道中心；侧边木栅栏不跨中心），保留连续3帧确认；
+  - runtime 增加 `telemetry['s4_evidence']` 便于下一轮诊断；
+  - 单测200 passed；r51 镜像 `remote-v4-6ch-r51-s4` 已构建并运行 S4-0002
+    （`r21_6ch_10case_20261216T060813`）。
