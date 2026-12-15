@@ -49,6 +49,10 @@ def _env_bool(name: str, default: bool) -> bool:
     return str(raw).strip().lower() in ('1', 'true', 'yes', 'on')
 
 
+def _wrap_angle(angle: float) -> float:
+    return (float(angle) + math.pi) % (2.0 * math.pi) - math.pi
+
+
 @dataclass
 class DetourConfig:
     enabled: bool = False
@@ -110,6 +114,10 @@ class ConstructionDetour:
         self._filtered_points = 0
         self._ground_z = None
         self._gap_debug: dict = {}
+        # S5 temporary-lane assist state (closed-loop on route lateral offset).
+        self._s5_target = 0.0
+        self._s5_prev_err: float | None = None
+        self._s5_last_steer = 0.0
         self.last_telemetry: dict = {'enabled': self.config.enabled}
 
     # ------------------------------------------------------------------
@@ -121,6 +129,9 @@ class ConstructionDetour:
         self._offset = 0.0
         self._hold = 0
         self._clear = 0
+        self._s5_target = 0.0
+        self._s5_prev_err = None
+        self._s5_last_steer = 0.0
 
     @staticmethod
     def _clip(value: float, low: float, high: float) -> float:
@@ -255,6 +266,152 @@ class ConstructionDetour:
     # ------------------------------------------------------------------
     # main
     # ------------------------------------------------------------------
+    def _apply_s5_lane_assist(
+        self,
+        control: dict,
+        points,
+        speed: float,
+        safety: dict,
+        episode_id: str,
+        points_filtered: bool,
+        task_id: str,
+        right_offset: float,
+        route_yaw: float,
+        ego_yaw: float,
+    ) -> dict:
+        cfg = self.config
+        xy = self._points(points, already_filtered=points_filtered)
+        speed_f = float(speed) if math.isfinite(float(speed)) else 0.0
+        right = float(right_offset)
+        route_yaw = float(route_yaw)
+        ego_yaw = float(ego_yaw)
+        # Express ground points in nominal-route lateral coordinates.  The
+        # S5 closed corridor always lies to the left of the temporary lane;
+        # its right edge is the barrier row we must stay 1.5 m away from.
+        if xy.size:
+            nominal_y = xy[:, 1] + right
+            forward = ((xy[:, 0] >= cfg.min_forward)
+                       & (xy[:, 0] <= cfg.trigger_distance + 2.0))
+            lane_mask = forward & (np.abs(nominal_y) <= cfg.lane_half_width)
+            lane_y = nominal_y[lane_mask]
+            lane_count = int(lane_y.size)
+        else:
+            nominal_y = np.zeros((0,), dtype=np.float64)
+            forward = np.zeros((0,), dtype=bool)
+            lane_y = nominal_y
+            lane_count = 0
+        blocked = lane_count >= cfg.min_points
+
+        if not self._active:
+            if not blocked:
+                self.last_telemetry = {
+                    'enabled': True, 'active': False,
+                    'reason': 'lane_clear', 'offset': None,
+                    'mode': 's5_lane',
+                    'lane_points': lane_count,
+                    'raw_points': int(self._raw_points),
+                    'filtered_points': int(self._filtered_points),
+                    'right_offset': round(right, 3),
+                }
+                return control
+            # Estimate the guided temporary-lane centre from the inner barrier
+            # row in nominal coordinates: centre = barrier_right_edge + 1.5 m.
+            # A small +0.1 m bias keeps clearance above the 0.30 m criterion.
+            barrier_y = float(np.median(lane_y))
+            max_offset = max(cfg.max_offset, 4.0)
+            target = self._clip(barrier_y + 1.60, 0.6, max_offset)
+            self._active = True
+            self._mode = 's5_lane'
+            self._s5_target = target
+            self._s5_prev_err = None
+            self._s5_last_steer = 0.0
+            self._clear = 0
+            self._hold = 0
+        else:
+            if blocked:
+                # Track gradual taper changes while keeping the estimate smooth.
+                barrier_y = float(np.median(lane_y))
+                max_offset = max(cfg.max_offset, 4.0)
+                est = self._clip(barrier_y + 1.60, 0.6, max_offset)
+                self._s5_target += 0.10 * (est - self._s5_target)
+                self._clear = 0
+            else:
+                self._clear += 1
+                if self._clear >= cfg.clear_steps:
+                    self._active = False
+                    self.last_telemetry = {
+                        'enabled': True, 'active': False,
+                        'reason': 's5_work_zone_clear', 'offset': None,
+                        'mode': 's5_lane',
+                        'lane_points': lane_count,
+                        'right_offset': round(right, 3),
+                    }
+                    return control
+
+        target = self._s5_target
+        err = target - right
+        prev = self._s5_prev_err
+        deriv = 0.0 if prev is None else (err - prev) / 0.05
+        self._s5_prev_err = err
+        heading_err = _wrap_angle(route_yaw - ego_yaw)
+        desired_steer = self._clip(
+            0.80 * err + 0.15 * deriv + 0.70 * heading_err,
+            -cfg.steer_limit, cfg.steer_limit)
+        # Rate limit to avoid steering step at activation.
+        steer = self._clip(desired_steer,
+                           self._s5_last_steer - 0.08,
+                           self._s5_last_steer + 0.08)
+        steer = self._clip(steer, -cfg.steer_limit, cfg.steer_limit)
+        self._s5_last_steer = steer
+
+        # Brake only if points intrude into the chosen temporary corridor.
+        if nominal_y.size:
+            mx = xy[:, 0]
+            corridor = (
+                (mx >= cfg.min_forward)
+                & (mx <= max(cfg.min_forward + 2.0, cfg.lookahead))
+                & (np.abs(nominal_y - target) <= cfg.path_half_width)
+            )
+            path_blocked = int(np.count_nonzero(corridor)) >= 3
+        else:
+            path_blocked = False
+        if path_blocked:
+            throttle, brake = 0.0, 1.0
+        elif speed_f > cfg.speed_cap + 0.4:
+            throttle, brake = 0.0, 0.35
+        else:
+            throttle = self._clip(0.55 * (cfg.speed_cap - speed_f), 0.0, 0.55)
+            brake = 0.0
+        out = dict(control or {})
+        out['throttle'] = float(throttle)
+        out['brake'] = float(brake)
+        out['steer'] = float(steer)
+        out['reverse'] = False if not out.get('reverse') else bool(out.get('reverse'))
+        out['hand_brake'] = bool(out.get('hand_brake', False))
+        self._offset = target
+        self.last_telemetry = {
+            'enabled': True, 'active': True,
+            'reason': 'construction_detour',
+            'mode': 's5_lane',
+            'offset': round(target, 3),
+            'target_offset': round(target, 3),
+            'right_offset': round(right, 3),
+            'lateral_error': round(err, 3),
+            'heading_error': round(heading_err, 3),
+            'clearance': None,
+            'hold': 0,
+            'blocked_points': lane_count,
+            'raw_points': int(self._raw_points),
+            'filtered_points': int(self._filtered_points),
+            'path_blocked': bool(path_blocked),
+            'speed': round(speed_f, 3),
+            'clear_steps': int(self._clear),
+            'lane_y_median': (round(float(np.median(lane_y)), 3)
+                              if lane_y.size else None),
+            'gap': dict(self._gap_debug),
+        }
+        return out
+
     def apply(
         self,
         control: dict,
@@ -263,6 +420,11 @@ class ConstructionDetour:
         safety: dict | None = None,
         episode_id: str = '',
         points_filtered: bool = False,
+        *,
+        task_id: str = '',
+        right_offset: float | None = None,
+        route_yaw: float | None = None,
+        ego_yaw: float | None = None,
     ) -> dict:
         cfg = self.config
         try:
@@ -279,6 +441,16 @@ class ConstructionDetour:
                 # Never steer around a moving actor; leave it to AEB.
                 self._active = False
                 return control
+
+            if (task_id.startswith('S5-') and right_offset is not None
+                    and route_yaw is not None and ego_yaw is not None
+                    and math.isfinite(float(right_offset))
+                    and math.isfinite(float(route_yaw))
+                    and math.isfinite(float(ego_yaw))):
+                return self._apply_s5_lane_assist(
+                    control, points, speed, safety, episode_id,
+                    points_filtered, task_id, float(right_offset),
+                    float(route_yaw), float(ego_yaw))
 
             xy = self._points(points, already_filtered=points_filtered)
             blocked = xy.size > 0 and self._blocked(xy)

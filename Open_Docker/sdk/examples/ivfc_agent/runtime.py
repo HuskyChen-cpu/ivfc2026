@@ -671,6 +671,25 @@ class DrivingAgent:
             parking_active=parking_active, yielded=yielded,
             already_braking=already)
 
+    def _route_lateral_context(self, ego) -> tuple[float | None, float | None]:
+        """Return (signed right offset from nominal route, tangent yaw)."""
+        try:
+            if (self.route is None or getattr(self.route, 'world', None) is None
+                    or self.route.world.shape[0] < 2):
+                return None, None
+            ex, ey = float(ego.x), float(ego.y)
+            proj = self.route.project_world(ex, ey)
+            if proj is None:
+                return None, None
+            yaw = float(proj.tangent_yaw)
+            rx, ry = -math.sin(yaw), math.cos(yaw)
+            right = (ex - float(proj.x)) * rx + (ey - float(proj.y)) * ry
+            if not (math.isfinite(right) and math.isfinite(yaw)):
+                return None, None
+            return right, yaw
+        except Exception:  # noqa: BLE001 - telemetry must never break control
+            return None, None
+
     def _log_detour_decision(self, request: dict, obs: Observation,
                              telemetry: dict) -> None:
         det = telemetry.get('detour')
@@ -711,6 +730,11 @@ class DrivingAgent:
             clearance=det.get('clearance'), hold=det.get('hold'),
             blocked_points=det.get('blocked_points'),
             path_blocked=path_blocked, speed=det.get('speed'),
+            target_offset=det.get('target_offset'),
+            right_offset=det.get('right_offset'),
+            lateral_error=det.get('lateral_error'),
+            heading_error=det.get('heading_error'),
+            lane_y_median=det.get('lane_y_median'),
             gap=det.get('gap'))
 
     def _log_parking_assist_decision(self, request: dict, obs: Observation,
@@ -995,11 +1019,16 @@ class DrivingAgent:
                 if self._detour is not None and detour_points is not None:
                     detour_episode = getattr(self, 'case_id', '') or (
                         request.get('episode_id') if isinstance(request, dict) else '')
+                    right_offset, route_yaw = self._route_lateral_context(ego)
                     control = self._detour.apply(
                         control, detour_points,
                         float(getattr(ego, 'speed', 0.0) or 0.0),
                         telemetry.get('safety_layer'), detour_episode,
-                        points_filtered=detour_filtered)
+                        points_filtered=detour_filtered,
+                        task_id=self.task_id,
+                        right_offset=right_offset,
+                        route_yaw=route_yaw,
+                        ego_yaw=float(getattr(ego, 'yaw', 0.0) or 0.0))
                     telemetry['detour'] = self._detour.last_telemetry
                     self._log_detour_decision(request, obs, telemetry)
                     if self._detour.last_telemetry.get('active'):
