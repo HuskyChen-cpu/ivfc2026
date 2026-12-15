@@ -40,6 +40,26 @@ class TestParkingRouteExtension(unittest.TestCase):
         self.assertLess(min_dist, 0.8)
         self.assertGreater(len(new_route.gps), 2)
 
+    def test_early_pre_shift_is_capped_for_boundary_clearance(self):
+        # r42: early shift toward the parking strip is capped at
+        # pre_frac=0.12 so a yaw-angled ego cannot clip a boundary vehicle
+        # (S6-0169 p1_rear_boundary collision at pre_frac=0.20).
+        route = _straight_route()
+        new_route = route.extended_to_parking_point(
+            70.0, 5.0, 0.0, 40.0, 0.0,
+            stop_margin_m=0.35, straight_overshoot_m=2.5,
+            gps_offset_m=1.3936, step_m=0.5)
+        self.assertIsNotNone(new_route)
+        plateau = [float(y) for x, y in new_route.world
+                   if 54.0 <= float(x) <= 63.0]
+        self.assertTrue(plateau)
+        # lateral=5.0, pre_frac=0.12 -> 0.60 m (old 0.20 -> 1.00 m).
+        self.assertAlmostEqual(max(plateau), 0.60, places=2)
+        self.assertLessEqual(max(abs(y) for y in plateau), 0.65)
+        # The final merge still reaches the bay-side stop offset.
+        end = new_route.world[-1]
+        self.assertGreater(float(end[1]), 4.0)
+
 
 if __name__ == '__main__':
     unittest.main()
