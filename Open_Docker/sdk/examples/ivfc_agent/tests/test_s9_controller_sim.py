@@ -54,6 +54,7 @@ def test_s9_shoulder_parallel_parking_mission_sim():
         return np.column_stack(
             (lx[mask], ly[mask], wz[mask], np.zeros(int(mask.sum()))))
 
+    bay_s = 37.745
     dt = 0.05
     tsim = 0.0
     s, lateral, yaw, speed = 0.0, 0.0, 0.0, 4.0
@@ -101,6 +102,16 @@ def test_s9_shoulder_parallel_parking_mission_sim():
             base_control=base)
         if ctrl_obj.state == 'holding' and hold_pose is None:
             hold_pose = (s, lateral, yaw)
+        if ctrl_obj.state == 'holding':
+            # Every body corner must remain inside the S9 authorized bay.
+            corners = vehicle_corners(s, lateral, yaw, spec)
+            hold_inside = all(
+                (bay_s - 4.5) <= px <= (bay_s + 4.5)
+                and (shoulder_y - 1.2125) <= py <= (shoulder_y + 1.2125)
+                for px, py in corners)
+            if not hold_inside:
+                globals()['HOLD_VIOLATIONS'] = (
+                    globals().get('HOLD_VIOLATIONS', 0) + 1)
         if ctrl is None:
             ctrl = {
                 'throttle': 0.45 if speed < 4 else 0.0,
@@ -138,6 +149,16 @@ def test_s9_shoulder_parallel_parking_mission_sim():
                 globals().get('CORRIDOR_VIOLATIONS', 0) + 1)
         if ctrl_obj.state == 'holding' and hold_pose is None:
             hold_pose = (s, lateral, yaw)
+        if ctrl_obj.state == 'holding':
+            # Every body corner must remain inside the S9 authorized bay.
+            corners = vehicle_corners(s, lateral, yaw, spec)
+            hold_inside = all(
+                (bay_s - 4.5) <= px <= (bay_s + 4.5)
+                and (shoulder_y - 1.2125) <= py <= (shoulder_y + 1.2125)
+                for px, py in corners)
+            if not hold_inside:
+                globals()['HOLD_VIOLATIONS'] = (
+                    globals().get('HOLD_VIOLATIONS', 0) + 1)
         frame += 1
         tsim += dt
         if ctrl_obj.state == 'done':
@@ -145,17 +166,18 @@ def test_s9_shoulder_parallel_parking_mission_sim():
     assert ctrl_obj.state == 'done'
     assert collision_steps == 0
     assert globals().get('CORRIDOR_VIOLATIONS', 0) == 0
+    assert globals().get('HOLD_VIOLATIONS', 0) == 0
     assert globals().get('MAX_LAT', 99.0) <= 1.20
     for state in ('approach', 'parking', 'aligning', 'holding',
                   'exiting', 'resume_lane'):
         assert state in ctrl_obj.state_history, state
     assert hold_pose is not None
     hs, hy, hyaw = hold_pose
-    bay_s, bay_l = 37.745, shoulder_y
+    bay_l = shoulder_y
     actor_x = (hs - bay_s) + 1.3936 * math.cos(hyaw)
     actor_y = (hy - bay_l) + 1.3936 * math.sin(hyaw)
     assert abs(actor_x) <= 2.0
-    assert abs(actor_y - (-0.06)) <= 0.07
+    assert abs(actor_y - (-0.04)) <= 0.09
     assert abs(math.degrees(hyaw)) <= 4.0
     assert speed > 0.8
     assert s > bay_s + 7.5

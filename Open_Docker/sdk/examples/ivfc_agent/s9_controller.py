@@ -228,7 +228,7 @@ class S9ControllerConfig:
     staging_offset_m: float = 5.0
     # Parked rear-axle lateral offset relative to the detected bay centre;
     # a small bias toward the road keeps the full body off the outer curb.
-    park_lateral_offset_m: float = -0.06
+    park_lateral_offset_m: float = -0.04
     park_steer_rad: float = 0.62
     caution_speed: float = 1.0
     approach_speed: float = 1.3
@@ -463,6 +463,28 @@ class S9ParkingController:
         self.follower = PathFollower(world_path, fcfg, spec)
         return True
 
+    def _park_box_safe(self, lx: float, ly: float, lyaw: float) -> bool:
+        """Conservative full-body containment inside the shoulder bay.
+
+        Bounds are in the detected bay frame; allowed margins absorb the
+        detection bias (~0.22m longitudinal) and pose-estimation jitter while
+        keeping every vehicle corner inside the S9 authorized bay polygon.
+        """
+        spec = self.vehicle
+        r = float(spec.reference_to_center)
+        hl = 0.5 * float(spec.length)
+        hw = 0.5 * float(spec.width)
+        c, sn = math.cos(lyaw), math.sin(lyaw)
+        cx = lx + r * c
+        cy = ly + r * sn
+        for sx in (-1.0, 1.0):
+            for sy in (-1.0, 1.0):
+                px = cx + c * sx * hl - sn * sy * hw
+                py = cy + sn * sx * hl + c * sy * hw
+                if not (-4.20 <= px <= 4.65 and -1.175 <= py <= 1.19):
+                    return False
+        return True
+
     def update(
         self,
         *,
@@ -603,9 +625,7 @@ class S9ParkingController:
                 ey = float(self.config.park_lateral_offset_m) - ly
                 eyaw = wrap_angle(0.0 - lyaw)
                 self.align_total += max(0.0, float(dt))
-                aligned = (abs(ey) <= 0.025
-                           and abs(eyaw) <= math.radians(1.5)
-                           and abs(center_x) <= 1.9)
+                aligned = self._park_box_safe(lx, ly, lyaw)
                 if aligned:
                     control = self._speed_control(
                         base_control, speed, 0.0, steer=0.0)
@@ -638,14 +658,14 @@ class S9ParkingController:
                     elif gear < 0 and center_x < -1.55:
                         gear = 1
                     self.align_gear = gear
-                    desired_yaw = _clamp(gear * 2.2 * ey,
-                                         -math.radians(18.0),
-                                         math.radians(18.0))
+                    desired_yaw = _clamp(gear * 3.0 * ey,
+                                         -math.radians(12.0),
+                                         math.radians(12.0))
                     yaw_err_cmd = wrap_angle(desired_yaw - lyaw)
-                    steer_rad = _clamp(gear * 2.2 * yaw_err_cmd,
+                    steer_rad = _clamp(gear * 3.0 * yaw_err_cmd,
                                        -0.65, 0.65)
                     steer_cmd = steer_rad * 1.0
-                    desired = _clamp(0.8 * abs(ey) + 0.08, 0.10, 0.25)
+                    desired = _clamp(1.0 * abs(ey) + 0.10, 0.10, 0.25)
                     ctrl = self._speed_control(
                         base_control, speed, desired,
                         reverse=(gear < 0), steer=steer_cmd,
@@ -660,7 +680,8 @@ class S9ParkingController:
                         'center_x': round(center_x, 2),
                         'total_s': round(self.align_total, 2),
                     }
-                    if self.align_total > 15.0:
+                    if self.align_total > 25.0 and self._park_box_safe(
+                            lx, ly, lyaw):
                         self.hold_timer = 0.0
                         self._set_state('holding')
 
