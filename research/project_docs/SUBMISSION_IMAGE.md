@@ -436,4 +436,18 @@ r21-6ch-v1 推送后继续完成 hard5 本地修复与验证，当前本地候�
   `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_build_r42_6ch/`
   （r21 上下文 hardlink 复用权重/automot/site-packages；`sdk` 重新同步到
   r42 版本，md5 与本地一致；Dockerfile 增加 `IVFC_PARKING_ASSIST=1`）。
-  build/selfcheck/push 结果在完成后补记于本节。
+  - **构建结果**：`BUILD_RC=0`（`DOCKER_BUILDKIT=1` 总耗时约 20 分钟，
+    context 21.1GB/194s、export layers 1058s、unpack 140s）；镜像 ID /
+    manifest-list digest：
+    `sha256:b9d1ac0217a1f2497ab37756e6d69aba7ef6a91fd831ac27048502ead7ef9b38`；
+    inspect Size `36631012487` bytes；`image-env.json` 已确认
+    `IVFC_PARKING_ASSIST=1`。
+  - **容器自检**：`HEALTH_OK=1`（weights_source=heads+lora+bev_adapter，
+    model loaded in 27.4s；bev_in_channels=6/bf16、heads 16/0 missing、
+    lora 288/288）；`sdk.check_client` CHECK_RC=0，status=passed、
+    2 episodes、12 steps、max_step_latency_s=7.7856；服务日志记录
+    frame=0/1 infer `bev_shape=[6,256,256]`。
+  - **官方 controller --check-only**：`CONTROLLER_RC=0`，case S1-0001
+    report status=completed、kind=synthetic_interface_only；
+    证据在 `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r42-6ch-v1/`。
+  - 官方仓库 tag/push 结果待补记。
