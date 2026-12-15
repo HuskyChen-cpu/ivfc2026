@@ -30,11 +30,14 @@ from .lidar_fusion import fuse_lidar
 from .models import create_backend
 from .parking_assist import ParkingAssist
 from .parking_escape import ParkingEscape
+from .perception_monitor import PerceptionFreezeConfig, PerceptionFreezeMonitor
 from .policy import AsyncPolicy
 from .radar import RadarBEVBuilder, RadarFusion
 from .route import RouteTracker
 from .safety_layer import SafetyLayer
 from .safety_trace import SafetyTraceLogger
+from .s9_controller import S9ControllerConfig, S9ParkingController
+from .s4_evidence import S4ClosureDetector, S4EvidenceConfig
 from .sensors import (
     ObservationBuffer,
     SensorRegistry,
@@ -318,6 +321,22 @@ class DrivingAgent:
                          if getattr(self.config.control, 'use_parking_escape', False) else None)
         self._detour = ConstructionDetour()
         self._parking_assist = ParkingAssist()
+        if not hasattr(self, 'perception_monitor'):
+            self.perception_monitor = PerceptionFreezeMonitor(
+                PerceptionFreezeConfig())
+        else:
+            self.perception_monitor.reset()
+        _s9_env = os.environ.get('IVFC_S9_PARKING')
+        s9_enabled = (True if _s9_env is None or not _s9_env.strip()
+                      else _s9_env.strip().lower() in
+                      ('1', 'true', 'yes', 'on'))
+        if not hasattr(self, 's9_controller'):
+            self.s9_controller = S9ParkingController(
+                S9ControllerConfig(enabled=s9_enabled))
+        else:
+            self.s9_controller.config.enabled = s9_enabled
+            self.s9_controller.reset()
+        self._s9_last_state = None
         self.policy = None
         self.safety_layer = None
         self.logger = None
@@ -326,6 +345,12 @@ class DrivingAgent:
         self._end_hold_steps = 0
         self._end_hold_done = False
         self._parking_route_key = None
+        self._s4_replanned = False
+        self._s4_router = None
+        self._s4_goal_xy = None
+        self._s4_gps_anchor = None
+        self._s4_gps_scale = 1.0
+        self._s4_detector = None
 
     def _init_perception(self, request: dict) -> None:
         """建立与场景无关的感知、路线、BEV 和控制器组件。"""
@@ -341,7 +366,26 @@ class DrivingAgent:
         # 保存 Reset 时的导航：官方 Step 请求不含 navigation，任务变化时
         # 若 Step 没带新路线，必须退回这份基线，不能构造空折线。
         self._reset_navigation = request.get('navigation', {}) or {}
+        try:
+            raw_map = request.get('map') or {}
+            self._map_xml = str(raw_map.get('content') or '') if isinstance(raw_map, dict) else ''
+        except Exception:
+            self._map_xml = ''
+        try:
+            self._s4_detector = S4ClosureDetector(S4EvidenceConfig())
+        except Exception:
+            self._s4_detector = None
         self.route = RouteTracker(self._reset_navigation)
+        try:
+            if self.route.world.shape[0] >= 2:
+                self._s4_goal_xy = (float(self.route.world[-1, 0]),
+                                    float(self.route.world[-1, 1]))
+            if self.route.gps.shape[0] >= 2:
+                self._s4_gps_anchor = (float(self.route.gps[0, 0]),
+                                       float(self.route.gps[0, 1]))
+                self._s4_gps_scale = float(getattr(self.route, '_scale', 1.0))
+        except Exception:
+            self._s4_goal_xy = None
         self.ego_estimator = EgoStateEstimator(self.config.sensors, self.route)
         self.ego_estimator.reset()
 
@@ -924,6 +968,119 @@ class DrivingAgent:
                 return None
         return None
 
+    def _detect_s4_closure(self, obs: Observation, ego: Any,
+                           lidar_ego: np.ndarray | None) -> tuple[float, float] | None:
+        """Return a world-space closure point once field evidence is seen."""
+        det = getattr(self, '_s4_detector', None)
+        if det is None:
+            return None
+        try:
+            triggered, tel = det.update(obs.cameras.get('front'))
+        except Exception:
+            traceback.print_exc()
+            return None
+        if not triggered:
+            return None
+        try:
+            from .s9_parking import point_at_route_s
+            route_world = self.route.world
+            s_now = float(getattr(ego, 'route_s', 0.0) or 0.0)
+            s_block = s_now + 80.0
+            if s_block > float(self.route.route_length) - 15.0:
+                s_block = max(0.0, float(self.route.route_length) - 15.0)
+            x, y, _ = point_at_route_s(route_world, s_block)
+            return (float(x), float(y))
+        except Exception:
+            traceback.print_exc()
+            return None
+
+    def _replan_s4(self, request: dict, obs: Observation, ego: Any,
+                   closure_xy: tuple[float, float], radius_m: float = 12.0) -> bool:
+        if self._s4_replanned or not getattr(self, '_map_xml', ''):
+            return False
+        if self._s4_goal_xy is None:
+            return False
+        try:
+            from .s4_router import S4Router
+            router = S4Router(
+                self._map_xml, gps_anchor=self._s4_gps_anchor,
+                gps_scale=self._s4_gps_scale)
+            res = router.replan(
+                (float(ego.x), float(ego.y)), float(ego.yaw),
+                (float(closure_xy[0]), float(closure_xy[1])),
+                radius_m=float(radius_m), goal_xy=self._s4_goal_xy)
+            meta = res.get('meta', {})
+            if not meta.get('found'):
+                self._emit_decision(request, 's4_router', 's4_replan_failed',
+                                    obs=obs, meta=meta)
+                return False
+            navigation = res.get('navigation') or {}
+            new_route = RouteTracker(navigation)
+            new_route.reset()
+            self.route = new_route
+            self.ego_estimator.route = new_route
+            if getattr(self, 'ego_feature_builder', None) is not None:
+                self.ego_feature_builder.origin_xy = self.route.start_xy
+            if getattr(self, 'policy', None) is not None:
+                self.policy._prediction = None
+            proj = new_route.project_world(float(ego.x), float(ego.y))
+            if proj is not None:
+                try:
+                    ego.route_s = float(proj.s)
+                    ego.route_index = int(proj.index)
+                except Exception:
+                    pass
+            self._s4_replanned = True
+            self._emit_decision(request, 's4_router', 's4_replan',
+                                obs=obs, meta=meta)
+            if self.logger is not None:
+                self.logger.write({
+                    'type': 's4_replan',
+                    'frame_id': request.get('frame_id', self.frame_idx),
+                    'closure': list(closure_xy),
+                    'meta': meta,
+                })
+            return True
+        except Exception:
+            traceback.print_exc()
+            return False
+
+    def _capture_s4_debug(self, obs: Observation, ego: Any,
+                          lidar_ego: np.ndarray | None) -> None:
+        """Optional S4 field-evidence capture (IVFC_DETOUR_DUMP=1, S4 only)."""
+        if os.environ.get('IVFC_DETOUR_DUMP') != '1':
+            return
+        task_id = str(getattr(self, 'task_id', '') or '')
+        case_id = str(getattr(self, 'case_id', '') or '')
+        if not (task_id.startswith('S4-') or case_id.startswith('S4-')):
+            return
+        step = int(self.step_index)
+        if step % 20 != 0:
+            return
+        try:
+            out_dir = os.path.join(_dump_dir(), 's4_debug')
+            os.makedirs(out_dir, exist_ok=True)
+            front = obs.cameras.get('front')
+            if front is not None:
+                from PIL import Image
+                Image.fromarray(front).save(
+                    os.path.join(out_dir, 'front_%05d.jpg' % step),
+                    quality=82)
+            if lidar_ego is not None:
+                pts = np.asarray(lidar_ego, dtype=np.float32)
+                if pts.ndim == 2 and pts.shape[1] >= 3:
+                    near = pts[(pts[:, 0] > -8.0) & (pts[:, 0] < 75.0)
+                               & (np.abs(pts[:, 1]) < 14.0)
+                               & (pts[:, 2] > -1.8)]
+                    np.savez_compressed(
+                        os.path.join(out_dir, 'lidar_%05d.npz' % step),
+                        points=near[:12000],
+                        pose=np.array([ego.x, ego.y, ego.yaw,
+                                       ego.route_s, obs.simulation_time],
+                                      dtype=np.float64))
+        except Exception:
+            traceback.print_exc()
+
     def run_step(self, request: dict) -> dict:
         started = time.perf_counter()
         if self.step_index == 0:
@@ -943,6 +1100,13 @@ class DrivingAgent:
             ivfc_bev_grid, bev_channel_names = self._resolve_ivfc_bev(
                 request, obs, lidar_ego, lidar_bev)
             bev_ms = (time.perf_counter() - bev_started) * 1000.0
+            self._capture_s4_debug(obs, ego, lidar_ego)
+            _case_s4 = (self.task_id.startswith('S4-')
+                        or str(getattr(self, 'case_id', '')).startswith('S4-'))
+            if _case_s4 and not self._s4_replanned:
+                closure_xy = self._detect_s4_closure(obs, ego, lidar_ego)
+                if closure_xy is not None:
+                    self._replan_s4(request, obs, ego, closure_xy)
 
             model_input = self._make_model_input(
                 request, obs, ego, lidar_bev, ivfc_bev_grid, bev_channel_names)
@@ -1200,6 +1364,38 @@ class DrivingAgent:
                                         quality=80)
                             except Exception:  # noqa: BLE001 - debug only
                                 pass
+
+            # S9 多车位故障停车：相机冻结确认 -> LiDAR 找空车位 ->
+            # Hybrid A* 泊入 -> 停稳 3s -> 健康恢复后驶出回到原路线。
+            s9_task = bool(
+                self.task_id.startswith('S9-')
+                or str(getattr(self, 'case_id', '')).startswith('S9-'))
+            if (s9_task and self.s9_controller is not None
+                    and self.s9_controller.config.enabled):
+                freeze_tel = self.perception_monitor.update(obs)
+                telemetry['perception_freeze'] = freeze_tel
+                now_s9 = float(getattr(obs, 'simulation_time', 0.0) or 0.0)
+                s9_ctrl, s9_tel = self.s9_controller.update(
+                    now=now_s9, dt=float(self.dt), ego=ego,
+                    lidar_ego=lidar_ego, route_world=self.route.world,
+                    task_id=self.task_id or self.case_id,
+                    monitor_phase=freeze_tel.get('phase', 'healthy'),
+                    monitor_confirmed=bool(freeze_tel.get('confirmed')),
+                    monitor_recovered=bool(freeze_tel.get('recovered')),
+                    base_control=control)
+                telemetry['s9_parking'] = s9_tel
+                state_now = str(s9_tel.get('state', ''))
+                if state_now != self._s9_last_state:
+                    self._s9_last_state = state_now
+                    self._emit_decision(
+                        request, 's9_parking', state_now, obs=obs,
+                        history=s9_tel.get('history'),
+                        bay=s9_tel.get('bay'),
+                        follower=s9_tel.get('follower'),
+                        freeze_phase=freeze_tel.get('phase'))
+                if s9_ctrl is not None:
+                    control = s9_ctrl
+                    telemetry['safety_source'] = 's9_parking'
 
             # S3 L2 协商场景：ego 清出瓶颈后对手需恢复并通过瓶颈，路线完成
             # 判定早于对手通过会触发 S3BatchNegotiationInteraction 失败。
