@@ -201,6 +201,12 @@
     `r21_6ch_10case_20261216T005457/S6-0149` passed=True，
     RouteCompletion 100%、Collision 0、Scene6ParkingCompletion=0.695m、
     Duration 28.95s≤300s。
+  - **S6 L2 全量几何预检**（环境镜像内 `/opt/benchmark/cases.json` 28 个
+    S6/L2 实例）：P1 沿 route 末端切向全部在前方（along_raw 17.11–42.01m，
+    多数 33.83m；P1-P0 直线距离 17.11–42.01m），route_variants dense 末端
+    与 P0 误差≤0.001m，Lat≈-0.22..-0.68m；说明“从当前车道投影沿切向
+    前向重建至 P1”的路径生成器对全部 28 个 L2 测试几何均非反向/退化，
+    具备扩展试点通用性（仍需逐个跑闭环确认）。
 
 ## 5. S9-0006（L2，Town03 `site_01_town03_road3_shoulder`）
 
