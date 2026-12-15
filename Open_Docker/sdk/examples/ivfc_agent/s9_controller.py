@@ -27,7 +27,7 @@ class FollowerConfig:
     k_cte: float = 0.75
     k_yaw: float = 1.15
     steer_limit: float = 0.78
-    steer_output_scale: float = 0.8185
+    steer_output_scale: float = 1.03
     throttle_base: float = 0.18
     throttle_speed_gain: float = 0.30
     throttle_error_gain: float = 0.45
@@ -225,7 +225,11 @@ from .parallel_park import (  # noqa: E402
 @dataclass
 class S9ControllerConfig:
     enabled: bool = True
-    staging_offset_m: float = -7.5
+    staging_offset_m: float = 5.0
+    # Parked rear-axle lateral offset relative to the detected bay centre;
+    # a small bias toward the road keeps the full body off the outer curb.
+    park_lateral_offset_m: float = -0.06
+    park_steer_rad: float = 0.62
     caution_speed: float = 1.0
     approach_speed: float = 1.3
     park_speed: float = 0.45
@@ -236,7 +240,7 @@ class S9ControllerConfig:
     stop_enter_distance: float = 0.35
     clear_stop_speed: float = 0.08
     planner_margin_m: float = 0.28
-    planner_max_expansions: int = 40000
+    planner_max_expansions: int = 160000
     s9_bay: S9Config = field(default_factory=S9Config)
     follower: FollowerConfig = field(default_factory=FollowerConfig)
 
@@ -351,37 +355,75 @@ class S9ParkingController:
             return False
         spec = self.vehicle
         ox, oy, oyaw = self.bay_origin
-        # Entry target: actor centre at bay centre -> rear-axle reference
-        # is shifted backward by reference_to_center along bay heading.
-        goal_local = (-float(spec.reference_to_center), 0.0, 0.0)
-        planner_cfg = PlannerConfig(
-            step_size=0.7, xy_resolution=0.2,
-            yaw_resolution=math.radians(8.0),
-            goal_xy_tolerance=0.10,
-            goal_yaw_tolerance=math.radians(3.0),
-            heuristic_weight=1.5,
-            obstacle_margin=self.config.planner_margin_m,
-            gear_switch_penalty=5.0,
-            steer_change_penalty=0.4,
-            max_expansions=self.config.planner_max_expansions)
-        t0 = time.perf_counter()
-        # Use the canonical staging pose relative to the bay; the approach
-        # controller stops within a few centimetres of it so the planned
-        # maneuver stays deterministic and fast across start jitter.
-        start_local = (float(self.config.staging_offset_m),
-                       -float(self.bay.l_center), 0.0)
-        path = plan_parallel_park(
-            start_local, goal_local, self.bay.obstacles,
-            spec=spec, cfg=planner_cfg)
-        self.plan_wall_s = time.perf_counter() - t0
-        if not path:
+        start_y = -float(self.bay.l_center)
+        goal_y = float(self.config.park_lateral_offset_m)
+        dy = goal_y - start_y
+        if abs(dy) < 0.3:
             return False
-        world_path = world_path_from_local(path, ox, oy, oyaw)
+        sgn = 1.0 if dy >= 0.0 else -1.0
+        wb = float(spec.wheelbase)
+        r = float(spec.reference_to_center)
+        # Pick the weakest steering whose two-arc S-curve fits the staging
+        # longitudinal budget.  The reverse S-curve keeps every body corner
+        # inside the road+shoulder corridor (no sidewalk overhang).
+        chosen = None
+        for steer_rad in (self.config.park_steer_rad, 0.47, 0.49, 0.51,
+                          0.53, 0.55):
+            kappa = math.tan(float(steer_rad)) / wb
+            val = abs(dy) * kappa / 2.0
+            if val <= 0.0 or val >= 0.98:
+                continue
+            theta = math.acos(1.0 - val)
+            arc_len = theta / kappa
+            x0 = 2.0 * math.sin(theta) / kappa
+            straight = (float(self.config.staging_offset_m) + r) - x0
+            if straight >= 0.04:
+                chosen = (float(steer_rad), kappa, theta, arc_len,
+                          x0, straight)
+                break
+        if chosen is None:
+            return False
+        steer_rad, kappa, theta, arc_len, x0, straight = chosen
+        xs = float(self.config.staging_offset_m) - straight
+        ys = start_y
+        ds = 0.15
+        pts: list[PathPoint] = []
+        # Reverse straight at yaw 0.
+        n_str = max(1, int(round(straight / ds)))
+        for i in range(n_str):
+            t = straight * i / n_str
+            pts.append(PathPoint(xs + straight - t, ys, 0.0, -1, 0.0))
+        # First constant-curvature arc (steer +sgn*s), then counter arc.
+        n_arc = max(4, int(round(arc_len / ds)))
+        x_arc_start = xs
+        for i in range(n_arc + 1):
+            ang = theta * i / n_arc
+            x = x_arc_start - math.sin(ang) / kappa
+            y = ys + sgn * (1.0 - math.cos(ang)) / kappa
+            pts.append(PathPoint(x, y, -sgn * ang, -1, sgn * steer_rad))
+        xa = x_arc_start - math.sin(theta) / kappa
+        ya = ys + sgn * (1.0 - math.cos(theta)) / kappa
+        for i in range(1, n_arc + 1):
+            phi2 = theta * i / n_arc
+            x = xa - (math.sin(theta)
+                      - math.sin(theta - phi2)) / kappa
+            y = ya + sgn * (math.cos(theta - phi2)
+                            - math.cos(theta)) / kappa
+            yaw = sgn * (phi2 - theta)
+            pts.append(PathPoint(x, y, yaw, -1, -sgn * steer_rad))
+        if not pts:
+            return False
+        # Snap final point to the exact target pose.
+        last = pts[-1]
+        pts[-1] = PathPoint(-r, goal_y, 0.0, -1, last.steer)
+        world_path = world_path_from_local(pts, ox, oy, oyaw)
         fcfg = FollowerConfig(
             max_speed=self.config.park_speed,
             k_cte=1.2, k_yaw=1.8)
         self.entry_plan = world_path
+        self._entry_plan_local = pts
         self.follower = PathFollower(world_path, fcfg, spec)
+        self.plan_wall_s = 0.0
         return True
 
     def _make_exit_follower(self, ego: Any) -> bool:
@@ -396,15 +438,16 @@ class S9ParkingController:
         # 4.5m -> +7.5m from bay centre); aim a bit beyond, back on lane.
         goal_local = (10.0, exit_lane_y, 0.0)
         planner_cfg = PlannerConfig(
-            step_size=0.7, xy_resolution=0.2,
-            yaw_resolution=math.radians(8.0),
+            step_size=0.35, xy_resolution=0.1,
+            yaw_resolution=math.radians(4.0),
             goal_xy_tolerance=0.30,
             goal_yaw_tolerance=math.radians(5.0),
             heuristic_weight=1.5,
             obstacle_margin=self.config.planner_margin_m,
             max_expansions=self.config.planner_max_expansions,
             bounds_x=(-3.5, 15.0),
-            bounds_y=(-abs(exit_lane_y) - 2.5, 2.5))
+            bounds_y=(-abs(exit_lane_y) - 2.5, 2.5),
+            corner_y_bounds=(-4.68, 1.14))
         t0 = time.perf_counter()
         path = plan_parallel_park(
             start_local, goal_local, self.bay.obstacles,
@@ -556,7 +599,8 @@ class S9ParkingController:
                 lx, ly, lyaw = self._world_pose_local(ego)
                 goal_x = -float(self.vehicle.reference_to_center)
                 center_x = lx + float(self.vehicle.reference_to_center)
-                ex, ey = goal_x - lx, 0.0 - ly
+                ex = goal_x - lx
+                ey = float(self.config.park_lateral_offset_m) - ly
                 eyaw = wrap_angle(0.0 - lyaw)
                 self.align_total += max(0.0, float(dt))
                 aligned = (abs(ey) <= 0.025
@@ -594,13 +638,13 @@ class S9ParkingController:
                     elif gear < 0 and center_x < -1.55:
                         gear = 1
                     self.align_gear = gear
-                    desired_yaw = _clamp(-gear * 2.2 * ly,
+                    desired_yaw = _clamp(gear * 2.2 * ey,
                                          -math.radians(18.0),
                                          math.radians(18.0))
                     yaw_err_cmd = wrap_angle(desired_yaw - lyaw)
                     steer_rad = _clamp(gear * 2.2 * yaw_err_cmd,
                                        -0.65, 0.65)
-                    steer_cmd = steer_rad * 0.8185
+                    steer_cmd = steer_rad * 1.0
                     desired = _clamp(0.8 * abs(ey) + 0.08, 0.10, 0.25)
                     ctrl = self._speed_control(
                         base_control, speed, desired,
@@ -616,7 +660,7 @@ class S9ParkingController:
                         'center_x': round(center_x, 2),
                         'total_s': round(self.align_total, 2),
                     }
-                    if self.align_total > 10.0:
+                    if self.align_total > 15.0:
                         self.hold_timer = 0.0
                         self._set_state('holding')
 
@@ -659,11 +703,25 @@ class S9ParkingController:
             ctrl, _ = self._lane_follow(
                 route_world, ego, route_s, cfg.resume_speed, base_control)
             control = ctrl
-            if speed > 0.85 and abs(float(ego.yaw)) >= 0.0:
+            tx, ty, lane_yaw = point_at_route_s(route_world, route_s)
+            lat_err = (-(float(ego.x) - tx) * math.sin(lane_yaw)
+                       + (float(ego.y) - ty) * math.cos(lane_yaw))
+            heading_err = wrap_angle(float(ego.yaw) - lane_yaw)
+            lx, _ly, lyaw = self._world_pose_local(ego)
+            actor_x = lx + float(self.vehicle.reference_to_center) * math.cos(lyaw)
+            lane_ok = (abs(lat_err) < 0.5
+                       and abs(heading_err) < math.radians(5.0)
+                       and actor_x > 8.0)
+            if speed > 0.85 and lane_ok:
                 self.resume_timer += max(0.0, float(dt))
+            elif self.resume_timer > 0.0:
+                self.resume_timer = 0.0
             status = {'state': 'resume_lane',
                       'resume_timer': round(self.resume_timer, 2),
-                      'speed': round(speed, 2)}
+                      'speed': round(speed, 2),
+                      'lat_err': round(lat_err, 3),
+                      'heading_err_deg': round(math.degrees(heading_err), 2),
+                      'actor_x': round(actor_x, 2)}
             if self.resume_timer >= 0.8:
                 self._set_state('done')
 

@@ -117,6 +117,10 @@ class PlannerConfig:
     goal_yaw_tolerance: float = math.radians(10.0)
     bounds_x: tuple[float, float] | None = None
     bounds_y: tuple[float, float] | None = None
+    # Optional lateral bounds on every vehicle corner (not just the rear-axle
+    # reference).  Used by S9 to keep the whole body off the sidewalk while
+    # turning into/out of the shoulder bay.
+    corner_y_bounds: tuple[float, float] | None = None
 
 
 @dataclass
@@ -176,6 +180,23 @@ def plan_parallel_park(
     if cfg.bounds_y is None:
         cfg.bounds_y = (min(sy, gy) - 3.0, max(sy, gy) + 3.0)
 
+    corner_bounds = cfg.corner_y_bounds
+    if corner_bounds is not None:
+        corner_bounds = (float(corner_bounds[0]), float(corner_bounds[1]))
+
+    def corners_ok(x: float, y: float, yaw: float) -> bool:
+        if corner_bounds is None:
+            return True
+        ys = [p[1] for p in vehicle_corners(x, y, yaw, spec)]
+        return min(ys) >= corner_bounds[0] and max(ys) <= corner_bounds[1]
+
+    if not corners_ok(sx, sy, syaw) or not corners_ok(gx, gy, gyaw):
+        plan_parallel_park.last_stats = {  # type: ignore[attr-defined]
+            'expansions': 0, 'nodes': 0, 'open': 0, 'found': False,
+            'corner_bounds_infeasible': True,
+        }
+        return None
+
     def heuristic(x: float, y: float, yaw: float) -> float:
         return (math.hypot(gx - x, gy - y)
                 + 0.6 * abs(wrap_angle(gyaw - yaw)))
@@ -219,6 +240,9 @@ def plan_parallel_park(
                     cfg.step_size * 0.5, spec)
                 if path_collides(mx, my, myaw, spec, obstacles,
                                  cfg.obstacle_margin):
+                    continue
+                if not corners_ok(nx, ny, nyaw) or not corners_ok(
+                        mx, my, myaw):
                     continue
                 cost = cfg.step_size
                 if gear == -1:

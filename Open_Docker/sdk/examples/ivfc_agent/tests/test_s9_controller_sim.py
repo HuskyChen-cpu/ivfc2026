@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from ivfc_agent.parallel_park import Box2D, VehicleSpec, path_collides
+from ivfc_agent.parallel_park import Box2D, VehicleSpec, path_collides, vehicle_corners
 from ivfc_agent.perception_monitor import (
     PerceptionFreezeConfig, PerceptionFreezeMonitor)
 from ivfc_agent.s9_controller import S9ControllerConfig, S9ParkingController
@@ -116,19 +116,36 @@ def test_s9_shoulder_parallel_parking_mission_sim():
         if brk > 0.5 and vmag < 0.03:
             vmag = 0.0
         speed = gear * vmag
-        wheel = steer * 1.2217
+        wheel = steer * 0.97
         yaw_mid = yaw + 0.5 * speed / 2.85 * math.tan(wheel) * dt
         s += speed * math.cos(yaw_mid) * dt
         lateral += speed * math.sin(yaw_mid) * dt
         yaw += speed / 2.85 * math.tan(wheel) * dt
         if path_collides(s, lateral, yaw, spec, boxes, 0.0):
             collision_steps += 1
+        # S9 sidewalk / outside-route-lane corridor: every corner must stay
+        # inside the driving+shoulder strip (absolute y in [-1.75, 4.2]);
+        # the outer edge is 1.233m beyond the bay row centre.
+        cs = vehicle_corners(s, lateral, yaw, spec)
+        rel_y = [p[1] - shoulder_y for p in cs]
+        max_lat = max(globals().get('MAX_LAT', -9.0), max(rel_y))
+        globals()['MAX_LAT'] = max_lat
+        center_y = lateral + 1.3936 * math.sin(yaw)
+        if abs(center_y) > 2.25 and (
+                min(p[1] for p in cs) < -1.75 - 0.02
+                or max(p[1] for p in cs) > 4.2 + 0.02):
+            globals()['CORRIDOR_VIOLATIONS'] = (
+                globals().get('CORRIDOR_VIOLATIONS', 0) + 1)
+        if ctrl_obj.state == 'holding' and hold_pose is None:
+            hold_pose = (s, lateral, yaw)
         frame += 1
         tsim += dt
         if ctrl_obj.state == 'done':
             break
     assert ctrl_obj.state == 'done'
     assert collision_steps == 0
+    assert globals().get('CORRIDOR_VIOLATIONS', 0) == 0
+    assert globals().get('MAX_LAT', 99.0) <= 1.20
     for state in ('approach', 'parking', 'aligning', 'holding',
                   'exiting', 'resume_lane'):
         assert state in ctrl_obj.state_history, state
@@ -136,9 +153,9 @@ def test_s9_shoulder_parallel_parking_mission_sim():
     hs, hy, hyaw = hold_pose
     bay_s, bay_l = 37.745, shoulder_y
     actor_x = (hs - bay_s) + 1.3936 * math.cos(hyaw)
-    actor_y = (hy - bay_l) - 1.3936 * math.sin(hyaw)
+    actor_y = (hy - bay_l) + 1.3936 * math.sin(hyaw)
     assert abs(actor_x) <= 2.0
-    assert abs(actor_y) <= 0.10
+    assert abs(actor_y - (-0.06)) <= 0.07
     assert abs(math.degrees(hyaw)) <= 4.0
     assert speed > 0.8
     assert s > bay_s + 7.5
