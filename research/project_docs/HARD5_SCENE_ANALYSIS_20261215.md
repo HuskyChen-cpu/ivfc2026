@@ -69,6 +69,22 @@
   被全宽封闭挡住，1195 帧 `emergency_brake`、327 帧 `ttc_brake`，没有右转分支，
   最终超时；此场景靠安全层或简单局部绕行无法完成，必须基于路口/OpenDRIVE
   拓扑选择右转分支并重规划回 nominal goal。
+- 补充 manifest 关键约束（`site_01_town01_j26_road40_lanem1_x395_y3/L2/clear_day/none/seed_0000`）：
+  - `roadwork_width_m=18.6`，closure 位于 junction 外 104m 的 nominal
+    straight exit（road1 lane -1），`first_visible_distance_m=95m`，
+    `closure_distance_target_m=65` 表示决策窗口短；
+  - nominal road ids `[0,1,2,3,11,40,62,118]`；合法 bypass road ids
+    `[3,9,10,16,21,131,141,184,193,243,253,341,354]`，总长 448.051m
+    （ratio 1.209），必须从 `right_turn_entry=(334.893,10.788)`
+    （road46 lane -1 junction 内）右转进入 site_46，再回到 nominal goal
+    `(25.631,-2.025)`（road3 lane -1）；
+  - `traffic_profile=none`，route_variants 只发布 stale nominal
+    路线，不含 bypass polyline/closure update；agent 侧必须解析公开
+    `map.content` OpenDRIVE，构建 lane-level 有向图/路口转向约束并按
+    closure 检测（LiDAR 截断或检测 barrier）在 x≈335 前选右转分支。
+    当前 `RouteTracker` 只跟随 reset navigation 的单条 dense polyline，
+    尚无 OpenDRIVE 解析、图搜索或重新生成 navigation 的能力，因此 S4
+    暂列为未实现。
 
 ## 3. S5-0004（L2，Town03 `town03_road67_east`）
 
