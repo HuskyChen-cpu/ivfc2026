@@ -1101,7 +1101,7 @@ class DrivingAgent:
                 except (TypeError, ValueError):
                     remain_m = None
                 if remain_m is not None and math.isfinite(remain_m) and remain_m <= 3.5:
-                    hold_s = 6.5
+                    hold_s = 9.5
                     self._end_hold_steps = max(1, int(round(hold_s / max(self.dt, 0.05))))
                     self._end_hold_done = True
                     self._emit_decision(

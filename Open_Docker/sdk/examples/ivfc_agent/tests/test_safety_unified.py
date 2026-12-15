@@ -162,3 +162,42 @@ class TestUnifiedSafety(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestRadarStaticClutter(unittest.TestCase):
+    def _radar(self, count=2, depth=5.0):
+        # columns depth, altitude, azimuth, velocity (receding=positive)
+        rows = []
+        for i in range(count):
+            rows.append([depth + 0.05 * i, 0.0, 0.01 * i, -4.0])
+        return np.asarray(rows, dtype=np.float32)
+
+    def test_sparse_radar_static_clutter_ignored(self):
+        layer = SafetyLayer()
+        settings = layer.config
+        # Transform places the radar returns ~2.5m ahead of the bumper.
+        spec = {'x': 2.0184, 'y': 0.0, 'z': 0.4665, 'yaw': 0.0,
+                'pitch': 0.0, 'roll': 0.0}
+        request = _request(
+            speed=4.0,
+            radar_ego=__import__('ivfc_agent.radar', fromlist=['RadarBEVBuilder'])
+            .RadarBEVBuilder(__import__('ivfc_agent.config', fromlist=['AgentConfig']).AgentConfig().bev)
+            .radar_to_ego(self._radar(count=2, depth=3.0), spec),
+        )
+        control = layer(request, _control(), None)
+        self.assertEqual(control['brake'], 0.0)
+        self.assertFalse(layer.applied)
+
+    def test_dense_radar_static_still_brakes(self):
+        layer = SafetyLayer({'ttc_threshold': 0.8, 'static_ttc_margin': 0.1})
+        spec = {'x': 2.0184, 'y': 0.0, 'z': 0.4665, 'yaw': 0.0,
+                'pitch': 0.0, 'roll': 0.0}
+        from ivfc_agent.radar import RadarBEVBuilder
+        from ivfc_agent.config import AgentConfig
+        radar = RadarBEVBuilder(AgentConfig().bev).radar_to_ego(
+            self._radar(count=9, depth=3.0), spec)
+        request = _request(speed=4.0, radar_ego=radar)
+        control = layer(request, _control(), None)
+        self.assertEqual(control['brake'], 1.0)
+        self.assertIn('ttc_brake', layer.last_telemetry.get('reasons', []))
+        self.assertEqual(layer.last_telemetry['obstacle_kind'], 'static')

@@ -164,6 +164,10 @@ class SafetyLayerConfig:
     # LiDAR 地面剔除：走廊内 z 分位数作为地面高度，仅保留高出地面
     # ground_clearance 且低于 ground_clearance + max_height 的点。
     min_obstacle_points: int = 5
+    # 雷达-only 静态回波最少点数。S3 窄路场景中雷达会在地面/路缘产生
+    # 2.5-3.5m 的 1-6 点稀疏静态杂波，若直接按 static TTC 会持续误刹；
+    # 要求达到该点数才当作真实静态障碍（LiDAR 确认的障碍不受限）。
+    static_radar_min_points: int = 8
     ground_clearance: float = 0.5
     ground_z_percentile: float = 20.0
     # 内存中保留的最近事件条数。
@@ -215,6 +219,7 @@ class SafetyLayerConfig:
             ('corridor_slow_brake', ('corridor_slow_brake',), float),
             ('corridor_min_speed', ('corridor_min_speed',), float),
             ('min_obstacle_points', ('min_obstacle_points',), int),
+            ('static_radar_min_points', ('static_radar_min_points',), int),
             ('ground_clearance', ('ground_clearance',), float),
             ('ground_z_percentile', ('ground_z_percentile',), float),
             ('max_events', ('max_events',), int),
@@ -290,6 +295,8 @@ class SafetyLayerConfig:
             0.0, _env_float('IVFC_CORRIDOR_MIN_SPEED', out.corridor_min_speed))
         out.min_obstacle_points = max(1, _env_int(
             'IVFC_SAFETY_MIN_OBSTACLE_POINTS', out.min_obstacle_points))
+        out.static_radar_min_points = max(1, _env_int(
+            'IVFC_STATIC_RADAR_MIN_POINTS', out.static_radar_min_points))
         return out
 
 
@@ -431,6 +438,8 @@ class SafetyLayer:
             telemetry['closing_speed'] = closing
             telemetry['obstacle_kind'] = obstacle_kind
             telemetry['obstacle_lateral_m'] = self._last_obstacle_lateral
+            telemetry['obstacle_source'] = getattr(
+                self, '_last_obstacle_source', '')
             fixed_distance = self._fixed_corridor_distance(request)
             telemetry['fixed_corridor_distance'] = fixed_distance
             telemetry['fixed_would_brake'] = bool(
@@ -441,6 +450,7 @@ class SafetyLayer:
                 'points': point_count,
                 'lateral': self._last_obstacle_lateral,
                 'kind': obstacle_kind,
+                'source': getattr(self, '_last_obstacle_source', ''),
                 'ttc': ttc,
                 'closing': closing,
             }
@@ -613,6 +623,7 @@ class SafetyLayer:
         """
         cfg = self.config
         self._last_obstacle_lateral = None
+        self._last_obstacle_source = ''
         # 供有界绕障使用的、已做地面过滤的全宽度 LiDAR 点（不是仅走廊内）。
         self._last_ground_points = None
         # LiDAR 扫描距离随车速扩展：必须覆盖 speed*(ttc+静态余量) 这段
@@ -635,6 +646,7 @@ class SafetyLayer:
         point_count = 0
         closing = 0.0
         nearest_source = ''
+        lidar_count = 0
         vehicle_like = False
         radar_speed_abs = 0.0
         radar_has_velocity = False
@@ -691,6 +703,7 @@ class SafetyLayer:
                         distance = float(
                             np.min(x[obstacle]) - cfg.min_forward_distance)
                         point_count = count
+                        lidar_count = count
                         nearest_source = 'lidar'
                         ox, oy, oz = x[obstacle], y[obstacle], z[obstacle]
                         span_y = float(np.max(oy) - np.min(oy))
@@ -795,6 +808,18 @@ class SafetyLayer:
         else:
             closing = radar_closing
             kind = 'dynamic' if (vehicle_like or radar_dynamic) else 'static'
+
+        self._last_obstacle_source = nearest_source
+        # 雷达-only 稀疏静态杂波抑制：真实静态障碍通常有 LiDAR 点云确认；
+        # 纯雷达 1-7 点在 S3 窄路中会反复触发 2.5-3.5m 的静态 TTC 误刹
+        # （无碰撞、往返 130 帧 brake=1）。极近 (<0.8m) 仍保留紧急制动。
+        if (nearest_source == 'radar' and kind == 'static'
+                and lidar_count < cfg.min_obstacle_points
+                and int(point_count) < cfg.static_radar_min_points
+                and distance is not None and 0.8 < distance <= 4.2):
+            # Keep telemetry kind as static for diagnostics, but no TTC/AEB.
+            self._last_obstacle_source = nearest_source
+            return distance, point_count, None, 0.0, 'static'
 
         # 动态目标用相对接近速度 closing；静态/同速跟车用自车速度。
         if kind == 'dynamic' and closing > 0.0:
