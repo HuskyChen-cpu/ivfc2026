@@ -43,7 +43,10 @@ class TestS4Follow(unittest.TestCase):
             yaw += speed / 2.85 * math.tan(wheel) * dt
             proj = route.project_world(x, y)
             max_dist = max(max_dist, proj.distance)
+            last_ctrl = ctrl
         self.assertTrue(fol.completed, tel)
+        self.assertGreaterEqual(float(last_ctrl['brake']), 0.95)
+        self.assertEqual(float(last_ctrl['steer']), 0.0)
         self.assertLess(max_dist, 1.0)
         self.assertLess(math.hypot(x - pts[-1][0], y - pts[-1][1]), 5.0)
 

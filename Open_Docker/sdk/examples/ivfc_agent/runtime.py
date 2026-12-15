@@ -1497,6 +1497,19 @@ class DrivingAgent:
                                             's4_follow_' + fs, obs=obs,
                                             route_s=f_tel.get('route_s'),
                                             steps=f_tel.get('steps'))
+                elif self.s4_follower.completed:
+                    # 到达目标后锁存制动，避免把控制权交回模型后继续滑行
+                    # 越过 nominal goal 或撞上静态障碍。
+                    control = {
+                        'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
+                        'reverse': False, 'hand_brake': False,
+                    }
+                    telemetry['safety_source'] = 's4_route_follow'
+                    telemetry['s4_follow'] = self.s4_follower.last_telemetry
+                    if self._s4_follow_prev_state != 'done':
+                        self._s4_follow_prev_state = 'done'
+                        self._emit_decision(request, 's4_router',
+                                            's4_follow_done', obs=obs)
 
             # S3 L2 协商场景：ego 清出瓶颈后对手需恢复并通过瓶颈，路线完成
             # 判定早于对手通过会触发 S3BatchNegotiationInteraction 失败。
