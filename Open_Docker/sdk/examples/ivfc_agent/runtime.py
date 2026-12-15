@@ -37,6 +37,7 @@ from .route import RouteTracker
 from .safety_layer import SafetyLayer
 from .safety_trace import SafetyTraceLogger
 from .s9_controller import S9ControllerConfig, S9ParkingController
+from .s4_evidence import S4ClosureDetector, S4EvidenceConfig
 from .sensors import (
     ObservationBuffer,
     SensorRegistry,
@@ -349,6 +350,7 @@ class DrivingAgent:
         self._s4_goal_xy = None
         self._s4_gps_anchor = None
         self._s4_gps_scale = 1.0
+        self._s4_detector = None
 
     def _init_perception(self, request: dict) -> None:
         """建立与场景无关的感知、路线、BEV 和控制器组件。"""
@@ -369,6 +371,10 @@ class DrivingAgent:
             self._map_xml = str(raw_map.get('content') or '') if isinstance(raw_map, dict) else ''
         except Exception:
             self._map_xml = ''
+        try:
+            self._s4_detector = S4ClosureDetector(S4EvidenceConfig())
+        except Exception:
+            self._s4_detector = None
         self.route = RouteTracker(self._reset_navigation)
         try:
             if self.route.world.shape[0] >= 2:
@@ -964,12 +970,29 @@ class DrivingAgent:
 
     def _detect_s4_closure(self, obs: Observation, ego: Any,
                            lidar_ego: np.ndarray | None) -> tuple[float, float] | None:
-        """Return a world-space closure point once field evidence is seen.
-
-        Filled in after on-track camera/LiDAR calibration; returning None
-        keeps the nominal route active until evidence is available.
-        """
-        return None
+        """Return a world-space closure point once field evidence is seen."""
+        det = getattr(self, '_s4_detector', None)
+        if det is None:
+            return None
+        try:
+            triggered, tel = det.update(obs.cameras.get('front'))
+        except Exception:
+            traceback.print_exc()
+            return None
+        if not triggered:
+            return None
+        try:
+            from .s9_parking import point_at_route_s
+            route_world = self.route.world
+            s_now = float(getattr(ego, 'route_s', 0.0) or 0.0)
+            s_block = s_now + 80.0
+            if s_block > float(self.route.route_length) - 15.0:
+                s_block = max(0.0, float(self.route.route_length) - 15.0)
+            x, y, _ = point_at_route_s(route_world, s_block)
+            return (float(x), float(y))
+        except Exception:
+            traceback.print_exc()
+            return None
 
     def _replan_s4(self, request: dict, obs: Observation, ego: Any,
                    closure_xy: tuple[float, float], radius_m: float = 12.0) -> bool:
