@@ -684,5 +684,11 @@ class S9ParkingController:
                 'gap': round(self.bay.gap_length, 2),
                 'obstacles': len(self.bay.obstacles),
             }
+            status['bay_debug'] = self.bay.debug
+            status['bay_obstacles'] = [
+                [round(b.cx, 2), round(b.cy, 2),
+                 round(math.degrees(b.yaw), 1),
+                 round(b.hx, 2), round(b.hy, 2)]
+                for b in self.bay.obstacles]
         self.last_telemetry = status
         return control, status
