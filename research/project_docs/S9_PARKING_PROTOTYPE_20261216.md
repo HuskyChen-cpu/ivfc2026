@@ -98,3 +98,22 @@
   hx=1.92/hy=0.88/cy=0。横向中心已精确落入容差。
 - 全流程 pilot 在 `r21_6ch_10case_20261216T035440` 运行（与 r42 官方
   push 并行），结果待记录。
+
+### r46 全流程 pilot 发现（`r21_6ch_10case_20261216T035440`）
+
+- 成功进入 parking 并执行完整多段路径；但两处 bug：
+  1. `PathFollower._locate()` 搜索窗口 `idx+25` 会跨过短路径段（0.7m/段）
+     跳到后续 gear segment，导致实际绕过了 reverse/forward/reverse
+     微调段；停车结束时 ego yaw 仍 ≈+26.7°（目标0°），位置虽已接近
+     车位中心但全包围盒横向超出 bay。
+  2. `aligning` 级联控制器每步根据 ly 符号重选 gear，在 ly≈0 而 yaw
+     很大时 gear 每帧翻转（+1/-1），车辆原地不动，10s 超时后错误进入
+     holding。
+- r47 修复：
+  - `_locate()` 只在当前 gear segment 内搜索
+    （`hi=max(idx+1, seg_end_idx+1)`）；
+  - `aligning` 修正阶段固定 gear，仅在 bay corridor 边界
+    （center_x>1.55 或 <-1.55）切换；
+  - approach 速度曲线改为 `clamp(0.65*(dist-0.12), 0, 1.3)`，去掉
+    强制 0.12m/s 蠕行下限，缩短接近时间并更贴近 staging pose。
+- r47 镜像与下一轮全流程 pilot 验证中。
