@@ -43,8 +43,12 @@ def _synthetic_lidar(ego_x, ego_y, ego_yaw, parked_centers,
             cx, shoulder_y, 3.84, 1.76, (-1.2, -0.6, 0.0, 0.2)))
     arr = np.asarray(world_pts, dtype=np.float64)
     c, s = math.cos(ego_yaw), math.sin(ego_yaw)
-    dx = arr[:, 0] - ego_x
-    dy = arr[:, 1] - ego_y
+    # lidar_ego is expressed in the vehicle actor frame (1.3936 m ahead of
+    # the GNSS rear-axle origin used by EgoStateEstimator).
+    ox = ego_x + 1.3936 * c
+    oy = ego_y + 1.3936 * s
+    dx = arr[:, 0] - ox
+    dy = arr[:, 1] - oy
     # world -> ego (x forward, y left)
     lx = c * dx + s * dy
     ly = -s * dx + c * dy
@@ -103,7 +107,7 @@ class TestS9BayDetection(unittest.TestCase):
         lidar = _synthetic_lidar(25.0, 0.0, 0.0, [])
         # Build mirrored lidar directly in ego frame (ego at 25,0,0).
         arr = np.asarray(world_neg)
-        arr[:, 0] -= 25.0
+        arr[:, 0] -= (25.0 + 1.3936)
         lidar = np.column_stack((arr, np.zeros(len(arr))))
         est = detect_parking_bay(
             lidar, 25.0, 0.0, 0.0, world, ego_s=25.0, config=S9Config())

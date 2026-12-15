@@ -56,6 +56,10 @@ class S9Config:
     bay_ahead_margin_m: float = 0.5
     bay_ahead_max_m: float = 26.0
     obstacle_margin_m: float = 0.08
+    # EgoStateEstimator x/y is the GNSS/rear-axle origin, while lidar_ego
+    # points from sensor_to_ego are relative to the CARLA actor origin,
+    # which sits reference_to_center ahead of the GNSS origin.
+    lidar_origin_shift_m: float = 1.3936
 
 
 # ---------------------------------------------------------------------------
@@ -134,16 +138,20 @@ def point_at_route_s(world: np.ndarray, s: float
 # LiDAR shoulder-bay detection
 # ---------------------------------------------------------------------------
 def _lidar_to_world(lidar_ego: np.ndarray, ego_x: float, ego_y: float,
-                    ego_yaw: float) -> np.ndarray:
+                    ego_yaw: float, origin_shift: float = 0.0) -> np.ndarray:
     pts = np.asarray(lidar_ego, dtype=np.float64)
     if pts.ndim != 2 or pts.shape[0] == 0 or pts.shape[1] < 3:
         return np.zeros((0, 3))
     pts = pts[np.all(np.isfinite(pts[:, :3]), axis=1)]
     c, s = math.cos(ego_yaw), math.sin(ego_yaw)
+    # Actor/vehicle-centre origin (where lidar_ego is expressed) relative to
+    # the GNSS rear-axle origin used by EgoStateEstimator.
+    ox = ego_x + float(origin_shift) * c
+    oy = ego_y + float(origin_shift) * s
     x = pts[:, 0]
     y = pts[:, 1]
-    wx = ego_x + c * x - s * y
-    wy = ego_y + s * x + c * y
+    wx = ox + c * x - s * y
+    wy = oy + s * x + c * y
     return np.column_stack((wx, wy, pts[:, 2]))
 
 
@@ -162,7 +170,8 @@ def detect_parking_bay(
     if world.ndim != 2 or world.shape[0] < 2:
         est.reason = 'no_route'
         return est
-    world_pts = _lidar_to_world(lidar_ego, ego_x, ego_y, ego_yaw)
+    world_pts = _lidar_to_world(lidar_ego, ego_x, ego_y, ego_yaw,
+                                cfg.lidar_origin_shift_m)
     if world_pts.shape[0] < 40:
         est.reason = 'few_lidar'
         return est

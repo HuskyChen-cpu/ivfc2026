@@ -45,7 +45,9 @@ def test_s9_shoulder_parallel_parking_mission_sim():
         wy = np.concatenate([car_pts[:, 1], ground[:, 1]])
         wz = np.concatenate([car_pts[:, 2], ground[:, 2]])
         c, s = math.cos(ego.yaw), math.sin(ego.yaw)
-        dx, dy = wx - ego.x, wy - ego.y
+        ox = ego.x + 1.3936 * c
+        oy = ego.y + 1.3936 * s
+        dx, dy = wx - ox, wy - oy
         lx = c * dx + s * dy
         ly = -s * dx + c * dy
         mask = (np.abs(lx) < 45) & (np.abs(ly) < 8)
