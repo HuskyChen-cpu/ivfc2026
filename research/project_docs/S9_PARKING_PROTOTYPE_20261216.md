@@ -117,3 +117,45 @@
   - approach 速度曲线改为 `clamp(0.65*(dist-0.12), 0, 1.3)`，去掉
     强制 0.12m/s 蠕行下限，缩短接近时间并更贴近 staging pose。
 - r47 镜像与下一轮全流程 pilot 验证中。
+
+### r47 全流程 pilot 结果（`r21_6ch_10case_20261216T040720`）
+
+- 任务状态机全流程完成：`waiting→bay_search→approach→parking→aligning→holding→exiting→resume_lane`，
+  最终 `S9MultiBayParking` **SUCCESS**（`maximum_stop_duration_s=3.9s`），
+  `RouteCompletionTest=100%`，时间 98.25s 时由任务完成触发结束。
+- 但通用指标失败（`report.json`/`evaluator.log`/`RouteScenario_*.json`）：
+  - `OutsideRouteLanesTest` FAILURE `4.06%`；
+  - `CollisionTest` FAILURE `1`，`evaluator.log` 记录
+    `S9 RANDOM CONTACT: hero static.sidewalk None`（与 `S9Collision_*` 车辆全 0）。
+- 根因（读取官方 evaluator 只读源码 + 轨迹复算）：
+  1. `S9` 的 `OutsideRouteLanesTest` override 仅在**完整车身 4 顶点**都落在
+     `road3` 的 Driving/Shoulder 走廊（局部 y 约 `[-1.75, 4.2]`，相对 bay 中心
+     `[-4.73, +1.22]`）时豁免；旧 entry grid plan 在前进转弯段把车身外角推到
+     `bay_y ≈ +5.96`（越过 y=4.2 人行道边界约 1.7m），t≈36.9–63.3s 共约 26s
+     车身压在 sidewalk 上 → 触发 `static.sidewalk` 碰撞和 outside-lane 4.06%。
+  2. 实测转向响应：低速段有效等效轮角/控制 steer ≈ 0.97 rad/单位（非旧
+     `steer_output_scale=0.8185` 假设）；旧缩放使 follower 实际转角比计划小
+     ~20%，造成 r47 跟踪横向/航向误差（r47 中 yaw 误差一度 +5°、对齐阶段
+     yaw 10° 时外侧角越界）。
+  3. aligning 的 `desired_yaw` 仍以 `ly=0` 为平衡点，与新增横向目标偏置不一致，
+     且严格 tolerance 下 timeout 才进 holding。
+
+### r48 修复（本地镜像 `myteam/model:remote-v4-6ch-r48-s9`）
+
+- `FollowerConfig.steer_output_scale=1.03`（补偿 0.97 实测响应），aligning 同步；
+- 入口泊车改为**解析倒车双圆弧 S 弯 + 起步短直线**（不再依赖离散 Hybrid A*，
+  避免障碍点云/网格离散导致的规划脆弱）：
+  - `staging_offset_m=+5.0`（停到车位前方，标准倒车入位）；
+  - `park_steer_rad=0.62`、`park_lateral_offset_m=-0.06`；
+  - 几何角点范围 `ymax≈1.114`（相对 bay 中心；边界 +1.22，余量 ≈0.11m），
+    与前后停放车辆 OBB（含 simulated/runtime 两套点云位置）最小净距 >0.25m；
+  - 修正 aligning 目标横向偏置（`ey=target_y-ly`，`desired_yaw=gear*2.2*ey`）。
+- 出口仍用细网格 planner（step 0.35/xy 0.1/yaw 4°）+ `corner_y_bounds=(-4.68,1.14)`；
+  对 90 组不同出库起始位姿（含 x/y/yaw 扰动、runtime/sim 两套障碍）全部 0.1s
+  内成功且角点 `ymax≤1.16`；
+- `resume_lane→done` 条件改为 speed>0.85、路线横向误差<0.5m、航向误差<5°、
+  actor 中心越过 bay+8m 并保持 0.8s，确保先满足 S9 recovery 判据；
+- 离线 `test_s9_controller_sim.py` 更新真实转向响应 `wheel=0.97*steer`，并新增
+  全程角点 corridor 断言（禁止越 sidewalk/outside lanes）、碰撞 0、max_lat≤1.20；
+  agent 全量单测 192 passed。
+- r48 真实闭环 pilot：`r21_6ch_10case_20261216T050811` 运行中。
