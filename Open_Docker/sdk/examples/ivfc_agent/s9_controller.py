@@ -75,7 +75,7 @@ class PathFollower:
         # Monotonic progress: never jump back into a previous gear segment
         # whose start/end points overlap the current one.
         lo = self.idx
-        hi = min(len(self.path), self.idx + 25)
+        hi = min(len(self.path), max(self.idx + 1, self.seg_end_idx + 1))
         best_i = self.idx
         best_d = float('inf')
         for i in range(lo, hi):
@@ -497,7 +497,7 @@ class S9ParkingController:
                 self._set_state('bay_search')
             else:
                 dist_s = self.staging_s - route_s
-                desired = _clamp(0.45 * max(0.0, dist_s - 0.12), 0.12,
+                desired = _clamp(0.65 * max(0.0, dist_s - 0.12), 0.0,
                                  cfg.approach_speed)
                 if dist_s <= 0.12:
                     desired = 0.0
@@ -517,9 +517,9 @@ class S9ParkingController:
                     'dist_s': round(dist_s, 3),
                     'stop_timer': round(self._stop_timer, 2),
                 }
-                if dist_s <= 0.20 \
+                if dist_s <= 0.18 \
                         and abs(speed) < 0.08 \
-                        and self._stop_timer >= 0.25:
+                        and self._stop_timer >= 0.20:
                     self._entry_start_local = \
                         self._world_pose_local(ego)
                     t0 = time.perf_counter()
@@ -580,21 +580,18 @@ class S9ParkingController:
                         self._set_state('holding')
                 else:
                     self.align_timer = 0.0
-                    # Choose the direction whose motion immediately reduces
-                    # lateral error, then cascade lateral error -> desired
-                    # heading -> steering.  This stays inside the bay while
-                    # taking at most ~1-2 m of longitudinal room.
-                    want_right = ly < 0.0
-                    yaw = lyaw
-                    if abs(yaw) > math.radians(3.0):
-                        lat_vel_sign = math.copysign(1.0, math.sin(yaw))                             if abs(math.sin(yaw)) > 1e-6 else 0.0
-                        gear = 1 if ((lat_vel_sign > 0.0) == want_right) \
-                            else -1
-                    else:
-                        gear = 1 if ex > 0.0 else -1
-                    if gear > 0 and center_x > 1.45:
+                    # Keep one gear for the correction episode (avoid
+                    # per-step chatter around lateral error zero).  Switch
+                    # only when the bay corridor boundary is reached.
+                    gear = int(self.align_gear) if self.align_gear else 0
+                    if gear not in (1, -1):
+                        if abs(ex) > 0.10:
+                            gear = 1 if ex > 0.0 else -1
+                        else:
+                            gear = -1 if lyaw > 0.0 else 1
+                    if gear > 0 and center_x > 1.55:
                         gear = -1
-                    elif gear < 0 and center_x < -1.45:
+                    elif gear < 0 and center_x < -1.55:
                         gear = 1
                     self.align_gear = gear
                     desired_yaw = _clamp(-gear * 2.2 * ly,
