@@ -77,6 +77,7 @@ start_tunnel() {
 #!/usr/bin/env bash
 while true; do
   ssh -C -F "$SSH_CONFIG" -o BatchMode=yes -o ExitOnForwardFailure=yes \\
+    -o ControlMaster=no -o ControlPath=none \\
     -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \\
     -N -L 0.0.0.0:${MODEL_PORT}:127.0.0.1:${MODEL_PORT} "$SSH_TARGET" \\
     >>"$TUNNEL_LOG" 2>&1
