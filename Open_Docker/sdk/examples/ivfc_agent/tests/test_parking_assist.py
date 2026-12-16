@@ -1,5 +1,6 @@
 """Unit tests for the low-speed parking assist."""
 
+import math
 import unittest
 
 from ivfc_agent.parking_assist import ParkingAssist, ParkingConfig
@@ -119,6 +120,21 @@ class TestParkingAssist(unittest.TestCase):
         assist = ParkingAssist(ParkingConfig(enabled=True))
         out = assist.apply(_control(), _task(20, 0), (18.7, 0.05, 0.0),
                            0.0, 0.1, route_follow=True)
+        self.assertEqual(assist.last_telemetry.get('reason'), 'parked')
+        self.assertEqual(out['brake'], 1.0)
+        self.assertEqual(out['throttle'], 0.0)
+
+    def test_route_follow_accepts_official_near_heading_window(self):
+        # Official S6 heading tolerance is 5 deg; r67 approached to 4.8 deg
+        # while still within the 0.68 m radius and stalled without stopping.
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        yaw = 0.083  # ~4.76 deg
+        # Actor origin placed so the GNSS antenna (origin + 1.3936 m forward)
+        # sits 0.6 m from the instructed destination.
+        x = 0.6 - 1.3936 * math.cos(yaw)
+        y = -1.3936 * math.sin(yaw)
+        out = assist.apply(_control(), _task(0.0, 0.0), (x, y, yaw),
+                           0.0, 0.6, route_follow=True)
         self.assertEqual(assist.last_telemetry.get('reason'), 'parked')
         self.assertEqual(out['brake'], 1.0)
         self.assertEqual(out['throttle'], 0.0)

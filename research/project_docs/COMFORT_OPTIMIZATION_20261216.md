@@ -270,6 +270,19 @@
     comfort proxy 92.02% / 150/163）。同批 r66 的 S6-0003 失败日志显示
     模型服务连接被重置/拒绝（`service_infer_calls=32`、永久 rule
     fallback），属测试期隧道故障；r67 在稳定网络下复测 S6。
+  - **r68（S6 终点泊车窗修复）**：在正确 `IVFC_PARKING_ASSIST=1` 条件下
+    复测 S6-0003 发现 r58 低速平滑控制器在终点前
+    `actor_distance≈0.65m`、`yaw_err≈-5.5°` 时油门仅 0.18 无法克服静摩擦，
+    停车辅助持续 `route_approach` 停滞，随后 `parking_escape` 蠕行越过车位。
+    r67 官方 S6 失败根因即此（不是开启/关闭 parking_assist）。
+    `parking_assist.py` 将 `stop_yaw_deg` 默认 4.5°→**4.9°**（官方
+    `Scene6ParkingCompletion` heading 容差 5.0°，留 0.1° 余量），使车辆在
+    低速对齐窗口内及时锁存 `brake=1.0`；新增 r68 回归单测，全量单测
+    **239 passed**。本地 **r68 S6-0003 真实闭环**
+    （`runs/closed_loop_runs/r21_6ch_10case_20261217T072943/`）：passed，
+    Route=100、Collision=0、Scene6ParkingCompletion=**0.587m**、
+    Duration=56.3s≤300、AgentBlocked SUCCESS、failed_criteria=[]，
+    comfort proxy **88.24%（90/102）**，steps 1024 / wall 599s。
 
 ## 7. 四轮舒适度候选（r61，本地代码，未闭环复测）
 

@@ -45,7 +45,7 @@ class ParkingConfig:
     activate_distance: float = 25.0
     stop_along: float = 0.65
     stop_cross: float = 0.30
-    stop_yaw_deg: float = 4.5
+    stop_yaw_deg: float = 4.9
     max_speed: float = 1.2
     allow_reverse: bool = False
 
@@ -57,7 +57,7 @@ class ParkingConfig:
                 5.0, _env_float('IVFC_PARKING_ACTIVATE_M', 25.0)),
             stop_along=max(0.2, _env_float('IVFC_PARKING_STOP_ALONG_M', 0.65)),
             stop_cross=max(0.1, _env_float('IVFC_PARKING_STOP_CROSS_M', 0.30)),
-            stop_yaw_deg=max(1.0, _env_float('IVFC_PARKING_STOP_YAW_DEG', 4.5)),
+            stop_yaw_deg=max(1.0, _env_float('IVFC_PARKING_STOP_YAW_DEG', 4.9)),
             max_speed=max(0.3, _env_float('IVFC_PARKING_MAX_SPEED', 1.2)),
             allow_reverse=_env_bool('IVFC_PARKING_ALLOW_REVERSE', False),
         )
