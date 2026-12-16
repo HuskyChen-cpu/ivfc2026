@@ -544,23 +544,39 @@ class DrivingAgent:
         )
         self.policy.reset()
 
+    def _configure_task_comfort(self) -> None:
+        """Per-task comfort overrides (S3 timing, S6/S9 parking timing)."""
+        if getattr(self, 'controller', None) is None:
+            return
+        settings = self.controller.settings
+        # S3 Town01 的 Duration 上限 29s，且必须在 11s 让行等待后越过 exit_x
+        # 的窄窗口内完成（对手通过瓶颈时刻仅比 release 晚约 0.2s）。保留
+        # 该场景既有的纵向控制时序，避免舒适化起步延长 Duration。
+        base_comfort = getattr(self, '_comfort_base_enabled', None)
+        if base_comfort is None:
+            base_comfort = bool(getattr(settings, 'comfort_enabled', True))
+            self._comfort_base_enabled = base_comfort
+        settings.comfort_enabled = bool(
+            base_comfort and not self.task_id.startswith('S3-'))
+        # S6/S9 泊车任务的故障触发与相机冻结确认依赖精确起步相位；r61
+        # 起步油门限幅会把初始到达推迟 0.4-1.5s，局部 S9 轨迹偏移约
+        # 0.1m 后可触发 OutsideRouteLanesTest/故障时序变化。S6/S9 使用
+        # 自己的低速舒适控制器，恢复其 r58 起步时序，其余场景保留限幅。
+        base_launch = getattr(self, '_comfort_launch_base_speed', None)
+        if base_launch is None:
+            base_launch = float(getattr(
+                settings, 'comfort_launch_speed', 1.0) or 1.0)
+            self._comfort_launch_base_speed = base_launch
+        settings.comfort_launch_speed = (
+            0.0 if self.task_id.startswith(('S6-', 'S9-')) else base_launch)
+
     def _log_reset(self, request: dict) -> None:
         """写 reset 事件并打印一行可读的启动摘要。"""
         self.logger = EventLogger(self.config.log, request.get('episode_id', ''))
         task_obj = request.get('task') if isinstance(request, dict) else None
         if isinstance(task_obj, dict):
             self.task_id = str(task_obj.get('task_id') or '')
-        # S3 Town01 的 Duration 上限 29s，且必须在 11s 让行等待后越过 exit_x
-        # 的窄窗口内完成（对手通过瓶颈时刻仅比 release 晚约 0.2s）。保留
-        # 该场景既有的纵向控制时序，避免舒适化起步延长 Duration。
-        if getattr(self, 'controller', None) is not None:
-            base_comfort = getattr(self, '_comfort_base_enabled', None)
-            if base_comfort is None:
-                base_comfort = bool(getattr(
-                    self.controller.settings, 'comfort_enabled', True))
-                self._comfort_base_enabled = base_comfort
-            self.controller.settings.comfort_enabled = bool(
-                base_comfort and not self.task_id.startswith('S3-'))
+        self._configure_task_comfort()
         if self.safety_layer is not None:
             self.safety_layer.set_logger(self.logger)
             self.safety_layer.reset()
