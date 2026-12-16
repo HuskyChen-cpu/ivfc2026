@@ -255,6 +255,21 @@
     failed_criteria=[]）；S7 comfort proxy **80.0%（28/35）** vs r64
     66.67%（24/36），safety 介入帧 32 vs 38，steps 351 / wall 226s；
     S1 comfort proxy **98.0%（49/50）** 持平，0 safety，wall 284s。
+  - **r67（S6/S9 起步时序回归修复）**：r66 hard 回归中 `S9-0006` 失败于
+    `OutsideRouteLanesTest`（route=100、collision=0、S9MultiBayParking
+    SUCCESS 4.75s）。对照 r58 通过轨迹定位：r61 起步油门限幅使 S9 故障
+    等待初期到达延迟 0.4–1.5s，泊车/驶出轨迹偏移约 0.1m，触发官方 S9
+    shoulder 全包围盒补丁边界；`runtime.py` 新增
+    `_configure_task_comfort()`：对 `S6-`/`S9-` 任务将
+    `comfort_launch_speed=0.0`（恢复 r58 起步时序），其余场景保留限幅；
+    S3 仍关闭 comfort；新增 `tests/test_task_comfort.py`，全量单测
+    **238 passed**。本地 **r67 S9-0006 真实闭环**
+    （`runs/closed_loop_runs/r21_6ch_10case_20261217T060440/`）：passed，
+    Route=100、Collision=0、Outside=0、S9MultiBayParking=4.7s、
+    failed_criteria=[]；轨迹与 r58 通过轨迹逐帧偏差 <5cm（steps 1632，
+    comfort proxy 92.02% / 150/163）。同批 r66 的 S6-0003 失败日志显示
+    模型服务连接被重置/拒绝（`service_infer_calls=32`、永久 rule
+    fallback），属测试期隧道故障；r67 在稳定网络下复测 S6。
 
 ## 7. 四轮舒适度候选（r61，本地代码，未闭环复测）
 
