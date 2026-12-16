@@ -29,7 +29,14 @@ HEALTH="http://127.0.0.1:${MODEL_PORT}/health"
 
 mkdir -p "$OUT_ROOT/logs" "$LOG_DIR"
 log() { printf '[r21-10case] %s %s\n' "$(date '+%F %T')" "$*" | tee -a "$DRIVER_LOG"; }
-ssh_q() { ssh -F "$SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 "$SSH_TARGET" "$@"; }
+ssh_q() {
+  local n
+  for n in 1 2 3; do
+    timeout 25 ssh -F "$SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 "$SSH_TARGET" "$@" && return 0
+    sleep 2
+  done
+  return 1
+}
 
 # single instance
 exec 9>"$LOCK"
@@ -84,13 +91,33 @@ while true; do
     -o ControlMaster=no -o ControlPath=none \\
     -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \\
     -N -L 0.0.0.0:${MODEL_PORT}:127.0.0.1:${MODEL_PORT} "$SSH_TARGET" \\
-    >>"$TUNNEL_LOG" 2>&1
-  sleep 5
+    >>"$TUNNEL_LOG" 2>&1 &
+  spid=$!
+  ready=0
+  for i in $(seq 1 20); do
+    sleep 3
+    if curl -s --max-time 3 "$HEALTH" | grep -q '"ok"[[:space:]]*:[[:space:]]*true'; then ready=1; break; fi
+    kill -0 "$spid" 2>/dev/null || break
+  done
+  if [ "$ready" -eq 0 ]; then
+    kill "$spid" 2>/dev/null || true
+    wait "$spid" 2>/dev/null || true
+    sleep 2
+    continue
+  fi
+  fails=0
+  while kill -0 "$spid" 2>/dev/null; do
+    sleep 10
+    if curl -s --max-time 3 "$HEALTH" | grep -q '"ok"[[:space:]]*:[[:space:]]*true'; then fails=0; else fails=$((fails+1)); fi
+    if [ "$fails" -ge 6 ]; then kill "$spid" 2>/dev/null || true; break; fi
+  done
+  wait "$spid" 2>/dev/null || true
+  sleep 2
 done
 EOF
   chmod +x "$LOG_DIR/r21_6ch_tunnel_supervisor.sh"
   setsid -f bash "$LOG_DIR/r21_6ch_tunnel_supervisor.sh" >/dev/null 2>&1 < /dev/null
-  for i in $(seq 1 60); do
+  for i in $(seq 1 90); do
     if curl -s --max-time 3 "$HEALTH" | grep -q '"ok"[[:space:]]*:[[:space:]]*true'; then
       log "tunnel healthy via $TUNNEL_HOST:$MODEL_PORT"
       return 0
