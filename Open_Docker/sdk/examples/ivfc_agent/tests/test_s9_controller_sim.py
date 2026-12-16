@@ -100,6 +100,14 @@ def test_s9_shoulder_parallel_parking_mission_sim():
             monitor_confirmed=bool(mon['confirmed']),
             monitor_recovered=bool(mon['recovered']),
             base_control=base)
+        # Balanced-coast S9 followers must not emit partial-brake pulses
+        # while following; braking is reserved for final_stop/segment_end.
+        st_now = str(tel.get('state', '')) if isinstance(tel, dict) else ''
+        fst = tel.get('follower') if isinstance(tel, dict) else None
+        if (ctrl is not None and st_now in ('parking', 'exiting')
+                and isinstance(fst, dict) and fst.get('edge') == 'follow'):
+            assert float(ctrl.get('brake', 0.0)) == 0.0
+            assert float(ctrl.get('throttle', 0.0)) <= 0.42 + 1e-6
         if ctrl_obj.state == 'holding' and hold_pose is None:
             hold_pose = (s, lateral, yaw)
         if ctrl_obj.state == 'holding':

@@ -59,11 +59,49 @@ class TestParkingAssist(unittest.TestCase):
         self.assertEqual(out['brake'], 1.0)
         self.assertEqual(out['throttle'], 0.0)
 
-    def test_dynamic_obstacle_yields(self):
+    def test_dynamic_obstacle_without_safety_override_keeps_assist_control(self):
         assist = ParkingAssist(ParkingConfig(enabled=True))
-        safety = {'obstacle_kind': 'dynamic', 'obstacle_distance': 3.0}
+        safety = {'obstacle_kind': 'dynamic', 'obstacle_distance': 3.0,
+                  'applied': False}
         out = assist.apply(_control(), _task(10, 0), (0, 0, 0), 0, 0.0, safety)
-        self.assertEqual(out, _control())
+        # Without a real safety-layer override the assist must keep shaping
+        # the low-speed control instead of passing base throttle 0.7 through.
+        self.assertTrue(assist.last_telemetry.get('active'))
+        self.assertEqual(assist.last_telemetry.get('reason'), 'approach')
+        self.assertNotEqual(out, _control())
+        self.assertLess(out['throttle'], 0.45)
+        self.assertEqual(out['brake'], 0.0)
+
+    def test_dynamic_obstacle_yields_only_when_safety_applied(self):
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        assist.apply(_control(), _task(10, 0), (0, 0, 0), 0, 0.0)
+        self.assertTrue(assist.last_telemetry.get('active'))
+        safety_ctrl = dict(_control())
+        safety_ctrl.update({'throttle': 0.0, 'brake': 1.0})
+        safety = {'obstacle_kind': 'dynamic', 'obstacle_distance': 3.0,
+                  'applied': True}
+        out = assist.apply(safety_ctrl, _task(10, 0), (0, 0, 0), 0, 0.0,
+                           safety)
+        self.assertEqual(out, safety_ctrl)
+        self.assertFalse(assist.last_telemetry.get('active'))
+        self.assertEqual(assist.last_telemetry.get('reason'), 'yield_dynamic')
+
+    def test_missing_destination_after_active_coasts_not_base_throttle(self):
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        base = dict(_control())
+        task = _task(20, 0)
+        for _ in range(20):
+            out = assist.apply(base, task, (10, 0, 0), 0.0, 5.0,
+                               route_follow=True)
+        self.assertGreater(out['brake'], 0.2)
+        # Destination disappears for a step: update telemetry and decay the
+        # previous brake instead of dropping base throttle 0.7 in one frame.
+        out = assist.apply(base, {'type': 'park_at_destination'},
+                           (10, 0, 0), 0.0, 5.0, route_follow=True)
+        self.assertFalse(assist.last_telemetry.get('active'))
+        self.assertEqual(assist.last_telemetry.get('reason'), 'no_destination')
+        self.assertEqual(out['throttle'], 0.0)
+        self.assertLess(out['brake'], 1.0)
 
     def test_route_follow_preserves_steer_and_slows(self):
         assist = ParkingAssist(ParkingConfig(enabled=True))

@@ -35,6 +35,10 @@ class FollowerConfig:
     brake_base: float = 0.15
     brake_speed_gain: float = 0.60
     brake_max: float = 0.90
+    # S9-only low-speed comfort mode: balanced throttle feedforward plus
+    # coasting for moderate overspeed instead of partial-brake pulses.
+    # Left off by default so S4Recovery keeps its existing behavior.
+    balanced_coast: bool = False
 
 
 @dataclass
@@ -183,38 +187,103 @@ class PathFollower:
             return out, self._status('final_stop', d_end)
         dt_eff = max(1e-3, min(0.2, float(dt) if math.isfinite(float(dt))
                               else 0.05))
-        # 速度迟滞：避免在目标速度附近逐帧切换油门/刹车造成低速抖动。
-        if self._ctl_mode not in ('drive', 'brake'):
-            if speed_mag > desired + 0.10:
-                mode = 'brake'
+        thr_cap = (min(cfg.throttle_max, 0.42)
+                   if cfg.balanced_coast else cfg.throttle_max)
+        if cfg.balanced_coast:
+            # Balanced feedforward + coast band: partial brake is reserved
+            # for final_stop/segment_end; only a runaway high-speed overspeed
+            # (> 1.5 m/s, far above S9 follow speeds) falls back to brake.
+            brake_fallback = (
+                speed_mag > desired + 0.45 and speed_mag > 1.5)
+            if self._ctl_mode == 'drive':
+                if brake_fallback:
+                    mode = 'brake'
+                elif speed_mag > desired + 0.10:
+                    mode = 'coast'
+                else:
+                    mode = 'drive'
+            elif self._ctl_mode == 'coast':
+                if brake_fallback:
+                    mode = 'brake'
+                elif speed_mag <= max(0.0, desired - 0.02):
+                    mode = 'drive'
+                else:
+                    mode = 'coast'
+            else:  # brake
+                if brake_fallback:
+                    mode = 'brake'
+                elif speed_mag > desired + 0.10:
+                    mode = 'coast'
+                elif speed_mag <= max(0.0, desired - 0.02):
+                    mode = 'drive'
+                else:
+                    mode = 'coast'
+            self._ctl_mode = mode
+            if mode == 'drive':
+                thr = (0.16 + 0.05 * desired
+                       + 0.20 * max(0.0, desired - speed_mag))
+                thr_target = _clamp(thr, 0.0, thr_cap)
+                brk_target = 0.0
+            elif mode == 'coast':
+                thr_target = 0.0
+                brk_target = 0.0
             else:
-                mode = 'drive'
-        elif self._ctl_mode == 'drive':
-            mode = 'brake' if speed_mag > desired + 0.14 else 'drive'
+                thr_target = 0.0
+                brk_target = _clamp(
+                    cfg.brake_base
+                    + cfg.brake_speed_gain * (speed_mag - desired),
+                    cfg.brake_base, cfg.brake_max)
         else:
-            mode = 'drive' if speed_mag < desired - 0.02 else 'brake'
-        self._ctl_mode = mode
-        if mode == 'drive':
-            if speed_mag < desired + 0.02:
-                thr = (cfg.throttle_base
-                       + cfg.throttle_speed_gain * desired
-                       + cfg.throttle_error_gain * max(
-                           0.0, desired - speed_mag))
+            # 速度迟滞：避免在目标速度附近逐帧切换油门/刹车造成低速抖动。
+            if self._ctl_mode not in ('drive', 'brake'):
+                if speed_mag > desired + 0.10:
+                    mode = 'brake'
+                else:
+                    mode = 'drive'
+            elif self._ctl_mode == 'drive':
+                mode = 'brake' if speed_mag > desired + 0.14 else 'drive'
             else:
-                # 接近目标速度后只保留小幅维持油门，不再追着速度噪声冲高。
-                thr = cfg.throttle_base + 0.20 * desired
-            thr_target = _clamp(thr, 0.0, cfg.throttle_max)
-            brk_target = 0.0
-        else:
-            thr_target = 0.0
-            brk_target = _clamp(
-                cfg.brake_base
-                + cfg.brake_speed_gain * (speed_mag - desired),
-                cfg.brake_base, cfg.brake_max)
+                mode = 'drive' if speed_mag < desired - 0.02 else 'brake'
+            self._ctl_mode = mode
+            if mode == 'drive':
+                if speed_mag < desired + 0.02:
+                    thr = (cfg.throttle_base
+                           + cfg.throttle_speed_gain * desired
+                           + cfg.throttle_error_gain * max(
+                               0.0, desired - speed_mag))
+                else:
+                    # 接近目标速度后只保留小幅维持油门，不再追着速度噪声冲高。
+                    thr = cfg.throttle_base + 0.20 * desired
+                thr_target = _clamp(thr, 0.0, cfg.throttle_max)
+                brk_target = 0.0
+            else:
+                thr_target = 0.0
+                brk_target = _clamp(
+                    cfg.brake_base
+                    + cfg.brake_speed_gain * (speed_mag - desired),
+                    cfg.brake_base, cfg.brake_max)
         # 一阶输出平滑 + 油门/刹车互斥的缓慢交接，降低低速纵向 jerk。
         alpha_thr = min(1.0, dt_eff / (0.24 + dt_eff))
         alpha_brk = min(1.0, dt_eff / (0.20 + dt_eff))
-        if brk_target > 0.0:
+        if cfg.balanced_coast:
+            if mode == 'brake':
+                self._ctl_brake += alpha_brk * (
+                    brk_target - self._ctl_brake)
+                self._ctl_throttle = max(
+                    0.0, self._ctl_throttle
+                    - min(1.0, 4.0 * dt_eff) * self._ctl_throttle)
+                out.update({'throttle': 0.0,
+                            'brake': _clamp(self._ctl_brake, 0.0,
+                                            min(0.55, cfg.brake_max))})
+            else:
+                # Drive/coast must not leak residual partial brake.
+                self._ctl_brake = 0.0
+                self._ctl_throttle += alpha_thr * (
+                    thr_target - self._ctl_throttle)
+                out.update({
+                    'throttle': _clamp(self._ctl_throttle, 0.0, thr_cap),
+                    'brake': 0.0})
+        elif brk_target > 0.0:
             self._ctl_brake += alpha_brk * (brk_target - self._ctl_brake)
             self._ctl_throttle = max(
                 0.0, self._ctl_throttle
@@ -234,8 +303,7 @@ class PathFollower:
                 self._ctl_throttle += alpha_thr * (
                     thr_target - self._ctl_throttle)
                 out.update({
-                    'throttle': _clamp(self._ctl_throttle, 0.0,
-                                       cfg.throttle_max),
+                    'throttle': _clamp(self._ctl_throttle, 0.0, thr_cap),
                     'brake': 0.0})
         return out, self._status('follow', d_end)
 
@@ -326,16 +394,21 @@ class S9ParkingController:
         self.align_timer = 0.0
         self.align_total = 0.0
         self.align_gear = 1
+        self._reset_speed_state()
+        self._ctl_dt = 0.05
+        self.last_telemetry = {'state': self.state}
+
+    def _reset_speed_state(self) -> None:
         self._speed_mode = 'coast'
         self._speed_throttle = 0.0
         self._speed_brake = 0.0
-        self._ctl_dt = 0.05
-        self.last_telemetry = {'state': self.state}
 
     def _set_state(self, state: str) -> None:
         if state != self.state:
             self.state = state
             self.state_history.append(state)
+            # 避免上一状态的速度平滑/制动残留在新状态首帧输出。
+            self._reset_speed_state()
 
     @staticmethod
     def _route_s_at(route_world: Any, x: float, y: float) -> float:
@@ -368,29 +441,48 @@ class S9ParkingController:
         dt = max(1e-3, min(0.2, float(getattr(self, '_ctl_dt', 0.05)
                                       or 0.05)))
         max_thr = _clamp(float(max_throttle), 0.0, 1.0)
-        # 速度迟滞 + 输出一阶平滑：避免低速逐帧油门/刹车抖动。
+        desired = max(0.0, float(desired))
+        # Balanced feedforward + drive/coast/brake modes.  At low speed,
+        # partial brake causes CARLA wheel lock and a brake/re-accelerate
+        # limit cycle, so brake is only used for true stops (desired <= 0.01)
+        # or a large high-speed overspeed fallback (v > 2.2 m/s).
+        brake_overspeed = (
+            desired > 0.01
+            and speed_mag > desired + 0.45
+            and speed_mag > 2.2)
         if desired <= 0.01:
             mode = 'brake'
         elif self._speed_mode == 'drive':
-            mode = 'brake' if speed_mag > desired + 0.18 else 'drive'
-        elif self._speed_mode == 'brake':
-            mode = 'drive' if speed_mag < desired - 0.05 else 'brake'
-        else:
-            if speed_mag < desired - 0.05:
-                mode = 'drive'
-            elif speed_mag > desired + 0.12:
+            if brake_overspeed:
                 mode = 'brake'
+            elif speed_mag > desired + 0.10:
+                mode = 'coast'
             else:
                 mode = 'drive'
+        elif self._speed_mode == 'brake':
+            if brake_overspeed:
+                mode = 'brake'
+            elif speed_mag > desired + 0.10:
+                mode = 'coast'
+            elif speed_mag <= max(0.0, desired - 0.05):
+                mode = 'drive'
+            else:
+                mode = 'coast'
+        else:  # coast (including initial/reset state)
+            if brake_overspeed:
+                mode = 'brake'
+            elif speed_mag <= max(0.0, desired - 0.03):
+                mode = 'drive'
+            else:
+                mode = 'coast'
         self._speed_mode = mode
         if mode == 'drive':
-            if speed_mag < desired - 0.03:
-                thr_target = _clamp(
-                    0.20 + 0.25 * desired
-                    + 0.40 * (desired - speed_mag), 0.0, max_thr)
-            else:
-                thr_target = _clamp(
-                    0.20 + 0.15 * desired, 0.0, max_thr)
+            thr_target = _clamp(
+                0.15 + 0.05 * desired
+                + 0.20 * max(0.0, desired - speed_mag), 0.0, max_thr)
+            brk_target = 0.0
+        elif mode == 'coast':
+            thr_target = 0.0
             brk_target = 0.0
         else:
             thr_target = 0.0
@@ -405,7 +497,7 @@ class S9ParkingController:
                     0.08 + 0.38 * (speed_mag - desired), 0.08, 0.45)
         alpha_thr = min(1.0, dt / (0.28 + dt))
         alpha_brk = min(1.0, dt / (0.22 + dt))
-        if brk_target > 0.0:
+        if mode == 'brake':
             self._speed_brake += alpha_brk * (
                 brk_target - self._speed_brake)
             self._speed_throttle = max(
@@ -414,18 +506,13 @@ class S9ParkingController:
             out['throttle'] = 0.0
             out['brake'] = _clamp(self._speed_brake, 0.0, 0.55)
         else:
-            if self._speed_brake > 0.02:
-                self._speed_brake = max(
-                    0.0, self._speed_brake - 2.5 * dt)
-                out['throttle'] = 0.0
-                out['brake'] = _clamp(self._speed_brake, 0.0, 0.55)
-            else:
-                self._speed_brake = 0.0
-                self._speed_throttle += alpha_thr * (
-                    thr_target - self._speed_throttle)
-                out['throttle'] = _clamp(
-                    self._speed_throttle, 0.0, max_thr)
-                out['brake'] = 0.0
+            # Drive/coast must not leak residual partial brake at low speed.
+            self._speed_brake = 0.0
+            self._speed_throttle += alpha_thr * (
+                thr_target - self._speed_throttle)
+            out['throttle'] = _clamp(
+                self._speed_throttle, 0.0, max_thr)
+            out['brake'] = 0.0
         return out
 
     def _lane_follow(self, route_world: np.ndarray, ego: Any,
@@ -520,7 +607,7 @@ class S9ParkingController:
         world_path = world_path_from_local(pts, ox, oy, oyaw)
         fcfg = FollowerConfig(
             max_speed=self.config.park_speed,
-            k_cte=1.2, k_yaw=1.8)
+            k_cte=1.2, k_yaw=1.8, balanced_coast=True)
         self.entry_plan = world_path
         self._entry_plan_local = pts
         self.follower = PathFollower(world_path, fcfg, spec)
@@ -559,7 +646,7 @@ class S9ParkingController:
         world_path = world_path_from_local(path, ox, oy, oyaw)
         fcfg = FollowerConfig(
             max_speed=self.config.exit_speed,
-            k_cte=1.2, k_yaw=1.8)
+            k_cte=1.2, k_yaw=1.8, balanced_coast=True)
         self.exit_plan = world_path
         self.follower = PathFollower(world_path, fcfg, spec)
         return True

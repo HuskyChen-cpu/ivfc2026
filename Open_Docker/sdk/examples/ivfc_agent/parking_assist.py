@@ -73,32 +73,104 @@ class ParkingAssist:
         self._mode = 'coast'
         self._throttle = 0.0
         self._brake = 0.0
+        self._engaged = False
+
+    def _inactive_telemetry(self, reason: str, **extra) -> None:
+        telemetry = {
+            'enabled': bool(self.config.enabled),
+            'active': False,
+            'reason': reason,
+        }
+        telemetry.update(extra)
+        self.last_telemetry = telemetry
+
+    def _early_release(self, control: dict, reason: str, *,
+                       dt: float = 0.05) -> dict:
+        """Update telemetry and avoid dropping back to base throttle.
+
+        Called when a parking task is active but its target/pose becomes
+        temporarily invalid.  If the assist was already shaping throttle or
+        brake, decay toward coast instead of letting the base policy's high
+        throttle leak through (which causes low-speed launch/brake spikes).
+        """
+        if not self._engaged:
+            self.reset()
+            self._inactive_telemetry(reason)
+            return control
+        dt_eff = max(1e-3, min(0.2, float(dt)
+                              if math.isfinite(float(dt)) else 0.05))
+        out = dict(control or {})
+        self._mode = 'coast'
+        self._throttle = max(
+            0.0, self._throttle
+            - min(1.0, 4.0 * dt_eff) * self._throttle)
+        if self._brake > 0.02:
+            self._brake = max(0.0, self._brake - 2.0 * dt_eff)
+            brake = max(0.0, min(1.0, self._brake))
+        else:
+            self._brake = 0.0
+            brake = 0.0
+        out['throttle'] = 0.0
+        out['brake'] = brake
+        self._inactive_telemetry(reason)
+        return out
+
+    def _yield_to_safety(self, control: dict, reason: str, **extra) -> dict:
+        self.reset()
+        self._inactive_telemetry(reason, **extra)
+        return control
 
     def _smooth_speed(self, speed: float, desired: float,
                       throttle_fn, *, dt: float,
-                      max_throttle: float = 0.75,
+                      max_throttle: float = 0.45,
                       max_brake: float = 0.45) -> tuple[float, float]:
-        """Hysteresis + first-order actuator smoothing for low-speed approach."""
+        """Hysteresis + first-order actuator smoothing for low-speed approach.
+
+        Uses drive/coast/brake modes: moderate overspeed coasts with zero
+        throttle/brake instead of pulsing partial brake at low speed (CARLA
+        locks its wheels for even ~0.02 brake below ~2 m/s).  Brake is kept
+        for true stops (desired <= 0.01) or large high-speed overspeed.
+        """
         speed_mag = abs(float(speed))
         dt_eff = max(1e-3, min(0.2, float(dt)
                               if math.isfinite(float(dt)) else 0.05))
+        desired = max(0.0, float(desired))
+        brake_overspeed = (
+            desired > 0.01
+            and speed_mag > desired + 0.45
+            and speed_mag > 2.2)
         if desired <= 0.01:
             mode = 'brake'
         elif self._mode == 'drive':
-            mode = 'brake' if speed_mag > desired + 0.20 else 'drive'
-        elif self._mode == 'brake':
-            mode = 'drive' if speed_mag < desired - 0.05 else 'brake'
-        else:
-            if speed_mag < desired - 0.04:
-                mode = 'drive'
-            elif speed_mag > desired + 0.12:
+            if brake_overspeed:
                 mode = 'brake'
+            elif speed_mag > desired + 0.10:
+                mode = 'coast'
             else:
                 mode = 'drive'
+        elif self._mode == 'brake':
+            if brake_overspeed:
+                mode = 'brake'
+            elif speed_mag > desired + 0.10:
+                mode = 'coast'
+            elif speed_mag <= max(0.0, desired - 0.05):
+                mode = 'drive'
+            else:
+                mode = 'coast'
+        else:  # coast (including initial state)
+            if brake_overspeed:
+                mode = 'brake'
+            elif speed_mag <= max(0.0, desired - 0.03):
+                mode = 'drive'
+            else:
+                mode = 'coast'
         self._mode = mode
         if mode == 'drive':
             thr_target = max(0.0, min(max_throttle,
                                       float(throttle_fn(speed_mag, desired))))
+            brk_target = 0.0
+        elif mode == 'coast':
+            thr_target = 0.0
             brk_target = 0.0
         else:
             thr_target = 0.0
@@ -110,15 +182,13 @@ class ParkingAssist:
                                                speed_mag - desired)))
         alpha_t = min(1.0, dt_eff / (0.25 + dt_eff))
         alpha_b = min(1.0, dt_eff / (0.28 + dt_eff))
-        if brk_target > 0.0:
+        if mode == 'brake':
             self._brake += alpha_b * (brk_target - self._brake)
             self._throttle = max(
                 0.0, self._throttle
                 - min(1.0, 4.0 * dt_eff) * self._throttle)
             return 0.0, max(0.0, min(1.0, self._brake))
-        if self._brake > 0.02:
-            self._brake = max(0.0, self._brake - 2.0 * dt_eff)
-            return 0.0, max(0.0, min(1.0, self._brake))
+        # Coast/drive never emit residual partial brake.
         self._brake = 0.0
         self._throttle += alpha_t * (thr_target - self._throttle)
         return max(0.0, min(1.0, self._throttle)), 0.0
@@ -144,29 +214,49 @@ class ParkingAssist:
         try:
             if not cfg.enabled or not isinstance(task, dict):
                 self.reset()
+                self._inactive_telemetry(
+                    'disabled' if not cfg.enabled else 'no_task')
                 return control
             kind = self._task_type(task)
             if 'park' not in kind:
                 self.reset()
+                self._inactive_telemetry('not_parking')
                 return control
             destination = task.get('destination')
             if not isinstance(destination, dict):
-                return control
+                return self._early_release(control, 'no_destination', dt=dt)
             try:
                 tx = float(destination['x'])
                 ty = float(destination['y'])
-                x, y, yaw = (float(v) for v in pose)
             except (KeyError, TypeError, ValueError):
-                return control
-            if not all(math.isfinite(v) for v in (tx, ty, x, y, yaw)):
-                return control
+                return self._early_release(
+                    control, 'invalid_destination', dt=dt)
+            try:
+                x, y, yaw = (float(v) for v in pose)
+            except (TypeError, ValueError):
+                return self._early_release(control, 'invalid_pose', dt=dt)
+            if not all(math.isfinite(v) for v in (tx, ty)):
+                return self._early_release(
+                    control, 'invalid_destination', dt=dt)
+            if not all(math.isfinite(v) for v in (x, y, yaw)):
+                return self._early_release(control, 'invalid_pose', dt=dt)
             safety = safety if isinstance(safety, dict) else {}
             if safety.get('parking_active'):
-                return control
-            if (safety.get('obstacle_kind') == 'dynamic'
-                    and safety.get('obstacle_distance') is not None
-                    and float(safety['obstacle_distance']) < 6.0):
-                return control
+                return self._yield_to_safety(
+                    control, 'yield_parking_escape')
+            dynamic_near = (
+                safety.get('obstacle_kind') == 'dynamic'
+                and safety.get('obstacle_distance') is not None
+                and float(safety['obstacle_distance']) < 6.0)
+            # Only yield to a near dynamic obstacle when the safety layer
+            # actually took control (applied=True).  Otherwise keep the
+            # assist's own balanced low-speed control so the base policy's
+            # 0.5-0.75 throttle cannot leak through after a brake release.
+            if dynamic_near and bool(safety.get('applied')):
+                return self._yield_to_safety(
+                    control, 'yield_dynamic',
+                    obstacle_distance=round(
+                        float(safety['obstacle_distance']), 2))
 
             dx, dy = tx - x, ty - y
             distance = math.hypot(dx, dy)
@@ -219,14 +309,15 @@ class ParkingAssist:
                                            0.42 * (actor_distance - 0.45)))
                     thr, brk = self._smooth_speed(
                         speed, desired,
-                        lambda v, d: (0.20 + 0.10 * d
-                                      + 0.32 * max(0.0, d - v)),
-                        dt=dt, max_throttle=0.62, max_brake=0.42)
-                    out['throttle'] = max(0.0, min(0.62, thr))
+                        lambda v, d: (0.14 + 0.055 * d
+                                      + 0.15 * max(0.0, d - v)),
+                        dt=dt, max_throttle=0.45, max_brake=0.42)
+                    out['throttle'] = max(0.0, min(0.45, thr))
                     out['brake'] = max(0.0, min(1.0, brk))
                     out['reverse'] = False
                     out['hand_brake'] = False
                     reason = 'route_approach'
+                self._engaged = True
                 self.last_telemetry = {
                     'enabled': True, 'active': True, 'reason': reason,
                     'route_follow': True,
@@ -267,6 +358,7 @@ class ParkingAssist:
                 out['hand_brake'] = False
                 reason = 'approach'
 
+            self._engaged = True
             self.last_telemetry = {
                 'enabled': True, 'active': True, 'reason': reason,
                 'distance': round(distance, 2),
