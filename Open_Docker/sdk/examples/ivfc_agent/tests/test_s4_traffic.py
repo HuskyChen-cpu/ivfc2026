@@ -122,5 +122,46 @@ class TestS4Traffic(unittest.TestCase):
         self.assertGreater(gov.last_telemetry.get('ego_s', 0.0), 0.0)
 
 
+    def test_reverse_waits_before_crossing_red_line(self):
+        gov = S4TrafficGovernor()
+        gov._ensure_map('')
+        gov._stops = {'999': StopLine(
+            od='999', stop_x=40.0, stop_y=0.0, slot=0,
+            signal_x=46.0, signal_y=5.0)}
+        gov.phase_reset_s = 8.0
+        route = straight_route()
+        ego = SimpleNamespace(x=50.0, y=0.0, z=0.0, yaw=0.0, speed=1.8)
+        sim_t = 28.0  # rel=20 -> slot0 Red until rel=45 (sim_t=53)
+        dt = 0.05
+        braked = False
+        crossed_after_green = False
+        for _ in range(1400):
+            obs = SimpleNamespace(simulation_time=sim_t)
+            ctrl_in = {'throttle': 0.4, 'brake': 0.0, 'steer': 0.0,
+                       'reverse': True, 'hand_brake': False}
+            out, tel = gov.update(
+                ego, obs, ctrl_in, route, map_xml='',
+                front_spec=None, camera=None, reverse=True)
+            st, _, _ = gov.predict_state(0, sim_t)
+            if out is not None and out.get('brake', 0.0) >= 0.9:
+                braked = True
+                acc = -6.0
+            elif out is not None:
+                acc = 0.0
+            else:
+                acc = 1.2 if ego.speed < 1.8 else 0.0
+            ego.speed = max(0.0, ego.speed + acc * dt)
+            ego.x = max(0.0, ego.x - ego.speed * dt)
+            # Tail crossing starts at centre s=stop+3.1; never cross while Red.
+            if st == 'Red':
+                self.assertGreater(ego.x, 43.05)
+            if sim_t > 53.5 and ego.x < 41.0:
+                crossed_after_green = True
+                break
+            sim_t += dt
+        self.assertTrue(braked, 'reverse should brake for the red light')
+        self.assertTrue(crossed_after_green, 'reverse should cross after green')
+
+
 if __name__ == '__main__':
     unittest.main()
