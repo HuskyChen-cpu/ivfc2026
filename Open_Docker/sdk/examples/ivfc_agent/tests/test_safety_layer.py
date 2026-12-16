@@ -751,10 +751,27 @@ class TestSafetyLayerTuning(unittest.TestCase):
         self.assertIsNone(layer.last_telemetry['ttc'])
         self.assertEqual(layer.last_telemetry['obstacle_source'], 'radar')
 
-        # If LiDAR sees an obstacle at a comparable range (difference <=1.5m),
-        # the radar static return remains a real TTC hazard and still brakes.
+        # S7 real case: radar ghost at 3.6m vs LiDAR lead at 4.2m (0.6m
+        # apart) must still be suppressed; the old 1.5m band confirmed it.
         layer = SafetyLayer()
         rows = [[3.6, 0.0, 0.0, -4.8] for _ in range(45)]
+        req = _request(
+            lidar_ego=_obstacle_points(4.2, count=12),
+            sensors={
+                'speed': {'data': np.array([4.8]), 'valid': True},
+                'radar_front': {'data': np.array(rows, dtype=np.float32),
+                                'valid': True},
+            },
+        )
+        control = layer(req, _proposed(), None)
+        self.assertEqual(control['brake'], 0.0)
+        self.assertFalse(layer.applied)
+        self.assertIsNone(layer.last_telemetry['ttc'])
+
+        # If LiDAR sees the same static obstacle at a comparable range
+        # (difference <=0.5m), radar static remains a real TTC hazard.
+        layer = SafetyLayer()
+        rows = [[3.9, 0.0, 0.0, -4.8] for _ in range(45)]
         req = _request(
             lidar_ego=_obstacle_points(4.2, count=12),
             sensors={

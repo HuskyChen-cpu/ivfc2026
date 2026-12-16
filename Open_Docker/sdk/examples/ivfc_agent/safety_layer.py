@@ -171,10 +171,12 @@ class SafetyLayerConfig:
     # 仅保留 LiDAR 确认或超密集回波（<0.8m 紧急制动仍保留）。
     static_radar_min_points: int = 32
     # A LiDAR obstacle only confirms a radar-only static return when it is at
-    # a comparable range.  S7 shows dense radar ghosts at 2.5-3.3 m while the
-    # LiDAR sees the real dynamic lead vehicle near 5 m; any LiDAR corridor
-    # point used to defeat suppression and caused periodic full-brake pulses.
-    radar_lidar_confirm_margin_m: float = 1.5
+    # a comparable range.  S7 shows dense radar ghosts at 2.5-3.8 m while the
+    # LiDAR sees the real dynamic lead vehicle around 4.6-5 m; a 1.5 m band
+    # still let the ghost count as confirmed and caused periodic full-brake
+    # pulses.  Keep same-object confirmation tight (0.5 m); real LiDAR static
+    # obstacles still produce their own TTC from the LiDAR branch.
+    radar_lidar_confirm_margin_m: float = 0.5
     ground_clearance: float = 0.5
     ground_z_percentile: float = 20.0
     # 内存中保留的最近事件条数。

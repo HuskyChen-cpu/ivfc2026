@@ -243,6 +243,18 @@
     300s sim）：11 次脉冲、最大连续 <0.1m/s 时长 **26.0s**（<40s），
     总位移仅 **0.359m**、终速 0、全程保持 road=3 lane=-1（距中心线
     0.001m），证明不会越线/触碰终点附近路缘或前向路口。
+  - **r66**：`safety_layer.radar_lidar_confirm_margin_m` 从 1.5m 收紧到
+    **0.5m**。r64 S7-0057 实际日志仍显示雷达 static 鬼影 3.6–3.8m 与
+    LiDAR 真实前车约 4.2–4.8m 相差约 0.6–1.0m，旧 1.5m 带把它当
+    “同目标确认”后继续周期性 `ttc_brake` 全刹；收紧后只有距离差
+    ≤0.5m 才视为 LiDAR 确认同一静态障碍，真实 LiDAR 静态障碍自身仍走
+    LiDAR TTC 分支。更新单测覆盖 0.6m 鬼影抑制与 0.3m 同目标仍刹，
+    全量 **235 passed**。本地闭环回归
+    （`runs/closed_loop_runs/r21_6ch_10case_20261217T041116/`）：
+    S7-0057 / S1-0032 全部 passed（Route=100、Collision=0、
+    failed_criteria=[]）；S7 comfort proxy **80.0%（28/35）** vs r64
+    66.67%（24/36），safety 介入帧 32 vs 38，steps 351 / wall 226s；
+    S1 comfort proxy **98.0%（49/50）** 持平，0 safety，wall 284s。
 
 ## 7. 四轮舒适度候选（r61，本地代码，未闭环复测）
 
