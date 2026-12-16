@@ -676,5 +676,63 @@ class TestSafetyLayerTuning(unittest.TestCase):
                 self.assertIs(type(control[key]), bool)
 
 
+    def test_radar_only_static_clutter_is_suppressed_beyond_old_limits(self):
+        """8-15 点雷达静态杂波（S6/S7 常见）和 4.22m 静态点不得触发 TTC 硬刹。"""
+        layer = SafetyLayer()
+        # 12 个雷达静态点（车辆静止目标速度匹配：raw=-speed）
+        rows = [[2.5, 0.0, 0.0, -4.0] for _ in range(12)]
+        req = _request(sensors={
+            'speed': {'data': np.array([4.0]), 'valid': True},
+            'radar_front': {'data': np.array(rows, dtype=np.float32), 'valid': True},
+        })
+        control = layer(req, _proposed(), None)
+        self.assertEqual(control['brake'], 0.0)
+        self.assertFalse(layer.applied)
+        self.assertIsNone(layer.last_telemetry['ttc'])
+
+        # 4.22m 附近 1-2 点静态回波同样抑制（旧实现上界 4.2m 恰好漏放）
+        layer = SafetyLayer()
+        rows = [[4.22, 0.0, 0.0, -4.8], [4.23, 0.0, 0.0, -4.8]]
+        req = _request(sensors={
+            'speed': {'data': np.array([4.8]), 'valid': True},
+            'radar_front': {'data': np.array(rows, dtype=np.float32), 'valid': True},
+        })
+        control = layer(req, _proposed(), None)
+        self.assertEqual(control['brake'], 0.0)
+        self.assertFalse(layer.applied)
+
+        # 超密集雷达静态回波（>=32 点）仍保留 TTC 保护
+        layer = SafetyLayer()
+        rows = [[2.5, 0.0, 0.0, -4.0] for _ in range(40)]
+        req = _request(sensors={
+            'speed': {'data': np.array([4.0]), 'valid': True},
+            'radar_front': {'data': np.array(rows, dtype=np.float32), 'valid': True},
+        })
+        control = layer(req, _proposed(), None)
+        self.assertEqual(control['brake'], 1.0)
+        self.assertEqual(layer.last_telemetry['reason'], 'ttc_brake')
+
+
+    def test_dense_radar_only_static_is_suppressed_when_lidar_is_online(self):
+        """LiDAR 在线且未确认静态障碍时，100 点雷达 static 也不得触发 TTC 硬刹。"""
+        layer = SafetyLayer()
+        rows = [[2.9, 0.0, 0.0, -4.8] for _ in range(100)]
+        ground = np.asarray([[4.0 + 0.2 * i, 0.0, 0.0] for i in range(10)],
+                            dtype=np.float32)
+        req = _request(
+            lidar_ego=ground,
+            sensors={
+                'speed': {'data': np.array([4.8]), 'valid': True},
+                'radar_front': {'data': np.array(rows, dtype=np.float32),
+                                'valid': True},
+            })
+        control = layer(req, _proposed(), None)
+        self.assertEqual(control['brake'], 0.0)
+        self.assertFalse(layer.applied)
+        self.assertIsNone(layer.last_telemetry['ttc'])
+        self.assertEqual(layer.last_telemetry['obstacle_kind'], 'static')
+        self.assertEqual(layer.last_telemetry['obstacle_source'], 'radar')
+
+
 if __name__ == '__main__':
     unittest.main()

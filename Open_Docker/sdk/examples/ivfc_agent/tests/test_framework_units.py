@@ -170,10 +170,19 @@ class TestControlPolicy(unittest.TestCase):
         ctrl = TrajectoryController(settings).control(route, slow, 0.0, 0.05)
         self.assertGreater(ctrl['throttle'], 0.0)
         self.assertEqual(ctrl['brake'], 0.0)
-        # 真停车（轨迹全 0）不能被下限覆盖，仍要能刹停。
+        # 真停车（轨迹全 0）不能被下限覆盖，仍要能刹停；舒适控制器按
+        # jerk 限制渐进建立制动力，不再首帧立刻 0.2 硬刹。
         stop = np.zeros((6, 2), np.float32)
-        ctrl = TrajectoryController(settings).control(route, stop, 0.5, 0.05)
-        self.assertGreaterEqual(ctrl['brake'], 0.2)
+        tc = TrajectoryController(settings)
+        v = 0.5
+        saw_brake = False
+        for _ in range(30):
+            ctrl = tc.control(route, stop, v, 0.05)
+            if ctrl['brake'] > 0.0:
+                saw_brake = True
+            v = max(0.0, v - float(ctrl['brake']) * 6.0 * 0.05)
+        self.assertTrue(saw_brake)
+        self.assertLess(v, 0.15)
 
     def test_factory(self):
         self.assertIsInstance(create_backend(FakeModelSettings()), RuleBackend)

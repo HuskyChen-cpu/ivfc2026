@@ -98,9 +98,9 @@ class TestS4Traffic(unittest.TestCase):
             out, tel = gov.update(
                 ego, obs, ctrl_in, route, map_xml='',
                 front_spec=FRONT_SPEC, camera=img, reverse=False)
-            if out is not None and out.get('brake', 0.0) >= 0.9:
+            if out is not None and out.get('brake', 0.0) > 0.05:
                 braked = True
-                acc = -6.0
+                acc = -6.0 * float(out.get('brake', 0.0))
             elif out is not None:
                 acc = 0.0
             else:
@@ -143,9 +143,9 @@ class TestS4Traffic(unittest.TestCase):
                 ego, obs, ctrl_in, route, map_xml='',
                 front_spec=None, camera=None, reverse=True)
             st, _, _ = gov.predict_state(0, sim_t)
-            if out is not None and out.get('brake', 0.0) >= 0.9:
+            if out is not None and out.get('brake', 0.0) > 0.05:
                 braked = True
-                acc = -6.0
+                acc = -6.0 * float(out.get('brake', 0.0))
             elif out is not None:
                 acc = 0.0
             else:

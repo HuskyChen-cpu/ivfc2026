@@ -51,6 +51,9 @@ class PathFollower:
     _last_speed: float = 0.0
     _at_segment_end: bool = False
     _waiting_switch: bool = False
+    _ctl_mode: str = 'coast'
+    _ctl_throttle: float = 0.0
+    _ctl_brake: float = 0.0
 
     def __post_init__(self) -> None:
         if not self.path:
@@ -68,6 +71,11 @@ class PathFollower:
         while j + 1 < len(self.path) and int(self.path[j + 1].gear) == gear:
             j += 1
         self.seg_end_idx = j
+
+    def _reset_smooth_state(self) -> None:
+        self._ctl_mode = 'coast'
+        self._ctl_throttle = 0.0
+        self._ctl_brake = 0.0
 
     def _locate(self, x: float, y: float) -> None:
         # Monotonic nearest-point search around the current index.  Allow a
@@ -126,14 +134,17 @@ class PathFollower:
         if self._waiting_switch:
             if speed_mag > 0.08:
                 self.dwell_time = 0.0
+                self._reset_smooth_state()
                 out = self._brake_control()
                 return out, self._status('stopping_at_switch', d_end)
             if last_segment:
                 self.completed = True
+                self._reset_smooth_state()
                 return self._brake_control(), self._status(
                     'completed', d_end)
             self.dwell_time += max(0.0, float(dt))
             if self.dwell_time < cfg.gear_dwell_s:
+                self._reset_smooth_state()
                 return self._brake_control(), self._status(
                     'gear_dwell', d_end)
             # Advance into the next gear segment.
@@ -145,6 +156,7 @@ class PathFollower:
             if self.idx >= self.seg_end_idx or d_end <= cfg.gear_stop_distance:
                 self._waiting_switch = True
                 self.dwell_time = 0.0
+                self._reset_smooth_state()
                 return self._brake_control(), self._status(
                     'segment_end', d_end)
 
@@ -166,25 +178,65 @@ class PathFollower:
             'hand_brake': False,
         }
         if desired <= 0.01:
+            self._reset_smooth_state()
             out.update({'throttle': 0.0, 'brake': 1.0})
             return out, self._status('final_stop', d_end)
-        if speed_mag < desired - 0.05:
-            thr = (cfg.throttle_base
-                   + cfg.throttle_speed_gain * desired
-                   + cfg.throttle_error_gain * (desired - speed_mag))
-            out.update({'throttle': _clamp(thr, 0.0, cfg.throttle_max),
-                        'brake': 0.0})
-        elif speed_mag > desired + 0.12:
-            brk = (cfg.brake_base
-                   + cfg.brake_speed_gain * (speed_mag - desired))
-            out.update({'throttle': 0.0,
-                        'brake': _clamp(brk, cfg.brake_base,
-                                        cfg.brake_max)})
+        dt_eff = max(1e-3, min(0.2, float(dt) if math.isfinite(float(dt))
+                              else 0.05))
+        # 速度迟滞：避免在目标速度附近逐帧切换油门/刹车造成低速抖动。
+        if self._ctl_mode not in ('drive', 'brake'):
+            if speed_mag > desired + 0.10:
+                mode = 'brake'
+            else:
+                mode = 'drive'
+        elif self._ctl_mode == 'drive':
+            mode = 'brake' if speed_mag > desired + 0.14 else 'drive'
         else:
-            out.update({'throttle': min(cfg.throttle_max,
-                                        cfg.throttle_base
-                                        + 0.35 * desired),
-                        'brake': 0.0})
+            mode = 'drive' if speed_mag < desired - 0.02 else 'brake'
+        self._ctl_mode = mode
+        if mode == 'drive':
+            if speed_mag < desired + 0.02:
+                thr = (cfg.throttle_base
+                       + cfg.throttle_speed_gain * desired
+                       + cfg.throttle_error_gain * max(
+                           0.0, desired - speed_mag))
+            else:
+                # 接近目标速度后只保留小幅维持油门，不再追着速度噪声冲高。
+                thr = cfg.throttle_base + 0.20 * desired
+            thr_target = _clamp(thr, 0.0, cfg.throttle_max)
+            brk_target = 0.0
+        else:
+            thr_target = 0.0
+            brk_target = _clamp(
+                cfg.brake_base
+                + cfg.brake_speed_gain * (speed_mag - desired),
+                cfg.brake_base, cfg.brake_max)
+        # 一阶输出平滑 + 油门/刹车互斥的缓慢交接，降低低速纵向 jerk。
+        alpha_thr = min(1.0, dt_eff / (0.24 + dt_eff))
+        alpha_brk = min(1.0, dt_eff / (0.20 + dt_eff))
+        if brk_target > 0.0:
+            self._ctl_brake += alpha_brk * (brk_target - self._ctl_brake)
+            self._ctl_throttle = max(
+                0.0, self._ctl_throttle
+                - min(1.0, 4.0 * dt_eff) * self._ctl_throttle)
+            out.update({'throttle': 0.0,
+                        'brake': _clamp(self._ctl_brake, 0.0,
+                                        min(0.55, cfg.brake_max))})
+        else:
+            if self._ctl_brake > 0.02:
+                self._ctl_brake = max(
+                    0.0, self._ctl_brake - 2.5 * dt_eff)
+                out.update({'throttle': 0.0,
+                            'brake': _clamp(self._ctl_brake, 0.0,
+                                            min(0.55, cfg.brake_max))})
+            else:
+                self._ctl_brake = 0.0
+                self._ctl_throttle += alpha_thr * (
+                    thr_target - self._ctl_throttle)
+                out.update({
+                    'throttle': _clamp(self._ctl_throttle, 0.0,
+                                       cfg.throttle_max),
+                    'brake': 0.0})
         return out, self._status('follow', d_end)
 
     @staticmethod
@@ -274,6 +326,10 @@ class S9ParkingController:
         self.align_timer = 0.0
         self.align_total = 0.0
         self.align_gear = 1
+        self._speed_mode = 'coast'
+        self._speed_throttle = 0.0
+        self._speed_brake = 0.0
+        self._ctl_dt = 0.05
         self.last_telemetry = {'state': self.state}
 
     def _set_state(self, state: str) -> None:
@@ -309,22 +365,67 @@ class S9ParkingController:
         out['reverse'] = bool(reverse)
         out['hand_brake'] = False
         speed_mag = abs(float(speed))
+        dt = max(1e-3, min(0.2, float(getattr(self, '_ctl_dt', 0.05)
+                                      or 0.05)))
+        max_thr = _clamp(float(max_throttle), 0.0, 1.0)
+        # 速度迟滞 + 输出一阶平滑：避免低速逐帧油门/刹车抖动。
         if desired <= 0.01:
-            out['throttle'] = 0.0
-            out['brake'] = 1.0
-        elif speed_mag < desired - 0.08:
-            out['throttle'] = _clamp(
-                0.20 + 0.25 * desired + 0.40 * (desired - speed_mag),
-                0.0, max_throttle)
-            out['brake'] = 0.0
-        elif speed_mag > desired + 0.12:
-            out['throttle'] = 0.0
-            out['brake'] = _clamp(
-                0.15 + 0.70 * (speed_mag - desired), 0.15, 0.90)
+            mode = 'brake'
+        elif self._speed_mode == 'drive':
+            mode = 'brake' if speed_mag > desired + 0.18 else 'drive'
+        elif self._speed_mode == 'brake':
+            mode = 'drive' if speed_mag < desired - 0.05 else 'brake'
         else:
-            out['throttle'] = _clamp(0.20 + 0.15 * desired, 0.0,
-                                     max_throttle)
-            out['brake'] = 0.0
+            if speed_mag < desired - 0.05:
+                mode = 'drive'
+            elif speed_mag > desired + 0.12:
+                mode = 'brake'
+            else:
+                mode = 'drive'
+        self._speed_mode = mode
+        if mode == 'drive':
+            if speed_mag < desired - 0.03:
+                thr_target = _clamp(
+                    0.20 + 0.25 * desired
+                    + 0.40 * (desired - speed_mag), 0.0, max_thr)
+            else:
+                thr_target = _clamp(
+                    0.20 + 0.15 * desired, 0.0, max_thr)
+            brk_target = 0.0
+        else:
+            thr_target = 0.0
+            if desired <= 0.01:
+                if speed_mag < 0.05:
+                    brk_target = 0.40
+                else:
+                    brk_target = _clamp(
+                        0.14 + 0.28 * speed_mag, 0.14, 0.45)
+            else:
+                brk_target = _clamp(
+                    0.08 + 0.38 * (speed_mag - desired), 0.08, 0.45)
+        alpha_thr = min(1.0, dt / (0.28 + dt))
+        alpha_brk = min(1.0, dt / (0.22 + dt))
+        if brk_target > 0.0:
+            self._speed_brake += alpha_brk * (
+                brk_target - self._speed_brake)
+            self._speed_throttle = max(
+                0.0, self._speed_throttle
+                - min(1.0, 4.0 * dt) * self._speed_throttle)
+            out['throttle'] = 0.0
+            out['brake'] = _clamp(self._speed_brake, 0.0, 0.55)
+        else:
+            if self._speed_brake > 0.02:
+                self._speed_brake = max(
+                    0.0, self._speed_brake - 2.5 * dt)
+                out['throttle'] = 0.0
+                out['brake'] = _clamp(self._speed_brake, 0.0, 0.55)
+            else:
+                self._speed_brake = 0.0
+                self._speed_throttle += alpha_thr * (
+                    thr_target - self._speed_throttle)
+                out['throttle'] = _clamp(
+                    self._speed_throttle, 0.0, max_thr)
+                out['brake'] = 0.0
         return out
 
     def _lane_follow(self, route_world: np.ndarray, ego: Any,
@@ -503,6 +604,8 @@ class S9ParkingController:
         if not cfg.enabled:
             self.last_telemetry = {'state': 'disabled'}
             return None, self.last_telemetry
+        self._ctl_dt = max(0.01, min(0.2, float(dt)
+                                      if math.isfinite(float(dt)) else 0.05))
         route_world = np.asarray(route_world, dtype=np.float64)
         route_s = getattr(ego, 'route_s', None)
         try:

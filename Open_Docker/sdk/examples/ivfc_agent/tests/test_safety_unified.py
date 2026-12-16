@@ -195,7 +195,7 @@ class TestRadarStaticClutter(unittest.TestCase):
         from ivfc_agent.radar import RadarBEVBuilder
         from ivfc_agent.config import AgentConfig
         radar = RadarBEVBuilder(AgentConfig().bev).radar_to_ego(
-            self._radar(count=9, depth=3.0), spec)
+            self._radar(count=40, depth=3.0), spec)
         request = _request(speed=4.0, radar_ego=radar)
         control = layer(request, _control(), None)
         self.assertEqual(control['brake'], 1.0)

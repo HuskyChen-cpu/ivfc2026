@@ -138,6 +138,12 @@ class ControlSettings:
     speed_deadband: float = 0.35
     max_accel: float = 2.0
     max_decel: float = 6.0
+    # 舒适纵向控制：目标加速度/jerk 限幅与巡航上限（IVFC_COMFORT_ENABLED=0 可关闭）
+    comfort_enabled: bool = True
+    comfort_accel_max: float = 1.8
+    comfort_decel_max: float = 2.8
+    comfort_jerk_max: float = 2.5
+    comfort_cruise_speed: float = 4.8
     # ---- AutoMoT control_pid 移植参数 ----
     # TF++ / TransFuser 公开控制器默认值；供 AutomotAgentBackend.control_pid 使用。
     # 之前这些量写死在后端里，闭环搜索改 env 完全无效；现在由配置/环境驱动。
@@ -312,6 +318,16 @@ class AgentConfig:
         cfg.control.steer_kd = _env_float('IVFC_STEER_KD', cfg.control.steer_kd)
         cfg.control.brake_kp = _env_float('IVFC_BRAKE_KP', cfg.control.brake_kp)
         cfg.control.speed_deadband = _env_float('IVFC_SPEED_DEADBAND', cfg.control.speed_deadband)
+        cfg.control.comfort_enabled = _env_bool(
+            'IVFC_COMFORT_ENABLED', cfg.control.comfort_enabled)
+        cfg.control.comfort_accel_max = _env_float(
+            'IVFC_COMFORT_ACCEL_MAX', cfg.control.comfort_accel_max)
+        cfg.control.comfort_decel_max = _env_float(
+            'IVFC_COMFORT_DECEL_MAX', cfg.control.comfort_decel_max)
+        cfg.control.comfort_jerk_max = _env_float(
+            'IVFC_COMFORT_JERK_MAX', cfg.control.comfort_jerk_max)
+        cfg.control.comfort_cruise_speed = _env_float(
+            'IVFC_COMFORT_CRUISE_SPEED', cfg.control.comfort_cruise_speed)
         # AutoMoT control_pid 参数：原先写死，闭环调参不可达。
         cfg.control.automot_brake_speed = _env_float(
             'IVFC_AUTOMOT_BRAKE_SPEED', cfg.control.automot_brake_speed)

@@ -39,6 +39,7 @@ class S4RecoveryController:
         self.follower: PathFollower | None = None
         self.staging_s = 0.0
         self.start_s = 0.0
+        self._brake_cmd = 0.0
         self.last_telemetry: dict[str, Any] = {'state': 'idle'}
 
     @property
@@ -100,12 +101,21 @@ class S4RecoveryController:
         if self.state == 'idle':
             return None, {'state': 'idle'}
         if self.state == 'braking':
-            if abs(float(ego.speed)) < cfg.stop_threshold:
+            speed = abs(float(ego.speed))
+            if speed < cfg.stop_threshold:
                 self.state = 'reversing'
-            return ({'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
+            dt_eff = max(1e-3, min(0.2, float(dt)
+                                  if math.isfinite(float(dt)) else 0.05))
+            target = max(0.12, min(0.55, 0.12 + 0.18 * speed))
+            step = 1.2 * dt_eff
+            self._brake_cmd += max(-step, min(step,
+                                              target - self._brake_cmd))
+            brake = max(0.0, min(1.0, self._brake_cmd))
+            return ({'throttle': 0.0, 'brake': brake, 'steer': 0.0,
                      'reverse': False, 'hand_brake': False},
                     {'state': 'braking',
-                     'speed': round(float(ego.speed), 2)})
+                     'speed': round(float(ego.speed), 2),
+                     'brake': round(brake, 3)})
         if self.state == 'reversing' and self.follower is not None:
             ctrl, fst = self.follower.update(
                 float(ego.x), float(ego.y), float(ego.yaw),

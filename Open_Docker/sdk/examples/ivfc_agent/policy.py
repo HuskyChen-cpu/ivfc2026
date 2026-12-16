@@ -213,8 +213,9 @@ class AsyncPolicy:
                         and np.all(np.isfinite(candidate[:2, :2]))):
                     steer_route = candidate
             telemetry['steer_route_mode'] = mode
-            control = self.controller.control(steer_route, traj_cur,
-                                              float(ego.speed), dt)
+            control = self.controller.control(
+                steer_route, traj_cur, float(ego.speed), dt,
+                float(getattr(ego, 'accel', 0.0) or 0.0))
             telemetry['control_mode'] = 'trajectory_controller'
             telemetry['controller_decision'] = dict(
                 getattr(self.controller, 'last_decision', {}) or {})

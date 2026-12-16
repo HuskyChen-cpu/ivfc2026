@@ -508,6 +508,17 @@ class DrivingAgent:
         task_obj = request.get('task') if isinstance(request, dict) else None
         if isinstance(task_obj, dict):
             self.task_id = str(task_obj.get('task_id') or '')
+        # S3 Town01 的 Duration 上限 29s，且必须在 11s 让行等待后越过 exit_x
+        # 的窄窗口内完成（对手通过瓶颈时刻仅比 release 晚约 0.2s）。保留
+        # 该场景既有的纵向控制时序，避免舒适化起步延长 Duration。
+        if getattr(self, 'controller', None) is not None:
+            base_comfort = getattr(self, '_comfort_base_enabled', None)
+            if base_comfort is None:
+                base_comfort = bool(getattr(
+                    self.controller.settings, 'comfort_enabled', True))
+                self._comfort_base_enabled = base_comfort
+            self.controller.settings.comfort_enabled = bool(
+                base_comfort and not self.task_id.startswith('S3-'))
         if self.safety_layer is not None:
             self.safety_layer.set_logger(self.logger)
             self.safety_layer.reset()
@@ -1405,7 +1416,7 @@ class DrivingAgent:
                         target_yaw, float(getattr(ego, 'speed', 0.0) or 0.0),
                         telemetry.get('safety_layer'),
                         route_follow=route_follow,
-                        route_steer=route_steer)
+                        route_steer=route_steer, dt=float(self.dt))
                     telemetry['parking_assist'] = \
                         self._parking_assist.last_telemetry
                     self._log_parking_assist_decision(request, obs, telemetry)

@@ -164,10 +164,12 @@ class SafetyLayerConfig:
     # LiDAR 地面剔除：走廊内 z 分位数作为地面高度，仅保留高出地面
     # ground_clearance 且低于 ground_clearance + max_height 的点。
     min_obstacle_points: int = 5
-    # 雷达-only 静态回波最少点数。S3 窄路场景中雷达会在地面/路缘产生
-    # 2.5-3.5m 的 1-6 点稀疏静态杂波，若直接按 static TTC 会持续误刹；
-    # 要求达到该点数才当作真实静态障碍（LiDAR 确认的障碍不受限）。
-    static_radar_min_points: int = 8
+    # 雷达-only 静态回波最少点数。实测 S3/S6/S7/S1/S2/S8 等场景中，
+    # 雷达在地面/路缘/护栏产生 1-15 点（距离 2.4-4.3m）静态杂波，
+    # 若直接按 static TTC 会周期性硬刹；将阈值提高到 32 点并把抑制窗口
+    # 从 4.2m 放宽到 4.8m（覆盖 4.8m/s * 0.9s 的 4.32m 触发边界），
+    # 仅保留 LiDAR 确认或超密集回波（<0.8m 紧急制动仍保留）。
+    static_radar_min_points: int = 32
     ground_clearance: float = 0.5
     ground_z_percentile: float = 20.0
     # 内存中保留的最近事件条数。
@@ -810,13 +812,21 @@ class SafetyLayer:
             kind = 'dynamic' if (vehicle_like or radar_dynamic) else 'static'
 
         self._last_obstacle_source = nearest_source
-        # 雷达-only 稀疏静态杂波抑制：真实静态障碍通常有 LiDAR 点云确认；
-        # 纯雷达 1-7 点在 S3 窄路中会反复触发 2.5-3.5m 的静态 TTC 误刹
-        # （无碰撞、往返 130 帧 brake=1）。极近 (<0.8m) 仍保留紧急制动。
-        if (nearest_source == 'radar' and kind == 'static'
-                and lidar_count < cfg.min_obstacle_points
-                and int(point_count) < cfg.static_radar_min_points
-                and distance is not None and 0.8 < distance <= 4.2):
+        # 雷达-only 静态杂波抑制：真实静态障碍应由 LiDAR 点云确认。
+        # 实测 S3/S6/S7/S1/S2/S8 中雷达在地面/路缘/金属护栏产生 1-100+
+        # 点的静态回波（2.4-4.3m），仅凭雷达 TTC 会导致周期性 TTC 硬刹。
+        # LiDAR 在线时，未经 LiDAR 确认的雷达-only static 不再触发 TTC/AEB
+        # （但保留返回 distance 供极近 emergency_brake 兜底，<0.8m 的 TTC
+        # 亦保留）；LiDAR 缺失时退回点数阈值过滤（兼容无 LiDAR 分支）。
+        lidar_present = points is not None and points.shape[0] >= 3
+        unconfirmed_radar_static = (
+            nearest_source == 'radar' and kind == 'static'
+            and lidar_count < cfg.min_obstacle_points
+            and distance is not None and distance > 0.8
+            and (lidar_present or (
+                int(point_count) < cfg.static_radar_min_points
+                and distance <= 4.8)))
+        if unconfirmed_radar_static:
             # Keep telemetry kind as static for diagnostics, but no TTC/AEB.
             self._last_obstacle_source = nearest_source
             return distance, point_count, None, 0.0, 'static'

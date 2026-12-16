@@ -245,6 +245,8 @@ class S4TrafficGovernor:
         self._stopped_frames = 0
         self.hold_od: str | None = None
         self.hold_frames = 0
+        self._brake_cmd = 0.0
+        self._last_sim_t: float | None = None
         self.last_telemetry: dict[str, Any] = {'active': False}
 
     def _ensure_map(self, map_xml: str) -> None:
@@ -304,11 +306,30 @@ class S4TrafficGovernor:
                 best = (stop, d_target, d_line > 0.0)
         return best
 
-    def _hold_control(self, control: dict | None) -> dict:
+    def _hold_control(self, control: dict | None, speed: float = 0.0,
+                      d_target: float = 0.0, dt: float = 0.05) -> dict:
         base = control if isinstance(control, dict) else {}
+        dt_eff = max(1e-3, min(0.2, float(dt)
+                              if math.isfinite(float(dt)) else 0.05))
+        v = abs(float(speed))
+        dist = max(0.05, float(d_target))
+        if v <= 0.06:
+            target = 0.50
+        elif dist <= 0.12:
+            target = 0.48
+        else:
+            # Arrive at the target smoothly with decel ~ v^2/(2*dist).
+            decel = v * v / (2.0 * dist)
+            target = max(0.12, min(0.48, decel / 7.0 + 0.06))
+        step = 1.6 * dt_eff
+        self._brake_cmd += max(-step, min(step, target - self._brake_cmd))
+        brake = max(0.0, min(1.0, self._brake_cmd))
+        # At standstill always provide enough brake to hold the stop line.
+        if v <= 0.06:
+            brake = max(brake, min(0.50, self._brake_cmd + 0.02))
         return {
             'throttle': 0.0,
-            'brake': 1.0,
+            'brake': float(brake),
             'steer': float(base.get('steer', 0.0) or 0.0),
             'reverse': bool(base.get('reverse', False)),
             'hand_brake': False,
@@ -325,6 +346,12 @@ class S4TrafficGovernor:
             sim_time = float(getattr(obs, 'simulation_time', 0.0) or 0.0)
         except (TypeError, ValueError):
             sim_time = 0.0
+        dt_ctl = 0.05
+        if self._last_sim_t is not None:
+            cand = sim_time - self._last_sim_t
+            if 0.0 < cand <= 0.5:
+                dt_ctl = cand
+        self._last_sim_t = sim_time
         ego_s, ego_dist = project_polyline(route, float(ego.x), float(ego.y))
         stop, d_target, line_ahead = self._selected_stop(ego_s, reverse)
         if stop is None:
@@ -427,7 +454,7 @@ class S4TrafficGovernor:
                 release_safe = True
 
         # Decide whether we are close enough to brake / already holding.
-        brake_zone = max(3.5, speed * speed / (2.0 * 2.5) + 2.2)
+        brake_zone = max(3.5, speed * speed / (2.0 * 1.5) + 2.5)
         should_brake = False
         if hold:
             if d_target <= brake_zone or self.hold_od == stop.od:
@@ -435,7 +462,8 @@ class S4TrafficGovernor:
         new_control = None
         if should_brake:
             # Do not creep past the line while still held.
-            new_control = self._hold_control(control)
+            new_control = self._hold_control(control, speed, d_target,
+                                             dt_ctl)
             self.hold_od = stop.od
             self.hold_frames += 1
         else:

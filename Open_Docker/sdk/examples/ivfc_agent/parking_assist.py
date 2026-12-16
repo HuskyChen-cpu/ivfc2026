@@ -67,6 +67,61 @@ class ParkingAssist:
     def __init__(self, config: ParkingConfig | None = None) -> None:
         self.config = config or ParkingConfig.from_env()
         self.last_telemetry: dict = {'enabled': self.config.enabled}
+        self.reset()
+
+    def reset(self) -> None:
+        self._mode = 'coast'
+        self._throttle = 0.0
+        self._brake = 0.0
+
+    def _smooth_speed(self, speed: float, desired: float,
+                      throttle_fn, *, dt: float,
+                      max_throttle: float = 0.75,
+                      max_brake: float = 0.45) -> tuple[float, float]:
+        """Hysteresis + first-order actuator smoothing for low-speed approach."""
+        speed_mag = abs(float(speed))
+        dt_eff = max(1e-3, min(0.2, float(dt)
+                              if math.isfinite(float(dt)) else 0.05))
+        if desired <= 0.01:
+            mode = 'brake'
+        elif self._mode == 'drive':
+            mode = 'brake' if speed_mag > desired + 0.20 else 'drive'
+        elif self._mode == 'brake':
+            mode = 'drive' if speed_mag < desired - 0.05 else 'brake'
+        else:
+            if speed_mag < desired - 0.04:
+                mode = 'drive'
+            elif speed_mag > desired + 0.12:
+                mode = 'brake'
+            else:
+                mode = 'drive'
+        self._mode = mode
+        if mode == 'drive':
+            thr_target = max(0.0, min(max_throttle,
+                                      float(throttle_fn(speed_mag, desired))))
+            brk_target = 0.0
+        else:
+            thr_target = 0.0
+            if desired <= 0.01:
+                brk_target = max(0.16, min(0.85, 0.16 + 0.45 * speed_mag))
+            else:
+                brk_target = max(0.08, min(max_brake,
+                                           0.08 + 0.25 * (
+                                               speed_mag - desired)))
+        alpha_t = min(1.0, dt_eff / (0.25 + dt_eff))
+        alpha_b = min(1.0, dt_eff / (0.28 + dt_eff))
+        if brk_target > 0.0:
+            self._brake += alpha_b * (brk_target - self._brake)
+            self._throttle = max(
+                0.0, self._throttle
+                - min(1.0, 4.0 * dt_eff) * self._throttle)
+            return 0.0, max(0.0, min(1.0, self._brake))
+        if self._brake > 0.02:
+            self._brake = max(0.0, self._brake - 2.0 * dt_eff)
+            return 0.0, max(0.0, min(1.0, self._brake))
+        self._brake = 0.0
+        self._throttle += alpha_t * (thr_target - self._throttle)
+        return max(0.0, min(1.0, self._throttle)), 0.0
 
     @staticmethod
     def _task_type(task: dict) -> str:
@@ -83,13 +138,16 @@ class ParkingAssist:
         *,
         route_follow: bool = False,
         route_steer: float | None = None,
+        dt: float = 0.05,
     ) -> dict:
         cfg = self.config
         try:
             if not cfg.enabled or not isinstance(task, dict):
+                self.reset()
                 return control
             kind = self._task_type(task)
             if 'park' not in kind:
+                self.reset()
                 return control
             destination = task.get('destination')
             if not isinstance(destination, dict):
@@ -113,6 +171,7 @@ class ParkingAssist:
             dx, dy = tx - x, ty - y
             distance = math.hypot(dx, dy)
             if distance > cfg.activate_distance:
+                self.reset()
                 self.last_telemetry = {
                     'enabled': True, 'active': False,
                     'reason': 'far', 'distance': round(distance, 2),
@@ -138,6 +197,7 @@ class ParkingAssist:
                 inside = (actor_distance <= 0.68
                           and abs(yaw_err) <= math.radians(cfg.stop_yaw_deg))
                 if inside:
+                    self.reset()
                     out['throttle'] = 0.0
                     out['brake'] = 1.0
                     out['steer'] = 0.0
@@ -152,22 +212,18 @@ class ParkingAssist:
                         steer = float(control.get('steer', 0.0) or 0.0)
                     out['steer'] = max(-0.8, min(0.8, steer))
                     # Cruise down the open lane at a useful speed, then
-                    # taper smoothly for the parallel merge/stop.  Stronger
-                    # low-speed throttle avoids the weak P-law limit cycle.
-                    desired = min(2.2, max(0.25, 0.42 * (actor_distance - 0.45)))
-                    if speed < desired - 0.08:
-                        out['throttle'] = max(0.0, min(
-                            0.75, 0.22 + 0.18 * desired
-                            + 0.55 * (desired - speed)))
-                        out['brake'] = 0.0
-                    elif speed > desired + 0.20:
-                        out['throttle'] = 0.0
-                        out['brake'] = min(
-                            0.8, max(0.15, 0.15 + 0.8 * (speed - desired)))
-                    else:
-                        out['throttle'] = max(0.0, min(
-                            0.55, 0.18 + 0.14 * desired))
-                        out['brake'] = 0.0
+                    # taper smoothly for the parallel merge/stop.  Use a
+                    # hysteresis + smoothed low-speed controller to avoid
+                    # throttle/brake bang-bang and hard longitudinal pulses.
+                    desired = min(1.9, max(0.22,
+                                           0.42 * (actor_distance - 0.45)))
+                    thr, brk = self._smooth_speed(
+                        speed, desired,
+                        lambda v, d: (0.20 + 0.10 * d
+                                      + 0.32 * max(0.0, d - v)),
+                        dt=dt, max_throttle=0.62, max_brake=0.42)
+                    out['throttle'] = max(0.0, min(0.62, thr))
+                    out['brake'] = max(0.0, min(1.0, brk))
                     out['reverse'] = False
                     out['hand_brake'] = False
                     reason = 'route_approach'
@@ -181,6 +237,7 @@ class ParkingAssist:
                 }
                 return out
             if inside:
+                self.reset()
                 out['throttle'] = 0.0
                 out['brake'] = 1.0
                 out['steer'] = 0.0
@@ -200,14 +257,12 @@ class ParkingAssist:
                 desired = min(
                     cfg.max_speed,
                     max(0.12, (max(along, 0.0) - 0.35) * 0.8))
-                if speed < desired:
-                    out['throttle'] = max(
-                        0.0, min(0.35, 0.15 + 0.4 * (desired - speed)))
-                    out['brake'] = 0.0
-                else:
-                    out['throttle'] = 0.0
-                    out['brake'] = min(
-                        1.0, max(0.15, 0.3 + 2.0 * (speed - desired)))
+                thr, brk = self._smooth_speed(
+                    speed, desired,
+                    lambda v, d: (0.15 + 0.30 * max(0.0, d - v)),
+                    dt=dt, max_throttle=0.35, max_brake=0.50)
+                out['throttle'] = max(0.0, min(0.35, thr))
+                out['brake'] = max(0.0, min(1.0, brk))
                 out['reverse'] = False
                 out['hand_brake'] = False
                 reason = 'approach'

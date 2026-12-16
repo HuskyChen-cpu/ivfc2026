@@ -40,6 +40,9 @@ class S4RouteFollower:
         self.last_telemetry: dict[str, Any] = {'active': False}
         self._kappa = np.zeros(0, dtype=np.float64)
         self._arc = np.zeros(0, dtype=np.float64)
+        self._mode = 'coast'
+        self._throttle = 0.0
+        self._brake = 0.0
 
     def start(self, route: Any, ego: Any) -> bool:
         self.reset()
@@ -137,16 +140,60 @@ class S4RouteFollower:
         else:
             curve_speed = cfg.max_speed
         desired = max(cfg.min_speed, min(cfg.max_speed, curve_speed))
-        if speed < desired - 0.12:
-            throttle = max(0.0, min(0.58,
-                0.18 + 0.14 * desired + 0.30 * (desired - speed)))
-            brake = 0.0
-        elif speed > desired + 0.15:
-            throttle = 0.0
-            brake = max(0.12, min(0.85,
-                0.14 + 0.35 * (speed - desired)))
+        # Comfortable arrival taper: approach the goal tolerance slowly rather
+        # than holding max speed until the final hard latch brake.
+        remaining = max(0.0, route_len - s_now - cfg.goal_tolerance_m)
+        stop_speed = math.sqrt(2.0 * 1.0 * remaining)
+        desired = min(desired, stop_speed)
+        dt_eff = max(1e-3, min(0.2, float(dt)
+                              if math.isfinite(float(dt)) else 0.05))
+        # Speed hysteresis + first-order actuator smoothing.
+        if desired <= 0.01:
+            mode = 'brake'
+        elif self._mode == 'drive':
+            mode = 'brake' if speed > desired + 0.16 else 'drive'
+        elif self._mode == 'brake':
+            mode = 'drive' if speed < desired - 0.04 else 'brake'
         else:
-            throttle = 0.16
+            if speed < desired - 0.05:
+                mode = 'drive'
+            elif speed > desired + 0.12:
+                mode = 'brake'
+            else:
+                mode = 'drive'
+        self._mode = mode
+        if mode == 'drive':
+            if speed < desired + 0.02:
+                thr_target = max(0.0, min(
+                    0.58, 0.18 + 0.14 * desired
+                    + 0.30 * max(0.0, desired - speed)))
+            else:
+                thr_target = min(0.45, 0.16 + 0.05 * desired)
+            brk_target = 0.0
+        else:
+            thr_target = 0.0
+            if desired <= 0.01:
+                brk_target = max(0.15, min(0.85, 0.15 + 0.32 * speed))
+            else:
+                brk_target = max(0.10, min(
+                    0.75, 0.10 + 0.30 * (speed - desired)))
+        alpha_thr = min(1.0, dt_eff / (0.28 + dt_eff))
+        alpha_brk = min(1.0, dt_eff / (0.22 + dt_eff))
+        if brk_target > 0.0:
+            self._brake += alpha_brk * (brk_target - self._brake)
+            self._throttle = max(
+                0.0, self._throttle
+                - min(1.0, 4.0 * dt_eff) * self._throttle)
+            throttle = 0.0
+            brake = max(0.0, min(0.9, self._brake))
+        elif self._brake > 0.02:
+            self._brake = max(0.0, self._brake - 2.5 * dt_eff)
+            throttle = 0.0
+            brake = max(0.0, min(0.9, self._brake))
+        else:
+            self._brake = 0.0
+            self._throttle += alpha_thr * (thr_target - self._throttle)
+            throttle = max(0.0, min(0.58, self._throttle))
             brake = 0.0
         ctrl = {'throttle': float(throttle), 'brake': float(brake),
                 'steer': float(steer), 'reverse': False,

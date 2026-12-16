@@ -202,6 +202,11 @@ class TrajectoryController:
         self._speed_integral = 0.0
         self._last_throttle = 0.0
         self._last_brake = 0.0
+        # 舒适纵向控制器状态（加速度/jerk 限幅）。
+        self._comfort_a_cmd = 0.0
+        self._comfort_a_filt = 0.0
+        self._comfort_prev_speed = None
+        self._comfort_mode = 'coast'
         # 转向低通 / 速率限幅用的上一帧输出（S5 绕障防画龙）。
         self._last_steer = 0.0
         # 最近一帧纵向/兜底判定摘要；runtime 在变化时写 decision 日志。
@@ -216,6 +221,7 @@ class TrajectoryController:
         traj_ego: np.ndarray,
         speed: float,
         dt: float,
+        accel: float | None = None,
     ) -> dict:
         """计算一帧控制量。
 
@@ -229,7 +235,7 @@ class TrajectoryController:
             dict，包含 throttle / brake / steer / reverse / hand_brake。
         """
         try:
-            return self._control(route_ego, traj_ego, speed, dt)
+            return self._control(route_ego, traj_ego, speed, dt, accel)
         except Exception as exc:  # noqa: BLE001 - 控制层必须永不抛出
             # 任何未预期异常都退化为全刹车。
             self._last_throttle = 0.0
@@ -246,6 +252,7 @@ class TrajectoryController:
         traj_ego: np.ndarray,
         speed: float,
         dt: float,
+        accel: float | None = None,
     ) -> dict:
         dt_eff = _finite_float(dt, 0.05)
         if dt_eff <= 0.0:
@@ -308,8 +315,8 @@ class TrajectoryController:
                 target = traj_speed
         else:
             target = self._curvature_target_speed(traj)
-        throttle, brake = self._longitudinal_control(traj, speed, dt_eff,
-                                                     target_speed_override=target)
+        throttle, brake = self._longitudinal_control(
+            traj, speed, dt_eff, target_speed_override=target, accel=accel)
         if target <= 0.05:
             mode = 'stop_target'
         elif throttle > brake and throttle > 0.05:
@@ -431,9 +438,119 @@ class TrajectoryController:
         max_speed = max(0.0, _finite_float(self.settings.max_speed, 8.0))
         return _clip(target, 0.0, max_speed)
 
+    def _comfort_longitudinal_control(
+        self, target_speed: float, speed: float, dt: float,
+        accel: float | None = None,
+    ) -> tuple[float, float]:
+        """加速度/jerk 限幅的纵向控制，降低起步/制动冲击。"""
+        s = self.settings
+        a_max = max(0.2, _finite_float(getattr(s, 'comfort_accel_max', 1.7), 1.7))
+        d_max = max(0.2, _finite_float(getattr(s, 'comfort_decel_max', 2.8), 2.8))
+        j_max = max(0.1, _finite_float(getattr(s, 'comfort_jerk_max', 2.4), 2.4))
+        cap = _finite_float(getattr(s, 'comfort_cruise_speed', 5.0), 5.0)
+        if cap > 0.0 and target_speed > 0.05:
+            target_speed = min(target_speed, cap)
+        max_throttle = _clip(_finite_float(s.max_throttle, 0.75), 0.0, 1.0)
+        max_brake = _clip(_finite_float(s.max_brake, 1.0), 0.0, 1.0)
+
+        # 实测加速度优先用 IMU/EgoState；没有时用速度差分低通估计。
+        a_raw = None
+        if accel is not None:
+            try:
+                val = float(accel)
+            except (TypeError, ValueError):
+                val = float('nan')
+            if math.isfinite(val):
+                a_raw = val
+        if a_raw is None:
+            if self._comfort_prev_speed is not None and dt > 1e-6:
+                a_raw = (speed - self._comfort_prev_speed) / dt
+            else:
+                a_raw = 0.0
+        self._comfort_prev_speed = speed
+        alpha = min(1.0, dt / (0.10 + max(dt, 0.0)))
+        self._comfort_a_filt += alpha * (a_raw - self._comfort_a_filt)
+        a_meas = self._comfort_a_filt
+
+        stop = target_speed <= 0.05
+        if stop and speed <= 0.06:
+            self._comfort_a_cmd = 0.0
+            self._comfort_mode = 'hold'
+            throttle = 0.0
+            brake = _clip(0.25, 0.0, max_brake)
+            self._last_throttle = throttle
+            self._last_brake = brake
+            return throttle, brake
+
+        if stop:
+            a_des = -min(d_max, max(0.9, 0.7 * speed + 0.5))
+        else:
+            error = target_speed - speed
+            if abs(error) <= 0.08:
+                a_des = 0.0
+            else:
+                a_des = 1.1 * error
+            a_des = _clip(a_des, -d_max, a_max)
+
+        step = j_max * dt
+        self._comfort_a_cmd += _clip(a_des - self._comfort_a_cmd, -step, step)
+        a_cmd = self._comfort_a_cmd
+
+        # 驾驶模式滞回：避免在零加速度附近来回切油门/刹车。
+        if stop:
+            mode = 'brake'
+        elif a_cmd > 0.08:
+            mode = 'drive'
+        elif a_cmd < -0.15:
+            mode = 'brake'
+        else:
+            mode = self._comfort_mode if self._comfort_mode in ('drive', 'brake') else 'coast'
+        self._comfort_mode = mode
+
+        if mode == 'drive':
+            # 稳定油门-加速度拟合：a ≈ -4.7888 + 9.7017*thr + 0.513*v - 0.0705*v^2
+            neutral_thr = (4.7888 - 0.513 * speed + 0.0705 * speed * speed) / 9.7017
+            thr_ff = neutral_thr + a_cmd / 9.7017
+            # 小幅加速度反馈抑制车型/坡度误差；低通加速度减少噪声放大。
+            throttle_target = thr_ff + 0.012 * (a_cmd - a_meas)
+            throttle_target = _clip(throttle_target, 0.0, max_throttle)
+            brake_target = 0.0
+        elif mode == 'brake':
+            d_cmd = max(0.0, -a_cmd)
+            decel_meas = max(0.0, -a_meas)
+            brake_target = d_cmd / 10.0 + 0.012 * (d_cmd - decel_meas)
+            brake_target = _clip(brake_target, 0.0, max_brake)
+            throttle_target = 0.0
+        else:
+            # 接近目标速度的巡航/滑行：跟随中立油门，维持匀速不抖。
+            if speed <= target_speed:
+                neutral_thr = (4.7888 - 0.513 * speed
+                               + 0.0705 * speed * speed) / 9.7017
+                throttle_target = _clip(neutral_thr, 0.0, max_throttle)
+            else:
+                throttle_target = 0.0
+            brake_target = 0.0
+
+        # 执行器仍需斜率限制；保持既有 throttle/brake 不并存约束。
+        max_throttle_step = max(0.0, _finite_float(s.max_accel, 2.0)) * dt
+        max_brake_step = max(0.0, _finite_float(s.max_decel, 6.0)) * dt
+        if brake_target > 0.0:
+            throttle = 0.0
+            brake = min(brake_target, self._last_brake + max_brake_step)
+        else:
+            throttle = min(throttle_target,
+                           self._last_throttle + max_throttle_step)
+            brake = max(0.0, self._last_brake - max_brake_step)
+        throttle = _clip(throttle, 0.0, 1.0)
+        brake = _clip(brake, 0.0, 1.0)
+        self._last_throttle = throttle
+        self._last_brake = brake
+        return throttle, brake
+
     def _longitudinal_control(
         self, traj: np.ndarray, speed: float, dt: float,
         target_speed_override: float | None = None,
+        accel: float | None = None,
     ) -> tuple[float, float]:
         """速度误差 -> 油门/刹车，并做斜率限制。"""
         s = self.settings
@@ -443,6 +560,9 @@ class TrajectoryController:
         else:
             target_speed = _clip(_finite_float(target_speed_override, 0.0), 0.0,
                                  max(0.0, _finite_float(s.max_speed, 6.0)))
+        if bool(getattr(s, 'comfort_enabled', False)):
+            return self._comfort_longitudinal_control(
+                target_speed, speed, dt, accel=accel)
         error = target_speed - speed
         deadband = max(0.0, _finite_float(s.speed_deadband, 0.35))
         max_throttle = _clip(_finite_float(s.max_throttle, 0.75), 0.0, 1.0)
