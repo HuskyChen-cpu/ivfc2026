@@ -17,7 +17,8 @@ COLLECT_DIR="$ROOT/autopilot_collect"
 LOG="$COLLECT_DIR/auto_train.log"
 STATE="$COLLECT_DIR/.auto_train_state"
 
-SSH_TARGET="${IVFC_WORKSTATION_SSH:-root1@192.168.50.2}"
+SSH_TARGET="${IVFC_WORKSTATION_SSH:-ws-remote}"
+SSH_CONFIG="${IVFC_SSH_CONFIG:-$ROOT/../tools/ssh_config}"
 WS="${IVFC_WS_ROOT:-/home/root1/桌面/autocar/Open_Docker}"
 DATA_BASE="/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/datasets"
 WS_RUNS="$DATA_BASE/ws_collect/runs/ws-expand"
@@ -42,6 +43,8 @@ BASELINE_L1=0.1250
 INTERVAL="${IVFC_POLL_INTERVAL:-60}"          # 采集监督间隔（秒）
 POLL="${IVFC_TRAIN_POLL:-60}"                 # 训练状态轮询间隔（秒）
 DRY_RUN="${DRY_RUN:-0}"
+MAX_RUNTIME_HOURS="${IVFC_AUTO_TRAIN_MAX_HOURS:-4}"  # 预期工作时间上限（小时）
+PIPELINE_START_EPOCH=0
 
 mkdir -p "$STATE" "$ROOT/docs" /tmp/opencode
 
@@ -58,7 +61,16 @@ skip_if_done() {
   return 1
 }
 ssh_ws() {
-  ssh -o BatchMode=yes -o ConnectTimeout=15 "$SSH_TARGET" "$@"
+  timeout 40 ssh -F "$SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=20 "$SSH_TARGET" "$@"
+}
+ssh_rsync_e() { printf 'ssh -F %s -o BatchMode=yes -o ConnectTimeout=20' "$SSH_CONFIG"; }
+elapsed_exceeded() {
+  (( PIPELINE_START_EPOCH > 0 && $(date +%s) - PIPELINE_START_EPOCH >= MAX_RUNTIME_HOURS * 3600 ))
+}
+finish_runtime_limit() {
+  say "达到预期工作时间上限 ${MAX_RUNTIME_HOURS}h，自动退出流水线（已完成阶段: $(ls "$STATE"/*.done 2>/dev/null | sed 's|.*/||; s|\.done$||' | tr '\n' ' ')）"
+  printf '%s\n' "$(date -Is)" > "$STATE/runtime_limit_reached_at" 2>/dev/null || true
+  exit 0
 }
 ssh_wsv() {
   # 远端执行单条命令并返回输出；失败时返回 unknown，保证轮询不会中断。
@@ -333,6 +345,7 @@ stage_wait_collect() {
   say "等待采集结束: local_done=$local_done ws_done=$ws_done (interval=${INTERVAL}s)"
 
   while (( local_done == 0 || ws_done == 0 )); do
+    elapsed_exceeded && finish_runtime_limit
     local ls_='-' ws_='-'
     if (( local_done == 0 )); then
       ls_=$(systemctl --user show -p ActiveState ivfc-s2-collect.service 2>/dev/null | sed 's/^ActiveState=//')
@@ -372,7 +385,7 @@ stage_rsync() {
   fi
   [[ -d "$LOCAL_FEATURES" ]] || { say "本地特征目录不存在: $LOCAL_FEATURES"; return 1; }
   say "rsync 本地特征 -> 工作站 $WS_LOCAL_FEATURES"
-  rsync -av --stats "$LOCAL_FEATURES/" "$SSH_TARGET:$WS_LOCAL_FEATURES/" >> "$LOG" 2>&1
+  rsync -av --stats -e "$(ssh_rsync_e)" "$LOCAL_FEATURES/" "$SSH_TARGET:$WS_LOCAL_FEATURES/" >> "$LOG" 2>&1
   local rc=$?
   say "rsync rc=$rc"
   (( rc == 0 )) || return 1
@@ -437,7 +450,7 @@ stage_merge() {
     return 0
   fi
   upload_merge_script || return 1
-  scp -o BatchMode=yes /tmp/opencode/r12_local.jsonl "$SSH_TARGET:/tmp/opencode/r12_local.jsonl" >> "$LOG" 2>&1 || return 1
+  scp -F "$SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=20 /tmp/opencode/r12_local.jsonl "$SSH_TARGET:/tmp/opencode/r12_local.jsonl" >> "$LOG" 2>&1 || return 1
   local out
   out=$(ssh_ws "'$PYTHON' /tmp/opencode/auto_train_merge.py \
     --r10 '$WS/sft_data/r10_mixed.jsonl' \
@@ -511,6 +524,7 @@ run_training() {
 
   local unknown_streak=0
   while :; do
+    elapsed_exceeded && finish_runtime_limit
     state=$(ws_svc_state "$unit")
     if [[ "$state" == active || "$state" == activating || "$state" == unknown ]]; then
       if [[ "$state" == unknown ]]; then
@@ -571,8 +585,8 @@ stage_report_r12() {
     --baseline-ce $BASELINE_CE --baseline-l1 $BASELINE_L1 \
     --out '$WS/docs/r12_training_report.md' \
     --stats /tmp/opencode/r12_stats.json" >> "$LOG" 2>&1 || return 1
-  scp -o BatchMode=yes "$SSH_TARGET:'$WS/docs/r12_training_report.md'" "$ROOT/../research/project_docs/r12_training_report.md" >> "$LOG" 2>&1 || return 1
-  scp -o BatchMode=yes "$SSH_TARGET:/tmp/opencode/r12_stats.json" "$STATE/r12_stats.json" >> "$LOG" 2>&1 || return 1
+  scp -F "$SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=20 "$SSH_TARGET:'$WS/docs/r12_training_report.md'" "$ROOT/../research/project_docs/r12_training_report.md" >> "$LOG" 2>&1 || return 1
+  scp -F "$SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=20 "$SSH_TARGET:/tmp/opencode/r12_stats.json" "$STATE/r12_stats.json" >> "$LOG" 2>&1 || return 1
   say "r12 报告已写入本地与工作站 docs/r12_training_report.md"
   mark_done report_r12
   return 0
@@ -630,8 +644,8 @@ stage_report_r13() {
     --baseline-ce $BASELINE_CE --baseline-l1 $BASELINE_L1 \
     --out '$WS/docs/r13_training_report.md' \
     --stats /tmp/opencode/r13_stats.json" >> "$LOG" 2>&1 || return 1
-  scp -o BatchMode=yes "$SSH_TARGET:'$WS/docs/r13_training_report.md'" "$ROOT/../research/project_docs/r13_training_report.md" >> "$LOG" 2>&1 || return 1
-  scp -o BatchMode=yes "$SSH_TARGET:/tmp/opencode/r13_stats.json" "$STATE/r13_stats.json" >> "$LOG" 2>&1 || return 1
+  scp -F "$SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=20 "$SSH_TARGET:'$WS/docs/r13_training_report.md'" "$ROOT/../research/project_docs/r13_training_report.md" >> "$LOG" 2>&1 || return 1
+  scp -F "$SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=20 "$SSH_TARGET:/tmp/opencode/r13_stats.json" "$STATE/r13_stats.json" >> "$LOG" 2>&1 || return 1
   say "r13 报告已写入本地与工作站 docs/r13_training_report.md"
   mark_done report_r13
   return 0
@@ -739,7 +753,7 @@ PY
   local rc=$?
   (( rc == 0 )) || return 1
   ssh_ws "mkdir -p '$WS/docs'" >/dev/null 2>&1 || true
-  scp -o BatchMode=yes "$ROOT/../research/project_docs/auto_train_summary.md" "$SSH_TARGET:'$WS/docs/auto_train_summary.md'" >> "$LOG" 2>&1 || true
+  scp -F "$SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=20 "$ROOT/../research/project_docs/auto_train_summary.md" "$SSH_TARGET:'$WS/docs/auto_train_summary.md'" >> "$LOG" 2>&1 || true
   say "最终汇总已写入 $ROOT/../research/project_docs/auto_train_summary.md（并同步到工作站）"
   mark_done summary
   return 0
@@ -749,24 +763,44 @@ PY
 # 主流程
 # ---------------------------------------------------------------------------
 main() {
-  say "===== 自动训练流水线启动 DRY_RUN=$DRY_RUN pid=$$ ====="
-  say "ROOT=$ROOT WS=$WS SSH=$SSH_TARGET interval=${INTERVAL}s poll=${POLL}s"
+  PIPELINE_START_EPOCH=$(date +%s)
+  say "===== 自动训练流水线启动 DRY_RUN=$DRY_RUN pid=$$ max_hours=$MAX_RUNTIME_HOURS ====="
+  say "ROOT=$ROOT WS=$WS SSH=$SSH_TARGET cfg=$SSH_CONFIG interval=${INTERVAL}s poll=${POLL}s"
   if (( DRY_RUN )); then
     say "[DRY_RUN] 计划: wait_collect -> rsync -> build_local -> build_ws -> merge -> train_r12 -> report_r12 -> config_r13 -> train_r13 -> report_r13 -> summary"
   else
-    remote_ready || fail "工作站 SSH 不可用"
+    local ws_wait_log=0
+    while ! remote_ready; do
+      elapsed_exceeded && finish_runtime_limit
+      if (( $(date +%s) - ws_wait_log >= 60 )); then
+        say "工作站 SSH 暂不可用（${SSH_TARGET} via ${SSH_CONFIG}），继续等待（上限 ${MAX_RUNTIME_HOURS}h）"
+        ws_wait_log=$(date +%s)
+      fi
+      sleep 10
+    done
   fi
 
+  elapsed_exceeded && finish_runtime_limit
   stage_wait_collect   || fail "采集监督阶段失败"
+  elapsed_exceeded && finish_runtime_limit
   stage_rsync          || fail "rsync 阶段失败"
+  elapsed_exceeded && finish_runtime_limit
   stage_build_local    || fail "本地数据集构建失败"
+  elapsed_exceeded && finish_runtime_limit
   stage_build_ws       || fail "工作站数据集构建失败"
+  elapsed_exceeded && finish_runtime_limit
   stage_merge          || fail "数据集合并/校验失败"
+  elapsed_exceeded && finish_runtime_limit
   stage_train_r12      || fail "r12 训练失败（见 $WS/sft_train_r12.log）"
+  elapsed_exceeded && finish_runtime_limit
   stage_report_r12     || fail "r12 报告解析失败"
+  elapsed_exceeded && finish_runtime_limit
   stage_config_r13     || fail "r13 配置生成失败"
+  elapsed_exceeded && finish_runtime_limit
   stage_train_r13      || fail "r13 训练失败（见 $WS/sft_train_r13.log）"
+  elapsed_exceeded && finish_runtime_limit
   stage_report_r13     || fail "r13 报告解析失败"
+  elapsed_exceeded && finish_runtime_limit
   stage_summary        || fail "汇总失败"
 
   say "===== 流水线全部完成 ====="
