@@ -17,6 +17,7 @@
 | r16-1ch-v1 | `myteam/model:submit-r16-1ch-v1-final` (`5bfd96ac9316`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r16-1ch-v1` | r16 1ch LoRA+heads | 2026-12-14 提交版 | 官方总分 **69.24**，Q 21.51 | 历史官方提交，仅前视 1ch |
 | r21-6ch-v1 | `myteam/model:submit-r21-6ch-v1` (`sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r21-6ch-v1` | r21 6ch LoRA+heads+BEV adapter | `fb2c90d`（r22） | 本地 6ch 最优；easy 5 = 5/5 | 2026-12-15 20:40 push 成功，仓库 digest `sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d` |
 | r42-6ch-v1 | `myteam/model:submit-r42-6ch-v1` (`sha256:b9d1ac0217a1f2497ab37756e6d69aba7ef6a91fd831ac27048502ead7ef9b38`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r42-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r42 | r42（S6 pre_frac 修复） | easy5 5/5；S6 6/6；hard5 待官方评测 | 2026-12-16 04:27 push 成功，仓库 digest 同构建 digest；离线归档 sha256 `31f687440c1e67482b59bc81064369fb74ead7ff5630e5cb35f35317cd3d48d1` |
+| r52-6ch-v1 | `myteam/model:submit-r52-6ch-v1` (`sha256:e68f64e626993dbb3fe2527fb565c150560c41cc972ae54a3bc3f9a99e8ab6bf`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r52-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r52 | r52（S9 泊车 r49 PASS + S4 检测/倒车/A*/pure-pursuit） | S9 PASS；S4 outcome PASS 但 red-light/collision 待 r53；easy5/S6 继承 r42 | 2026-12-16 08:11 push 成功，仓库 digest 同构建 digest；离线归档 sha256 `a8ffe1081a12474be9d9b06982983ac8f5e557d3085836bcf27cee60bc8a2096` |
 
 ---
 
@@ -469,3 +470,68 @@ r21-6ch-v1 推送后继续完成 hard5 本地修复与验证，当前本地候�
     - 镜像完整名称：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r42-6ch-v1`
     - 镜像摘要（tag）：`r42-6ch-v1`
     - 备注：`r42 6ch LoRA+heads+BEV adapter; agent r42 (S3 hold + S6 pre_frac=0.12 + IVFC_PARKING_ASSIST=1); S6 6/6, easy5 5/5`
+
+### 2.2 r52-6ch-v1 候选（2026-12-16）
+
+- **代码改动**（相对 r42）：
+  - S9 多车位泊车（r49 真实 PASS）：`s9_controller.py` 全包围盒
+    `_park_box_safe` 安全门控 + `park_lateral_offset_m=-0.04`，修复
+    r47/r48 的 `OutsideRouteLanesTest` 与过度修正问题；
+  - S4 road-closure 链路：`s4_evidence.py`（ROI 跨中心 run≥120px +
+    连续3帧检测）、`s4_recovery.py`（检测后制动并沿原路线倒车回
+    staging 再 replan）、`s4_router.py`（OpenDRIVE 图 + A* 绕行路线、
+    world_anchor 合成 GPS 修复、goal 边截断）、`s4_follow.py`
+    （pure-pursuit 前视 2.8–5.5m + 曲率限速≤4.0m/s），以及完成到
+    goal 后锁存制动；
+  - S4 交通灯治理（本地 r53 候选，尚未进 r52 镜像）：`s4_traffic.py`
+    45s 同步周期停车等待（相机标定相位）。
+- **本地闭环依据**：
+  - **S9-0006 PASS**（`r21_6ch_10case_20261216T052438`）：driving=passed，
+    Collision=0，RouteCompletion=100%，steps=1610，wall=1106.55s，
+    S9MultiBayParking actual 4.65s，全部 S9Collision_*=0，B02 车位内
+    gap≈0.398m；
+  - **S4-0002**（`r21_6ch_10case_20261216T064214`，r52 本地镜像）：
+    检测→倒车→replan→pure-pursuit 全程完成，`interaction.json`
+    `passed=true`（right_turn_entered=true，rejoined_nominal_goal=true，
+    minimum_closure_distance=57.522m，actual_total_ratio=1.495），
+    `S4RoadClosureOutcome` SUCCESS、Duration SUCCESS；但 3600s wall
+    截断时 `CollisionTest=1`/`OutsideRouteLanesTest`（完成点后模型
+    接管左转导致，已由 latch 修复）与 `RunningRedLightTest=5` 失败；
+    r53 已加入交通灯停车逻辑并在本地复测中；
+  - **easy5 5/5 与 S6 6/6**：继承 r42 同模型与同非 S4/S9 路径（新增
+    hook 均按 `S4-`/`S9-` 任务 ID 隔离）。
+- **官方构建**：工作站
+  `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_build_r52_6ch/`
+  （`cp -al` 复用 r42 上下文；同步 main 最新 `sdk/examples/ivfc_agent`
+  与 `sdk/host.py`，md5 一致；镜像内含 `s4_follow.py=692c9027...`、
+  `runtime.py=c1e519bc...`、`s4_router.py=7a642aca...`）；
+  `BUILD_RC=0`（2026-12-16 07:04，约 20 分钟），镜像 ID /
+  manifest-list digest
+  `sha256:e68f64e626993dbb3fe2527fb565c150560c41cc972ae54a3bc3f9a99e8ab6bf`，
+  inspect Size `36634822353` bytes。
+- **容器自检**（`/media/.../tmp/submit_release/r52-6ch-v1/`）：
+  - `/health`：ok=true，source=automot，weights_source=heads+lora+bev_adapter；
+  - `model_service.log`：model loaded 35.0s（与 push 上传并发）；
+    bev_in_channels=6/bf16，heads 16/0 missing，lora 288/288，
+    bev_adapter 1146 tensors；
+  - `sdk.check_client`：CHECK_RC=0，status=passed，
+    kind=synthetic_interface_only，2 episodes / 12 steps，
+    max_step_latency_s=8.4305；
+  - 官方 controller `--check-only`：CONTROLLER_RC=0，report
+    status=completed，kind=synthetic_interface_only，S1-0001 completed。
+- **官方仓库推送**：2026-12-16 08:11:04 push 成功（`PUSH_RC=0`，约 32
+  分钟；中间因 CLI stdout 缓冲误判卡住重试一次，第二次完整结束）：
+  `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r52-6ch-v1`
+  digest `sha256:e68f64e626993dbb3fe2527fb565c150560c41cc972ae54a3bc3f9a99e8ab6bf`
+  size 856；`docker manifest inspect` 验证为 OCI image index（amd64
+  manifest + attestation manifest 2 项）；日志 `push.log`。
+- **离线归档**：`ARCHIVE_RC=0`（2026-12-16 08:28:10）：
+  `r52-6ch-v1.tar` **15,160,143,360 B**，sha256
+  `a8ffe1081a12474be9d9b06982983ac8f5e557d3085836bcf27cee60bc8a2096`
+  （`sha256sum -c` 成功）；`docker load` 后 `loaded_id=sha256:e68f64e626993dbb3fe2527fb565c150560c41cc972ae54a3bc3f9a99e8ab6bf`
+  与构建/推送 digest 一致；日志 `archive.log`/`load.log`/`r52-6ch-v1.tar.sha256`。
+- 官网结果提交表单四字段（如用 r52 提交）：
+  - 队伍：`从容应对`
+  - 镜像完整名称：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r52-6ch-v1`
+  - 镜像摘要（tag）：`r52-6ch-v1`
+  - 备注：`r52 6ch LoRA+heads+BEV adapter; agent r52 (S9 parking PASS r49 + S4 closure detection/reverse routing/pure-pursuit; IVFC_PARKING_ASSIST=1); S9 PASS, easy5 5/5, S6 6/6 (r42 baseline)`

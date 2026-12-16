@@ -98,7 +98,25 @@
     尚无 OpenDRIVE 解析、图搜索或重新生成 navigation 的能力，因此 S4
     暂列为未实现。
 
-## 3. S5-0004（L2，Town03 `town03_road67_east`）
+**r52/r53 进展（2026-12-16）**：
+
+- r52 真实 pilot（`r21_6ch_10case_20261216T064214`，S4-0002）：
+  `S4ClosureDetector` 在 t=28.74s 检测封路 → braking/reversing 倒车回
+  staging（route_s 30.01）→ OpenDriveGraph+A* replan（绕过 closure，
+  route_len≈442.4m）→ `S4RouteFollower` pure-pursuit 全程，t=175.59s
+  到达目标；`interaction.json` **passed=true**（right_turn_entered=true，
+  rejoined_nominal_goal=true，minimum_closure_distance=57.522m，
+  actual_total_ratio=1.495），`S4RoadClosureOutcome` SUCCESS。
+- 3600s wall 截断时 evaluator 报告还列出 3 项失败：
+  `CollisionTest=1`/`OutsideRouteLanesTest` 来自 follower 完成后控制权
+  交回模型导致越过 goal 左转撞障碍（已加 latch 制动修复）；
+  `RunningRedLightTest=5` 对应本路线 5 个受红灯停止线（od362/383/395/
+  363/369）全被越过。
+- 离线 CARLA probe 确认 Town01 交通灯为 12 组同步 45s 周期（每路口三
+  相位槽，绿 10s/黄 3s/红 32s）。r53 新增 `s4_traffic.py`：
+  OpenDRIVE signal 坐标 + 前视相机投影检测红灯，首次红→绿跳变标定
+  周期相位，其余停止线按相位等待绿灯（正向/倒车均覆盖）；本地真实
+  S4-0002 pilot 验证中（`r21_6ch_10case_20261216T080943`）。
 
 **几何（manifest + 实际 route 距离）**：
 
