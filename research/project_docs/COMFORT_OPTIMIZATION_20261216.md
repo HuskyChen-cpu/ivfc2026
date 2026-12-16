@@ -192,8 +192,24 @@
   - 通过锁存期间若相机在停止线前 0.5m 外看到红灯则取消通过转停车；
   - 停车锁存期间绿灯释放后清锁存，保持原有红灯等待/倒车等待逻辑；
   - 新增黄灯通过/黄灯停车/跨 hold 残留单测；全量 agent 单测 **231 passed**；
-- r60 将重新构建本地测试镜像并跑完整 S4-0002 3600s 闭环确认三项 req
-  全部 SUCCESS 与 comfort；尚未推送任何新官方 tag。
+- **r60 复测结果**（`runs/closed_loop_runs/r21_6ch_10case_20261216T230459/`）：
+  - `interaction.json` 仍 passed=true，Collision=0、OutsideRouteLanes=0、
+    S4RoadClosureOutcome=SUCCESS；但 `RunningRedLightTest` 反而升到
+    **=3**（395/363 等到达相位经过黄灯且判红），根因不在黄灯锁存本身：
+  - **真正根因**：`TOWN01_STOPS` 的 5 个停止线坐标取自信号灯
+    actor/trigger 位置，实测比 CARLA `RunningRedLightTest` 实际使用的
+    junction 入口 waypoint 提前 7–10m（例如 od395 旧 x=177.1，实际
+    waypoint x=167.58；od362 357.4→348.39；od383 y37.5→46.0；
+    od363 y19.9→11.45；od369 x109.9→102.93；均由官方 env 镜像
+    Town01_Opt 按 criterion 同逻辑 probe 确认）。旧坐标导致控制器以为
+    过线，实际整车/车尾在 7–10m 后进入路口时已转红；
+  - **r61/r62 修复**：更新 `TOWN01_STOPS` 为 CARLA junction waypoint
+    坐标，黄灯锁存保留（黄灯首帧能 clear 才锁存通过，否则在真实
+    junction 停止线前 4m 刹停）；新增 stop 坐标契约单测；同时 r61
+    的两项舒适度修复（起步限油门、S7 雷达鬼影 LiDAR 距离确认）进入同
+    一候选镜像，全量单测 **234 passed**；
+  - r62 重新构建本地镜像并再跑完整 S4-0002 闭环确认 req 全过；
+    尚未推送官方 tag。
 
 ## 7. 四轮舒适度候选（r61，本地代码，未闭环复测）
 

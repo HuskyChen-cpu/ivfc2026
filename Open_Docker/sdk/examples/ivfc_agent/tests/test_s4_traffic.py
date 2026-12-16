@@ -43,6 +43,22 @@ def red_image(ego_pose, signal_xy, on=True):
 
 
 class TestS4Traffic(unittest.TestCase):
+    def test_town01_stop_coordinates_match_junction_waypoints(self):
+        # Probed from competition-environment:public-v1 Town01_Opt using the
+        # RunningRedLightTest.get_traffic_light_waypoints logic.
+        expected = {
+            '362': (348.39, -2.00, 2),
+            '383': (334.87, 46.00, 0),
+            '395': (167.58, 55.49, 0),
+            '363': (158.07, 11.45, 1),
+            '369': (102.93, -2.05, 2),
+        }
+        from ivfc_agent.s4_traffic import TOWN01_STOPS
+        for oid, (x, y, slot) in expected.items():
+            self.assertAlmostEqual(TOWN01_STOPS[oid][0], x, places=2)
+            self.assertAlmostEqual(TOWN01_STOPS[oid][1], y, places=2)
+            self.assertEqual(TOWN01_STOPS[oid][2], slot)
+
     def test_projection_and_red_detection(self):
         route = straight_route()
         s, d = project_polyline(route, 20.0, 0.0)

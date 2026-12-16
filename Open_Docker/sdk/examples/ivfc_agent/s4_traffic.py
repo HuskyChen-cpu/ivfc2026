@@ -26,13 +26,19 @@ YELLOW_S = 3.0
 RED_S = CYCLE_S - GREEN_S - YELLOW_S  # 32 s
 
 # Town01 signal stop lines that bound our S4-0002 lane direction.
+# Coordinates are the actual CARLA map waypoints at the junction entry used
+# by RunningRedLightTest.get_traffic_light_waypoints (probe against
+# competition-environment:public-v1, Town01_Opt).  The earlier values came
+# from the traffic-light actor/trigger position ~7-10m before these
+# waypoints, which let the car cross late in yellow/red even though our
+# predicted phase was still yellow.
 # key: CARLA traffic light opendrive_id; value: (stop_x, stop_y, phase_slot)
 TOWN01_STOPS: dict[str, tuple[float, float, int]] = {
-    '362': (357.4, -2.0, 2),  # road0 lane -1 (initial/reverse/replan)
-    '383': (334.9, 37.5, 0),  # road16 lane -1 (northbound)
-    '395': (177.1, 55.5, 0),  # road10 lane 1 (westbound)
-    '363': (158.1, 19.9, 1),  # road25 lane 1 (southbound)
-    '369': (109.9, -2.0, 2),  # road2 lane -1 (westbound)
+    '362': (348.39, -2.00, 2),  # road0 lane -1 (initial/reverse/replan)
+    '383': (334.87, 46.00, 0),  # road16 lane -1 (northbound)
+    '395': (167.58, 55.49, 0),  # road10 lane 1 (westbound)
+    '363': (158.07, 11.45, 1),  # road25 lane 1 (southbound)
+    '369': (102.93, -2.05, 2),  # road2 lane -1 (westbound)
 }
 
 SIGNAL_LAMP_Z = 3.16  # world height of the top lamp fitted from S4 debug frames
