@@ -125,3 +125,69 @@ reset packet 公开 `map.content`）：
   - 单测新增 `test_s4_follow.py`（直道+90°弯，过弯横向误差<1m、到达）；
     agent 全量单测 201 passed；r52 本地镜像与真实 pilot
     `r21_6ch_10case_20261216T064214` 进行中。
+
+### r52 本地实测（r21_6ch_10case_20261216T064214）
+
+- 镜像 `myteam/model:remote-v4-6ch-r52-s4`，S4-0002 串行 pilot：
+  - t=28.74s 正确检测封路（route_s=73.75），braking→reversing 倒车回
+    staging route_s=30.01；t=59.29s `replan_ready`/`s4_replan` 成功，
+    route_len≈442.4m；
+  - `s4_follow_active` t=59.29→175.59s（2327 steps / 116.3s sim），
+    平均 3.77m/s、最高 4.12m/s，沿绕行路线平稳过 all 弯（含 r51 卡死的
+    road85 急弯）；route_s 到达 440.56 标记完成；
+  - 轨迹与判定：right_exit 最近 0.064m（t=70.89s），nominal goal 最近
+    0.067m（t=175.89s）；`interaction.json`（07:17:55 写入）：
+    `passed=true`，`right_turn_entered=true`，
+    `rejoined_nominal_goal=true`，`minimum_closure_distance_m=57.522`，
+    `field_evidence_first_visible_time_s=83.100`，
+    `actual_total_distance_m=554.053`，`actual_detour_distance_m=400.829`，
+    `actual_total_ratio_vs_nominal=1.495`（nominal 370.61m / legal detour
+    448.051m）；`safe_stop_observed=false`（不影响 passed 判定）；
+  - 新发现问题：follower 在 route_s 440.56 完成时只发一帧 brake 后
+    `active=false`/`completed=true`，runtime 未锁存制动，下一步模型控制
+    接管（t=175.64 起 throttle≈0.6、steer 增大），车辆越过 goal 后左转
+    冲向静态障碍，t=177.2 被 SafetyLayer emergency_brake 停在
+    (19.88,-4.1)、距障碍 0.16–0.20m，无倒车脱困；
+  - 修复（main `ecba66c`）：follower 完成帧 brake=1.0/steer=0；runtime
+    在 `s4_follower.completed` 后持续锁存 `brake=1.0` 覆盖控制直到场景
+    结束，避免把控制权交回模型；`test_s4_follow.py` 增加完成帧断言，
+    agent 全量单测 201 passed；
+  - 注：S4 官方场景 tree 在 S4Outcome SUCCESS 后仍被 wrapper `Idle()`
+    保持 RUNNING，仅由 `RouteTimeoutBehavior`（MIN_TIMEOUT=300s + 按名义
+    路线进度增量）自然结束；本地 3600s wall 截断发生在 sim≈290s，
+    早于场景 timeout，故本地 suite 层会出现 infrastructure_error，
+    `interaction.json`/RouteScenario 判定需以截断时 evaluator 报告为准。
+
+### r52 截断报告与 r53 交通灯治理
+
+- r52 运行到 3600s wall 时被 host 超时停止（sim t=284.05s），
+  `evaluator_summary_before_environment_failure.json` 为 `task_failed`，
+  RouteScenario 关键判定：
+  - `S4RoadClosureOutcome`: SUCCESS（actual 400.829m）；
+  - `Duration`: SUCCESS（284.05s ≤ 533s）；
+  - `OutsideRouteLanesTest`: FAILURE（actual 0%）；
+  - `CollisionTest`: FAILURE（actual 1）；
+  - `RunningRedLightTest`: FAILURE（actual 5）；
+  - `RunningStopTest`=0、`MinSpeedTest`=100、`AgentBlockedTest`=0 均 SUCCESS。
+- 归因：
+  - Collision/OutsideRouteLanes 来自 r52 follower 完成后未锁存制动，
+    模型接管左转冲向静态障碍（已在 latch 修复中处理）；
+  - RunningRedLightTest=5 对应本路线 5 个受控停止线全部在红灯时被越过：
+    od362(road0 lane-1, stop x=357.4)、od383(road16 lane-1, stop y=37.5)、
+    od395(road10 lane1, stop x=177.1)、od363(road25 lane1, stop y=19.9)、
+    od369(road2 lane-1, stop x=109.9)。od362 在起始路段、倒车回程、
+    重规划后共经过 3 次。
+- 离线 CARLA probe（官方 env 镜像临时容器，serial）确认 Town01_Opt
+  共 36 个交通灯，12 组同步 45s 周期：每组 3 个相位槽（绿灯 10s、
+  黄灯 3s、红灯 32s），reset_group 后 3 槽起点相对 reset 时间为
+  0/15/30s；每组 light 槽位固定（例如 actor46/od362 为槽2，
+  actor43/od383 与 actor40/od395 为槽0，actor55/od363 为槽1，
+  actor59/od369 为槽2）；
+- r53 新增 `s4_traffic.py`：解析 OpenDRIVE signal 世界坐标与停止线；
+  首次停止线用前视相机投影（固定 front intrinsic/extrinsic）检测红灯，
+  在红灯->消失（绿灯起点）跳变时标定 45s 周期相位；之后按相位预测
+  所有停止线灯态，仅绿灯且剩余安全时间足够时通过；倒车经过停止线也
+  同样等待绿灯；未标定时每个停止线短暂停车观察红灯。runtime 在 S4
+  follower 后接入 `S4TrafficGovernor`（`safety_source='s4_traffic'`），
+  单测 204 passed；r53 本地镜像 `remote-v4-6ch-r53-s4` 已构建，
+  真实 S4-0002 pilot 已启动。
