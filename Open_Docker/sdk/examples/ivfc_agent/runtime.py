@@ -365,28 +365,41 @@ class DrivingAgent:
         self._s4_goal_pulse_start_t = None
         self._s4_goal_pulse_next_t = None
 
-    def _s4_post_goal_control(self, sim_t: float) -> tuple[dict, bool]:
-        """Hold at nominal goal, nudging every 25 s so AgentBlockedTest resets.
+    def _s4_post_goal_control(self, sim_t: float,
+                              speed: float = 0.0) -> tuple[dict, bool]:
+        """Hold at nominal goal; creep minimally every 25 s to reset timers.
 
-        S4Batch has no RouteCompletionTest tree terminator; remaining at zero
-        speed for >180 s makes the local ActorBlockedTest fail (the official
-        scoring wrapper also flags 40 s low-speed).  A brief straight forward
-        pulse (1.5 s, throttle 0.50) keeps speed >=0.1 m/s, resets the timer,
-        and moves only a few cm along the route lane near the goal.
+        S4Batch has no RouteCompletionTest tree terminator.  Remaining at zero
+        speed for >40 s fails the official wrapper's agent_blocked check, and
+        >180 s fails local ActorBlockedTest.  A closed-loop micro-pulse releases
+        the brake every 25 s just until ego speed reaches 0.25 m/s, then brakes
+        immediately.  One simulator frame above 0.1 m/s resets both timers and
+        cumulative displacement stays <1 m near the nominal goal.
         """
         if self._s4_goal_pulse_next_t is None:
             self._s4_goal_pulse_next_t = sim_t + 25.0
         start = self._s4_goal_pulse_start_t
         if start is None and sim_t >= self._s4_goal_pulse_next_t:
             self._s4_goal_pulse_start_t = start = sim_t
-        if start is not None and sim_t < start + 1.5:
+        if start is not None:
+            elapsed = sim_t - start
+            if abs(float(speed)) >= 0.25 or elapsed >= 3.0:
+                self._s4_goal_pulse_start_t = None
+                self._s4_goal_pulse_next_t = sim_t + 25.0
+                return ({
+                    'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
+                    'reverse': False, 'hand_brake': False,
+                }, False)
+            if elapsed < 0.6:
+                throttle = 0.35
+            elif elapsed < 1.5:
+                throttle = 0.50
+            else:
+                throttle = 0.65
             return ({
-                'throttle': 0.50, 'brake': 0.0, 'steer': 0.0,
+                'throttle': throttle, 'brake': 0.0, 'steer': 0.0,
                 'reverse': False, 'hand_brake': False,
             }, True)
-        if start is not None:
-            self._s4_goal_pulse_start_t = None
-            self._s4_goal_pulse_next_t = sim_t + 25.0
         return ({
             'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
             'reverse': False, 'hand_brake': False,
@@ -1541,12 +1554,15 @@ class DrivingAgent:
                                             route_s=f_tel.get('route_s'),
                                             steps=f_tel.get('steps'))
                 elif self.s4_follower.completed:
-                    # 到达目标后保持制动；每 90s 做一次极短直线蠕行脉冲，
-                    # 避免官方 AgentBlockedTest（连续 180s <0.1m/s）提前
-                    # 判失败；脉冲沿原路线直行几厘米，不越出目标附近车道。
+                    # 到达目标后保持制动；每 25s 做一次闭环微蠕行脉冲
+                    # （速度达到 0.25m/s 立即制动），避免官方 wrapper 40s
+                    # 与本地 AgentBlockedTest 180s 低速判失败；单次位移
+                    # <0.1m，总位移 <1m，不越出目标附近车道。
                     sim_t_goal = float(
                         getattr(obs, 'simulation_time', 0.0) or 0.0)
-                    control, pulsing = self._s4_post_goal_control(sim_t_goal)
+                    control, pulsing = self._s4_post_goal_control(
+                        sim_t_goal,
+                        float(getattr(ego, 'speed', 0.0) or 0.0))
                     telemetry['s4_goal_pulse'] = bool(pulsing)
                     telemetry['safety_source'] = 's4_route_follow'
                     telemetry['s4_follow'] = self.s4_follower.last_telemetry

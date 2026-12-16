@@ -146,20 +146,34 @@ class TestS4Router(unittest.TestCase):
         agent = object.__new__(DrivingAgent)
         agent._s4_goal_pulse_start_t = None
         agent._s4_goal_pulse_next_t = None
-        ctrl, pulsing = agent._s4_post_goal_control(300.0)
+        ctrl, pulsing = agent._s4_post_goal_control(300.0, 0.0)
         self.assertFalse(pulsing)
         self.assertEqual(ctrl['brake'], 1.0)
         self.assertEqual(agent._s4_goal_pulse_next_t, 325.0)
-        ctrl, pulsing = agent._s4_post_goal_control(325.0)
+        # Pulse starts with mild throttle and escalates if brake release
+        # latency delays motion.
+        ctrl, pulsing = agent._s4_post_goal_control(325.0, 0.0)
         self.assertTrue(pulsing)
-        self.assertGreater(ctrl['throttle'], 0.3)
+        self.assertAlmostEqual(ctrl['throttle'], 0.35)
         self.assertEqual(ctrl['brake'], 0.0)
-        ctrl, pulsing = agent._s4_post_goal_control(326.4)
+        ctrl, pulsing = agent._s4_post_goal_control(325.7, 0.0)
         self.assertTrue(pulsing)
-        ctrl, pulsing = agent._s4_post_goal_control(326.5)
+        self.assertAlmostEqual(ctrl['throttle'], 0.50)
+        ctrl, pulsing = agent._s4_post_goal_control(326.6, 0.0)
+        self.assertTrue(pulsing)
+        self.assertAlmostEqual(ctrl['throttle'], 0.65)
+        # Closed-loop cut-off as soon as measured speed >= 0.25 m/s.
+        ctrl, pulsing = agent._s4_post_goal_control(326.65, 0.26)
         self.assertFalse(pulsing)
         self.assertEqual(ctrl['brake'], 1.0)
-        self.assertEqual(agent._s4_goal_pulse_next_t, 351.5)
+        self.assertEqual(agent._s4_goal_pulse_next_t, 351.65)
+        # Timeout fallback ends the pulse even without speed feedback.
+        ctrl, pulsing = agent._s4_post_goal_control(351.65, 0.0)
+        self.assertTrue(pulsing)
+        ctrl, pulsing = agent._s4_post_goal_control(354.65, 0.0)
+        self.assertFalse(pulsing)
+        self.assertEqual(ctrl['brake'], 1.0)
+        self.assertEqual(agent._s4_goal_pulse_next_t, 379.65)
 
 
 if __name__ == '__main__':

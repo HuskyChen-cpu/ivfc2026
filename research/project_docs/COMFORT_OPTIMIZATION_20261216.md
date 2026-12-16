@@ -216,21 +216,33 @@
     `AgentBlockedTest`（`ActorBlockedTest` min_speed=0.1, max_time=180s）
     导致场景失败——根因是 S4Batch 场景没有 `RouteCompletionTest`
     终止树，到达目标后恒定 `brake=1.0` 会被判 blocked；
-  - **r63 修复**：`runtime.py` 新增 `_s4_post_goal_control`：
-    到达目标后保持制动，每 25s 给一次 1.5s、throttle=0.50 的短直行
-    脉冲（速度>0.1 重置 ActorBlockedTest 计时器，也快于官方 40s
-    低速阈值；位移仅数厘米且不越线），新增单测；
+  - **r63 修复**：`runtime.py` 新增 `_s4_post_goal_control`：到达目标后
+    保持制动，周期性给一次短直行脉冲重置 ActorBlockedTest 计时器
+    （初版间隔 90s、1.5s throttle=0.50），新增单测；
   - **r63 复测**（`runs/closed_loop_runs/r21_6ch_10case_20261217T013327/`）：
     evaluator 判据表 **全部 SUCCESS**：OutsideRouteLanes=0、
     Collision=0、RunningRedLight=0、RunningStop=0、MinSpeed=100、
     AgentBlocked=SUCCESS、S4RoadClosureOutcome=SUCCESS(400.863)、
     Duration=SUCCESS(315.05≤533)，`GLOBAL RESULT SUCCESS`、
     `RESULT status=passed`；interaction passed、comfort proxy 82.22%；
-    注：本次单测机远程模型较慢（ratio 0.0875、goal 后仅 19s sim 到
-    3600s wall），r63 在本轮实际未触发 post-goal 脉冲；外层 controller
-    在 3600s wall 杀环境导致局部 `summary.json` 写 infrastructure_error，
-    但 evaluator 结果已 passed；r64 将脉冲间隔从 90s 收紧为 25s 以兼容
-    官方 40s blocked 判据并等待下一次无超时完整确认；全量单测 235 passed。
+    注：本次远程模型较慢（ratio 0.0875、goal 后仅 19s sim 到 3600s
+    wall），r63 在本轮未触发 post-goal 脉冲；外层 controller 在 3600s
+    wall 杀环境导致局部 `summary.json` 写 infrastructure_error，但
+    evaluator 结果已 passed；
+  - **r64**：将脉冲间隔从 90s 收紧为 25s（兼容官方 wrapper 的 40s
+    low-speed `agent_blocked` 判据）；三例串行回归
+    （`runs/closed_loop_runs/r21_6ch_10case_20261217T024125/`）：
+    S7-0057 / S1-0032 / S3-0002 全部 driving=passed、Collision=0、
+    RouteCompletion=100%、failed_criteria=[]；comfort proxy 对比 r57：
+    S7-0057 66.67%（24/36）vs 58.33%（21/36）、S1-0032 98.0%（49/50）
+    vs 96.0%（48/50）、S3-0002 84.21%（48/57）持平（S3 均已通过）；
+  - **r65**：`_s4_post_goal_control` 改为闭环微脉冲：每 25s 松开制动，
+    0.35→0.50→0.65 渐进油门，实测速度 ≥0.25m/s 立即恢复 brake=1.0
+    （3s 超时兜底），单测更新；全量单测 **235 passed**。官方
+    env 镜像 Town01_Opt 只读 CARLA probe（goal pose 27.096,-2.025,yaw180，
+    300s sim）：11 次脉冲、最大连续 <0.1m/s 时长 **26.0s**（<40s），
+    总位移仅 **0.359m**、终速 0、全程保持 road=3 lane=-1（距中心线
+    0.001m），证明不会越线/触碰终点附近路缘或前向路口。
 
 ## 7. 四轮舒适度候选（r61，本地代码，未闭环复测）
 
