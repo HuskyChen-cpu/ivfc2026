@@ -163,5 +163,38 @@ class TestS4Traffic(unittest.TestCase):
         self.assertTrue(crossed_after_green, 'reverse should cross after green')
 
 
+    def test_green_release_has_no_low_speed_brake_chatter(self):
+        gov = S4TrafficGovernor()
+        gov._ensure_map('')
+        gov._stops = {'362': StopLine(
+            od='362', stop_x=40.0, stop_y=0.0, slot=2,
+            signal_x=45.0, signal_y=5.0)}
+        gov.phase_reset_s = 8.0
+        route = straight_route()
+        ego = SimpleNamespace(x=35.0, y=0.0, z=0.0, yaw=0.0, speed=0.0)
+        sim_t = 128.0  # slot2 Green window [128, 138)
+        dt = 0.05
+        brake_frames = 0
+        for _ in range(300):
+            obs = SimpleNamespace(simulation_time=sim_t)
+            ctrl_in = {'throttle': 0.5, 'brake': 0.0, 'steer': 0.0,
+                       'reverse': False, 'hand_brake': False}
+            out, tel = gov.update(
+                ego, obs, ctrl_in, route, map_xml='',
+                front_spec=None, camera=None, reverse=False)
+            if out is not None and out.get('brake', 0.0) >= 0.9:
+                brake_frames += 1
+                acc = -6.0
+            else:
+                acc = 1.4 if ego.speed < 2.0 else 0.8 if ego.speed < 4.0 else 0.0
+            ego.speed = max(0.0, min(4.0, ego.speed + acc * dt))
+            ego.x += ego.speed * dt
+            sim_t += dt
+            if ego.x > 55.0:
+                break
+        self.assertEqual(brake_frames, 0)
+        self.assertGreater(ego.x, 55.0)
+
+
 if __name__ == '__main__':
     unittest.main()
