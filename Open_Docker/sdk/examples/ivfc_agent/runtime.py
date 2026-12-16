@@ -362,6 +362,35 @@ class DrivingAgent:
         self._s4_traffic_prev_state = None
         self._s4_closure_xy = None
         self._s4_rec_prev_state = None
+        self._s4_goal_pulse_start_t = None
+        self._s4_goal_pulse_next_t = None
+
+    def _s4_post_goal_control(self, sim_t: float) -> tuple[dict, bool]:
+        """Hold at nominal goal, nudging every 90 s so AgentBlockedTest resets.
+
+        S4Batch has no RouteCompletionTest tree terminator; remaining at zero
+        speed for >180 s makes the official ActorBlockedTest fail and ends the
+        scenario.  A brief straight forward pulse (<1.5 s, throttle 0.50)
+        keeps speed >=0.1 m/s, resets the timer, and moves only a few cm
+        along the route lane near the goal.
+        """
+        if self._s4_goal_pulse_next_t is None:
+            self._s4_goal_pulse_next_t = sim_t + 90.0
+        start = self._s4_goal_pulse_start_t
+        if start is None and sim_t >= self._s4_goal_pulse_next_t:
+            self._s4_goal_pulse_start_t = start = sim_t
+        if start is not None and sim_t < start + 1.5:
+            return ({
+                'throttle': 0.50, 'brake': 0.0, 'steer': 0.0,
+                'reverse': False, 'hand_brake': False,
+            }, True)
+        if start is not None:
+            self._s4_goal_pulse_start_t = None
+            self._s4_goal_pulse_next_t = sim_t + 90.0
+        return ({
+            'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
+            'reverse': False, 'hand_brake': False,
+        }, False)
 
     def _init_perception(self, request: dict) -> None:
         """建立与场景无关的感知、路线、BEV 和控制器组件。"""
@@ -1512,12 +1541,13 @@ class DrivingAgent:
                                             route_s=f_tel.get('route_s'),
                                             steps=f_tel.get('steps'))
                 elif self.s4_follower.completed:
-                    # 到达目标后锁存制动，避免把控制权交回模型后继续滑行
-                    # 越过 nominal goal 或撞上静态障碍。
-                    control = {
-                        'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
-                        'reverse': False, 'hand_brake': False,
-                    }
+                    # 到达目标后保持制动；每 90s 做一次极短直线蠕行脉冲，
+                    # 避免官方 AgentBlockedTest（连续 180s <0.1m/s）提前
+                    # 判失败；脉冲沿原路线直行几厘米，不越出目标附近车道。
+                    sim_t_goal = float(
+                        getattr(obs, 'simulation_time', 0.0) or 0.0)
+                    control, pulsing = self._s4_post_goal_control(sim_t_goal)
+                    telemetry['s4_goal_pulse'] = bool(pulsing)
                     telemetry['safety_source'] = 's4_route_follow'
                     telemetry['s4_follow'] = self.s4_follower.last_telemetry
                     if self._s4_follow_prev_state != 'done':

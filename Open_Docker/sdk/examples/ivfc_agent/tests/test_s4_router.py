@@ -142,6 +142,25 @@ class TestS4Router(unittest.TestCase):
         self.assertIsNotNone(proj2)
         self.assertGreater(proj2.s, 5.0)
 
+    def test_s4_post_goal_pulse_resets_blocked_timer(self):
+        agent = object.__new__(DrivingAgent)
+        agent._s4_goal_pulse_start_t = None
+        agent._s4_goal_pulse_next_t = None
+        ctrl, pulsing = agent._s4_post_goal_control(300.0)
+        self.assertFalse(pulsing)
+        self.assertEqual(ctrl['brake'], 1.0)
+        self.assertEqual(agent._s4_goal_pulse_next_t, 390.0)
+        ctrl, pulsing = agent._s4_post_goal_control(390.0)
+        self.assertTrue(pulsing)
+        self.assertGreater(ctrl['throttle'], 0.3)
+        self.assertEqual(ctrl['brake'], 0.0)
+        ctrl, pulsing = agent._s4_post_goal_control(391.4)
+        self.assertTrue(pulsing)
+        ctrl, pulsing = agent._s4_post_goal_control(391.5)
+        self.assertFalse(pulsing)
+        self.assertEqual(ctrl['brake'], 1.0)
+        self.assertEqual(agent._s4_goal_pulse_next_t, 481.5)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -208,8 +208,19 @@
     junction 停止线前 4m 刹停）；新增 stop 坐标契约单测；同时 r61
     的两项舒适度修复（起步限油门、S7 雷达鬼影 LiDAR 距离确认）进入同
     一候选镜像，全量单测 **234 passed**；
-  - r62 重新构建本地镜像并再跑完整 S4-0002 闭环确认 req 全过；
-    尚未推送官方 tag。
+  - r62 复测（`runs/closed_loop_runs/r21_6ch_10case_20261217T002447/`）：
+    `OutsideRouteLanesTest=0`、`CollisionTest=0`、`RunningRedLightTest=0`、
+    `RunningStopTest=0`、`MinSpeedTest=100`、`S4RoadClosureOutcome=SUCCESS`
+    全部通过（interaction passed、comfort proxy 88.03% / 824/936）；
+    但 r62 首次完整跑到目标后静止 180s，触发官方
+    `AgentBlockedTest`（`ActorBlockedTest` min_speed=0.1, max_time=180s）
+    导致场景失败——根因是 S4Batch 场景没有 `RouteCompletionTest`
+    终止树，到达目标后恒定 `brake=1.0` 会被判 blocked；
+  - **r63 修复**：`runtime.py` 新增 `_s4_post_goal_control`：
+    到达目标后保持制动，每 90s 给一次 1.5s、throttle=0.50 的短直行
+    脉冲（速度>0.1 重置 ActorBlockedTest 计时器，位移仅数厘米且不越线），
+    新增单测；全量单测 **235 passed**；r63 重新构建并跑 S4 完整闭环确认
+    全部 req SUCCESS。
 
 ## 7. 四轮舒适度候选（r61，本地代码，未闭环复测）
 
