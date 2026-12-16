@@ -70,7 +70,9 @@ start_tunnel() {
   if curl -s --max-time 3 "$HEALTH" | grep -q '"ok"[[:space:]]*:[[:space:]]*true'; then
     return 0
   fi
-  # Kill only old ssh -L listeners for this port, not this script.
+  # Kill old supervisor first so it cannot respawn an ssh listener while
+  # the new supervisor starts and loses the port race.
+  pkill -f "[r]21_6ch_tunnel_supervisor.sh" 2>/dev/null || true
   pkill -f "[s]sh .* -L 0.0.0.0:${MODEL_PORT}:127.0.0.1:${MODEL_PORT}" 2>/dev/null || true
   sleep 1
   cat > "$LOG_DIR/r21_6ch_tunnel_supervisor.sh" <<EOF
@@ -78,7 +80,7 @@ start_tunnel() {
 while true; do
   ssh -C -F "$SSH_CONFIG" -o BatchMode=yes -o ExitOnForwardFailure=yes \\
     -o ControlMaster=no -o ControlPath=none \\
-    -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \\
+    -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \\
     -N -L 0.0.0.0:${MODEL_PORT}:127.0.0.1:${MODEL_PORT} "$SSH_TARGET" \\
     >>"$TUNNEL_LOG" 2>&1
   sleep 5
