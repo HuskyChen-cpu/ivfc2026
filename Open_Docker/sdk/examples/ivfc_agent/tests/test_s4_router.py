@@ -149,17 +149,17 @@ class TestS4Router(unittest.TestCase):
         ctrl, pulsing = agent._s4_post_goal_control(300.0)
         self.assertFalse(pulsing)
         self.assertEqual(ctrl['brake'], 1.0)
-        self.assertEqual(agent._s4_goal_pulse_next_t, 390.0)
-        ctrl, pulsing = agent._s4_post_goal_control(390.0)
+        self.assertEqual(agent._s4_goal_pulse_next_t, 325.0)
+        ctrl, pulsing = agent._s4_post_goal_control(325.0)
         self.assertTrue(pulsing)
         self.assertGreater(ctrl['throttle'], 0.3)
         self.assertEqual(ctrl['brake'], 0.0)
-        ctrl, pulsing = agent._s4_post_goal_control(391.4)
+        ctrl, pulsing = agent._s4_post_goal_control(326.4)
         self.assertTrue(pulsing)
-        ctrl, pulsing = agent._s4_post_goal_control(391.5)
+        ctrl, pulsing = agent._s4_post_goal_control(326.5)
         self.assertFalse(pulsing)
         self.assertEqual(ctrl['brake'], 1.0)
-        self.assertEqual(agent._s4_goal_pulse_next_t, 481.5)
+        self.assertEqual(agent._s4_goal_pulse_next_t, 351.5)
 
 
 if __name__ == '__main__':

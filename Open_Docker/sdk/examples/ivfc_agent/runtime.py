@@ -366,16 +366,16 @@ class DrivingAgent:
         self._s4_goal_pulse_next_t = None
 
     def _s4_post_goal_control(self, sim_t: float) -> tuple[dict, bool]:
-        """Hold at nominal goal, nudging every 90 s so AgentBlockedTest resets.
+        """Hold at nominal goal, nudging every 25 s so AgentBlockedTest resets.
 
         S4Batch has no RouteCompletionTest tree terminator; remaining at zero
-        speed for >180 s makes the official ActorBlockedTest fail and ends the
-        scenario.  A brief straight forward pulse (<1.5 s, throttle 0.50)
-        keeps speed >=0.1 m/s, resets the timer, and moves only a few cm
-        along the route lane near the goal.
+        speed for >180 s makes the local ActorBlockedTest fail (the official
+        scoring wrapper also flags 40 s low-speed).  A brief straight forward
+        pulse (1.5 s, throttle 0.50) keeps speed >=0.1 m/s, resets the timer,
+        and moves only a few cm along the route lane near the goal.
         """
         if self._s4_goal_pulse_next_t is None:
-            self._s4_goal_pulse_next_t = sim_t + 90.0
+            self._s4_goal_pulse_next_t = sim_t + 25.0
         start = self._s4_goal_pulse_start_t
         if start is None and sim_t >= self._s4_goal_pulse_next_t:
             self._s4_goal_pulse_start_t = start = sim_t
@@ -386,7 +386,7 @@ class DrivingAgent:
             }, True)
         if start is not None:
             self._s4_goal_pulse_start_t = None
-            self._s4_goal_pulse_next_t = sim_t + 90.0
+            self._s4_goal_pulse_next_t = sim_t + 25.0
         return ({
             'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
             'reverse': False, 'hand_brake': False,

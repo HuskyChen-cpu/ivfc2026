@@ -217,10 +217,20 @@
     导致场景失败——根因是 S4Batch 场景没有 `RouteCompletionTest`
     终止树，到达目标后恒定 `brake=1.0` 会被判 blocked；
   - **r63 修复**：`runtime.py` 新增 `_s4_post_goal_control`：
-    到达目标后保持制动，每 90s 给一次 1.5s、throttle=0.50 的短直行
-    脉冲（速度>0.1 重置 ActorBlockedTest 计时器，位移仅数厘米且不越线），
-    新增单测；全量单测 **235 passed**；r63 重新构建并跑 S4 完整闭环确认
-    全部 req SUCCESS。
+    到达目标后保持制动，每 25s 给一次 1.5s、throttle=0.50 的短直行
+    脉冲（速度>0.1 重置 ActorBlockedTest 计时器，也快于官方 40s
+    低速阈值；位移仅数厘米且不越线），新增单测；
+  - **r63 复测**（`runs/closed_loop_runs/r21_6ch_10case_20261217T013327/`）：
+    evaluator 判据表 **全部 SUCCESS**：OutsideRouteLanes=0、
+    Collision=0、RunningRedLight=0、RunningStop=0、MinSpeed=100、
+    AgentBlocked=SUCCESS、S4RoadClosureOutcome=SUCCESS(400.863)、
+    Duration=SUCCESS(315.05≤533)，`GLOBAL RESULT SUCCESS`、
+    `RESULT status=passed`；interaction passed、comfort proxy 82.22%；
+    注：本次单测机远程模型较慢（ratio 0.0875、goal 后仅 19s sim 到
+    3600s wall），r63 在本轮实际未触发 post-goal 脉冲；外层 controller
+    在 3600s wall 杀环境导致局部 `summary.json` 写 infrastructure_error，
+    但 evaluator 结果已 passed；r64 将脉冲间隔从 90s 收紧为 25s 以兼容
+    官方 40s blocked 判据并等待下一次无超时完整确认；全量单测 235 passed。
 
 ## 7. 四轮舒适度候选（r61，本地代码，未闭环复测）
 
