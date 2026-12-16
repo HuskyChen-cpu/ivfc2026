@@ -90,14 +90,56 @@
    - 更新 S4 traffic 测试为比例制动动力学模型。
 6. 全量 agent 单测 **215 passed**。
 
-## 4. 闭环验证计划与结果
+## 4. 闭环验证结果（2026-12-16）
 
-- 本地镜像：`myteam/model:remote-v4-6ch-r55-comfort`
-  （SHA256 `854369f3c52a...`, 258MB）。
-- 串行验证顺序：
-  1. S4-0002 长跑（`WALL_TIMEOUT=10800`，含交通灯/倒车/replan/
-     follower/latch/comfort），输出
-     `runs/closed_loop_runs/r21_6ch_10case_20261216T103115/`；
-  2. S6-0169 / S9-0006 / S3-0002 回归，确保 hard5 通过不降级；
-  3. easy5（S1/S2/S7/S8/news8）回归与 comfort 复算。
-- 结果待填。
+- 本地验证镜像：`myteam/model:remote-v4-6ch-r57-comfort`
+  （基于 `dac2baf`；含 20 次瞬态后端容错、IPv4 cloudflared 配置、
+  环境变量透传）。
+- **S4-0002**（r56 镜像，输出
+  `runs/closed_loop_runs/r21_6ch_10case_20261216T110237/`）：
+  - 正向红灯未标定停车→相机标定→绿灯，封路检测 t=49.0s→倒车→
+    红灯前等待→t=98.9s replan→follower；全程 7 次停止线穿越均为
+    `holding=False, state=Green, safe_left>0`，无 holding 期间越线；
+    4 次红灯停车静止等待合计约 88.9s；
+  - `interaction.json`：`passed=true`、`right_turn_entered=true`、
+    `rejoined_nominal_goal=true`、`minimum_closure_distance_m=57.522`、
+    `actual_total_ratio=1.4969`；t=294.07s `s4_follow_done`，终点
+    距 nominal goal 1.47m，之后 `brake=1.0` 锁存不滑动；
+  - SafetyLayer 顶层 applied 仅 18 帧（旧 r52 为 2346 帧），其中
+    6 帧 radar/lidar static 真正进入控制；
+  - comfort proxy：**63.99%**（391/611 segments），较 r52 S4 的
+    47.01% 提升；残余违例主要来自 S4 follower 巡航/到点油门-刹车
+    极限环（584 帧）、倒车 PathFollower 低速极限环（246 帧）、
+    traffic 跨 hold 残留制动量（49 帧）与低速 CARLA brake 抱死；
+  - 说明：本地在到 goal 后提前终止以释放 CARLA，未产出最终
+    evaluator summary，不能把“官方全项 PASS”视为已确认；
+- **r57 串行回归**（`runs/closed_loop_runs/r21_6ch_10case_20261216T121918/`）：
+  - S6-0169：**passed**（rc=0，692 steps/34.6s），comfort
+    **52.17%**（基线 3.33%）；残余 `parking_assist` 133 帧；
+  - S9-0006：**passed**（rc=0，90.3s），comfort **25.00%**
+    （基线 14.86%）；残余 `s9_parking` 644 帧；
+  - S3-0002：**passed**（rc=0，Duration 28.6s≤29），Interaction
+    通过，comfort **82.46%**（基线 84.21%，差异在容差/噪声内）；
+  - S7-0057：**passed**（rc=0，18.1s），comfort **58.33%**
+    （基线 13.89%，+44pp）；
+  - S1/S2/S8/news8 串行回归进行中。
+- **官方 r53-6ch-v1 候选镜像**（由 commit `dac2baf` 在 WS 构建）：
+  - 构建 12:01:47→12:26:28（24m41s，`BUILD_RC=0`），ID/digest
+    `sha256:7d08008556e30516efa9e8f115db4ba4e19e498690f14ba6009a8fb509366b41`，
+    Size 36,631,700,877 B；镜像内 83+1 文件 sha256 与本地一致；
+  - 官方 push 与离线 archive 并行启动（12:33:24）：push 至
+    `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r53-6ch-v1`
+    13:06:39 成功（33m15s，`PUSH_RC=0`，digest 一致，OCI index
+    2 manifests）；archive 12:51:54 完成（18m30s，`ARCHIVE_RC=0`，
+    tar 15,159,299,584 B，sha256
+    `8a182fbe0fb8147fd76f67123edd83b854e3ce480804dfa9d36d376e7061a6de`，
+    load 后 ID 与构建一致）；并行较串行节省约 15 分钟；
+  - selfcheck/check-only 与官网提交待本地回归结束后执行。
+
+## 5. 二轮舒适度建议（若时间允许再做，不阻塞当前提交）
+
+- 首选 `s4_follow.py`：平衡油门前馈 + 提高 brake 进入阈值/降低
+  低速点刹，预计 S4 proxy 63.99→约 76–81%，风险是改变到灯相位；
+- `s4_traffic.py` 非 hold 时重置/衰减 `_brake_cmd`，消除跨红灯
+  残留 0.34–0.42 首帧制动；
+- S9/S6 低速极限环需实测分析后再改，避免破坏泊车精度与任务通过。
