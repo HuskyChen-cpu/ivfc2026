@@ -289,6 +289,8 @@ class AgentConfig:
         cfg.model.slow_update_steps = max(
             1, _env_int('IVFC_SLOW_UPDATE_STEPS', cfg.model.slow_update_steps))
         cfg.model.warmup_steps = max(0, _env_int('IVFC_WARMUP_STEPS', cfg.model.warmup_steps))
+        cfg.model.max_consecutive_errors = max(
+            1, _env_int('IVFC_MODEL_MAX_ERRORS', cfg.model.max_consecutive_errors))
         cfg.model.device = os.environ.get('IVFC_DEVICE', cfg.model.device)
         cfg.model.automot_src = os.environ.get('AUTOMOT_SRC', cfg.model.automot_src)
         cfg.model.automot_model_path = os.environ.get(

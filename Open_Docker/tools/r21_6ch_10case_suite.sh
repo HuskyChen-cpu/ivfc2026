@@ -3,6 +3,7 @@
 # Long-running task: waits for any current controller/container to finish,
 # starts the r20 service + SSH tunnel, runs l2_suite.tsv serially, then parses.
 set -uo pipefail
+export TUNNEL_EDGE_IP_VERSION=4
 
 LOCAL="${IVFC_LOCAL_ROOT:-/home/husky/IdeaProjects/ivfc2026/Open_Docker}"
 WS="${IVFC_WORKSTATION_ROOT:-/home/root1/桌面/autocar/Open_Docker}"
@@ -77,6 +78,7 @@ start_tunnel() {
   sleep 1
   cat > "$LOG_DIR/r21_6ch_tunnel_supervisor.sh" <<EOF
 #!/usr/bin/env bash
+export TUNNEL_EDGE_IP_VERSION=4
 while true; do
   ssh -C -F "$SSH_CONFIG" -o BatchMode=yes -o ExitOnForwardFailure=yes \\
     -o ControlMaster=no -o ControlPath=none \\
@@ -88,7 +90,7 @@ done
 EOF
   chmod +x "$LOG_DIR/r21_6ch_tunnel_supervisor.sh"
   setsid -f bash "$LOG_DIR/r21_6ch_tunnel_supervisor.sh" >/dev/null 2>&1 < /dev/null
-  for i in $(seq 1 40); do
+  for i in $(seq 1 60); do
     if curl -s --max-time 3 "$HEALTH" | grep -q '"ok"[[:space:]]*:[[:space:]]*true'; then
       log "tunnel healthy via $TUNNEL_HOST:$MODEL_PORT"
       return 0
@@ -167,6 +169,7 @@ while IFS=$'\t' read -r -u 3 case_id scene level town; do
     IVFC_BACKEND=remote \
     IVFC_MODEL_ENDPOINT="$ENDPOINT" \
     IVFC_MODEL_TIMEOUT=60 \
+    IVFC_MODEL_MAX_ERRORS=20 \
     IVFC_MODEL_PERIOD_STEPS=20 \
     IVFC_BEV_MODE=6ch \
     IVFC_MIN_TARGET_SPEED=3.5 \
