@@ -40,6 +40,7 @@ from .s9_controller import S9ControllerConfig, S9ParkingController
 from .s4_evidence import S4ClosureDetector, S4EvidenceConfig
 from .s4_recovery import S4RecoveryController
 from .s4_follow import S4RouteFollower
+from .s4_traffic import S4TrafficGovernor
 from .sensors import (
     ObservationBuffer,
     SensorRegistry,
@@ -356,7 +357,9 @@ class DrivingAgent:
         self._s4_detector = None
         self.s4_recovery = S4RecoveryController()
         self.s4_follower = S4RouteFollower()
+        self.s4_traffic = S4TrafficGovernor()
         self._s4_follow_prev_state = None
+        self._s4_traffic_prev_state = None
         self._s4_closure_xy = None
         self._s4_rec_prev_state = None
 
@@ -1510,6 +1513,37 @@ class DrivingAgent:
                         self._s4_follow_prev_state = 'done'
                         self._emit_decision(request, 's4_router',
                                             's4_follow_done', obs=obs)
+
+            # S4 信号灯：Town01 交通灯按 45s 同步周期运行。接近本车道
+            # 受控停止线时按周期相位（首次由前视相机红灯->绿灯跳变标定）
+            # 停车等待绿灯，保证 RunningRedLightTest=0。
+            if _case_s4 and self.s4_traffic is not None:
+                try:
+                    cam_front = (obs.cameras.get('front')
+                                 if isinstance(getattr(obs, 'cameras', None), dict)
+                                 else None)
+                    t_ctrl, t_tel = self.s4_traffic.update(
+                        ego, obs, control, self.route,
+                        map_xml=self._map_xml,
+                        front_spec=self.registry.specs.get('front'),
+                        camera=cam_front,
+                        reverse=bool((control or {}).get('reverse', False)))
+                    telemetry['s4_traffic'] = t_tel
+                    if t_ctrl is not None:
+                        control = t_ctrl
+                        telemetry['safety_source'] = 's4_traffic'
+                    if t_tel.get('active'):
+                        phase = '%s_%s_%s' % (
+                            t_tel.get('od'),
+                            'hold' if t_tel.get('holding') else 'pass',
+                            'cal' if t_tel.get('calibrated') else 'uncal')
+                        if phase != self._s4_traffic_prev_state:
+                            self._s4_traffic_prev_state = phase
+                            self._emit_decision(
+                                request, 's4_traffic', phase, obs=obs,
+                                traffic=t_tel)
+                except Exception:
+                    traceback.print_exc()
 
             # S3 L2 协商场景：ego 清出瓶颈后对手需恢复并通过瓶颈，路线完成
             # 判定早于对手通过会触发 S3BatchNegotiationInteraction 失败。
