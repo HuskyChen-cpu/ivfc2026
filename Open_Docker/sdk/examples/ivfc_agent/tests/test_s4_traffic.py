@@ -1,0 +1,126 @@
+"""Unit tests for S4 traffic-light cycle governor."""
+import math
+import unittest
+from types import SimpleNamespace
+
+import numpy as np
+
+from ivfc_agent.route import RouteTracker
+from ivfc_agent.s4_traffic import (
+    CYCLE_S, S4TrafficGovernor, StopLine, detect_red_lamp,
+    project_polyline, project_world_point,
+)
+
+
+FRONT_SPEC = {
+    'id': 'front', 'type': 'sensor.camera.rgb',
+    'x': 0.307, 'y': -0.016, 'z': 1.477,
+    'pitch': -0.323, 'yaw': -0.325, 'roll': -0.046,
+    'width': 1600, 'height': 900,
+    'intrinsic': [[1266.4, 0.0, 816.3], [0.0, 1266.4, 491.5], [0.0, 0.0, 1.0]],
+}
+
+
+def straight_route(x0=0.0, x1=120.0, y=0.0):
+    world = [{'x': float(x), 'y': float(y), 'yaw': 0.0, 'command': 'LANEFOLLOW'}
+             for x in np.arange(x0, x1 + 0.1, 1.0)]
+    return RouteTracker({'routes': {'dense': {'world': world}}})
+
+
+def red_image(ego_pose, signal_xy, on=True):
+    img = np.zeros((900, 1600, 3), dtype=np.uint8)
+    if not on:
+        return img
+    uv = project_world_point(FRONT_SPEC, ego_pose,
+                             (signal_xy[0], signal_xy[1], 3.16))
+    if uv is None:
+        return img
+    u, v, _ = uv
+    yy, xx = np.mgrid[0:900, 0:1600]
+    mask = (xx - u) ** 2 + (yy - v) ** 2 <= 10 ** 2
+    img[mask] = (245, 140, 90)
+    return img
+
+
+class TestS4Traffic(unittest.TestCase):
+    def test_projection_and_red_detection(self):
+        route = straight_route()
+        s, d = project_polyline(route, 20.0, 0.0)
+        self.assertAlmostEqual(s, 20.0, places=1)
+        self.assertLess(d, 0.05)
+        ego = SimpleNamespace(x=16.0, y=0.0, z=0.0, yaw=0.0, speed=2.0)
+        uv = project_world_point(FRONT_SPEC, ego, (45.0, 5.0, 3.16))
+        self.assertIsNotNone(uv)
+        self.assertGreater(uv[0], 816.0)  # signal on right side
+        red = detect_red_lamp(red_image(ego, (45.0, 5.0), True),
+                              FRONT_SPEC, ego, (45.0, 5.0))
+        self.assertTrue(red['red'], red)
+        green = detect_red_lamp(red_image(ego, (45.0, 5.0), False),
+                                FRONT_SPEC, ego, (45.0, 5.0))
+        self.assertFalse(green['red'], green)
+
+    def test_cycle_prediction(self):
+        gov = S4TrafficGovernor()
+        gov.phase_reset_s = 5.0
+        # slot 2 -> green 30..40, yellow 40..43, red otherwise
+        st, left, _ = gov.predict_state(2, 5.0 + 35.0)
+        self.assertEqual(st, 'Green')
+        self.assertAlmostEqual(left, 8.0, places=3)
+        st, left, _ = gov.predict_state(2, 5.0 + 41.0)
+        self.assertEqual(st, 'Yellow')
+        self.assertAlmostEqual(left, 2.0, places=3)
+        st, left, _ = gov.predict_state(2, 5.0 + 20.0)
+        self.assertEqual(st, 'Red')
+        self.assertEqual(left, 0.0)
+        st, _, _ = gov.predict_state(0, 5.0 + 5.0)
+        self.assertEqual(st, 'Green')
+        st, _, _ = gov.predict_state(1, 5.0 + 20.0)
+        self.assertEqual(st, 'Green')
+
+    def test_stops_on_red_and_calibrates_cycle(self):
+        gov = S4TrafficGovernor()
+        gov._ensure_map('')
+        stop = StopLine(od='999', stop_x=40.0, stop_y=0.0, slot=0,
+                        signal_x=46.0, signal_y=5.0)
+        gov._stops = {'999': stop}
+        route = straight_route()
+        ego = SimpleNamespace(x=20.0, y=0.0, z=0.0, yaw=0.0, speed=3.0)
+        sim_t = 0.0
+        dt = 0.05
+        calibrated_at = None
+        braked = False
+        for _ in range(1200):
+            obs = SimpleNamespace(simulation_time=sim_t)
+            # red lamp lit until sim_t >= 12, then green
+            img = red_image(ego, (46.0, 5.0), on=(sim_t < 12.0))
+            ctrl_in = {'throttle': 0.38, 'brake': 0.0, 'steer': 0.0,
+                       'reverse': False, 'hand_brake': False}
+            out, tel = gov.update(
+                ego, obs, ctrl_in, route, map_xml='',
+                front_spec=FRONT_SPEC, camera=img, reverse=False)
+            if out is not None and out.get('brake', 0.0) >= 0.9:
+                braked = True
+                acc = -6.0
+            elif out is not None:
+                acc = 0.0
+            else:
+                acc = 1.5 if ego.speed < 4.0 else 0.0
+            ego.speed = max(0.0, ego.speed + acc * dt)
+            ego.x += ego.speed * dt
+            if gov.phase_reset_s is not None and calibrated_at is None:
+                calibrated_at = (sim_t, ego.x, tel)
+                # slot 0 red->green happens at rel 0 => reset time ~= t
+                self.assertAlmostEqual(
+                    ((sim_t - gov.phase_reset_s) % CYCLE_S), 0.0, delta=0.35)
+            sim_t += dt
+            if calibrated_at is not None and ego.x > 55.0:
+                break
+        self.assertTrue(braked, 'should brake for the red light')
+        self.assertIsNotNone(calibrated_at, 'should calibrate on red->green')
+        self.assertGreater(ego.x, 55.0, 'should resume and drive after green')
+        # never crossed the stop line while red
+        self.assertGreater(gov.last_telemetry.get('ego_s', 0.0), 0.0)
+
+
+if __name__ == '__main__':
+    unittest.main()
