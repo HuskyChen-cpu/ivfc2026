@@ -340,6 +340,9 @@ class S4TrafficGovernor:
                camera: Any = None, reverse: bool = False) -> tuple[dict | None, dict]:
         self._ensure_map(map_xml)
         if not self._stops or route is None:
+            self._brake_cmd = 0.0
+            self.hold_od = None
+            self.hold_frames = 0
             return None, {'active': False}
         self._update_route_stops(route)
         try:
@@ -355,6 +358,9 @@ class S4TrafficGovernor:
         ego_s, ego_dist = project_polyline(route, float(ego.x), float(ego.y))
         stop, d_target, line_ahead = self._selected_stop(ego_s, reverse)
         if stop is None:
+            self._brake_cmd = max(0.0, self._brake_cmd - 0.2)
+            self.hold_od = None
+            self.hold_frames = 0
             self.last_telemetry = {
                 'active': True, 'calibrated': self.phase_reset_s is not None,
                 'phase_reset_s': (round(self.phase_reset_s, 3)
@@ -467,9 +473,15 @@ class S4TrafficGovernor:
             self.hold_od = stop.od
             self.hold_frames += 1
         else:
+            # Release residual traffic-hold brake when not holding so the
+            # next red-light hold starts from zero instead of pulsing
+            # 0.34-0.42 brake on its first frame.
             if self.hold_od == stop.od and not hold:
                 self.hold_od = None
                 self.hold_frames = 0
+            self._brake_cmd = max(0.0, self._brake_cmd - 4.0 * dt_ctl)
+            if self._brake_cmd < 1e-3:
+                self._brake_cmd = 0.0
         tel = {
             'active': True,
             'calibrated': calibrated,

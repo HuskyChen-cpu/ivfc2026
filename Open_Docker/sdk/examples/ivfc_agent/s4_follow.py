@@ -24,6 +24,13 @@ class S4FollowConfig:
     lookahead_max: float = 5.5
     curvature_window_m: float = 13.0
     goal_tolerance_m: float = 2.0
+    # Balanced drive/coast/brake: moderate overspeed coasts instead of
+    # pulsing partial brake, which causes a throttle-brake limit cycle and
+    # comfort violations in CARLA at low speeds.
+    balanced_coast: bool = True
+    coast_band: float = 0.12
+    brake_overspeed: float = 0.45
+    launch_throttle_max: float = 0.48
 
 
 class S4RouteFollower:
@@ -147,59 +154,118 @@ class S4RouteFollower:
         desired = min(desired, stop_speed)
         dt_eff = max(1e-3, min(0.2, float(dt)
                               if math.isfinite(float(dt)) else 0.05))
-        # Speed hysteresis + first-order actuator smoothing.
-        if desired <= 0.01:
-            mode = 'brake'
-        elif self._mode == 'drive':
-            mode = 'brake' if speed > desired + 0.16 else 'drive'
-        elif self._mode == 'brake':
-            mode = 'drive' if speed < desired - 0.04 else 'brake'
-        else:
-            if speed < desired - 0.05:
-                mode = 'drive'
-            elif speed > desired + 0.12:
-                mode = 'brake'
-            else:
-                mode = 'drive'
-        self._mode = mode
-        if mode == 'drive':
-            if speed < desired + 0.02:
+        if cfg.balanced_coast:
+            # Drive/coast/brake with a deadband around desired speed:
+            # partial brake is reserved for true stops or large overspeed;
+            # moderate overspeed coasts with zero throttle/brake.
+            brake_fallback = (
+                desired <= 0.01
+                or speed > desired + cfg.brake_overspeed)
+            if self._mode == 'drive':
+                if brake_fallback:
+                    mode = 'brake'
+                elif speed > desired + cfg.coast_band:
+                    mode = 'coast'
+                else:
+                    mode = 'drive'
+            elif self._mode == 'coast':
+                if brake_fallback:
+                    mode = 'brake'
+                elif speed <= max(0.0, desired - 0.03):
+                    mode = 'drive'
+                else:
+                    mode = 'coast'
+            else:  # brake (including initial state)
+                if brake_fallback:
+                    mode = 'brake'
+                elif speed <= max(0.0, desired - 0.03):
+                    mode = 'drive'
+                elif speed > desired + cfg.coast_band:
+                    mode = 'coast'
+                else:
+                    mode = 'coast'
+            self._mode = mode
+            if mode == 'drive':
+                # Balanced feedforward keeps launch acceleration bounded
+                # (old 0.18+0.14*desired saturated at 0.58 -> +3 m/s^2).
                 thr_target = max(0.0, min(
-                    0.58, 0.18 + 0.14 * desired
-                    + 0.30 * max(0.0, desired - speed)))
+                    cfg.launch_throttle_max,
+                    0.16 + 0.07 * desired
+                    + 0.12 * max(0.0, desired - speed)))
+                brk_target = 0.0
+            elif mode == 'coast':
+                thr_target = 0.0
+                brk_target = 0.0
             else:
-                thr_target = min(0.45, 0.16 + 0.05 * desired)
-            brk_target = 0.0
+                thr_target = 0.0
+                if desired <= 0.01:
+                    brk_target = max(0.15, min(0.85, 0.15 + 0.32 * speed))
+                else:
+                    brk_target = max(0.10, min(
+                        0.75, 0.10 + 0.30 * (speed - desired)))
         else:
-            thr_target = 0.0
+            # Legacy bang-bang-ish behavior (kept configurable for A/B).
             if desired <= 0.01:
-                brk_target = max(0.15, min(0.85, 0.15 + 0.32 * speed))
+                mode = 'brake'
+            elif self._mode == 'drive':
+                mode = 'brake' if speed > desired + 0.16 else 'drive'
+            elif self._mode == 'brake':
+                mode = 'drive' if speed < desired - 0.04 else 'brake'
             else:
-                brk_target = max(0.10, min(
-                    0.75, 0.10 + 0.30 * (speed - desired)))
+                if speed < desired - 0.05:
+                    mode = 'drive'
+                elif speed > desired + 0.12:
+                    mode = 'brake'
+                else:
+                    mode = 'drive'
+            self._mode = mode
+            if mode == 'drive':
+                if speed < desired + 0.02:
+                    thr_target = max(0.0, min(
+                        0.58, 0.18 + 0.14 * desired
+                        + 0.30 * max(0.0, desired - speed)))
+                else:
+                    thr_target = min(0.45, 0.16 + 0.05 * desired)
+                brk_target = 0.0
+            else:
+                thr_target = 0.0
+                if desired <= 0.01:
+                    brk_target = max(0.15, min(0.85, 0.15 + 0.32 * speed))
+                else:
+                    brk_target = max(0.10, min(
+                        0.75, 0.10 + 0.30 * (speed - desired)))
         alpha_thr = min(1.0, dt_eff / (0.28 + dt_eff))
         alpha_brk = min(1.0, dt_eff / (0.22 + dt_eff))
-        if brk_target > 0.0:
+        if mode == 'brake':
             self._brake += alpha_brk * (brk_target - self._brake)
             self._throttle = max(
                 0.0, self._throttle
                 - min(1.0, 4.0 * dt_eff) * self._throttle)
             throttle = 0.0
             brake = max(0.0, min(0.9, self._brake))
-        elif self._brake > 0.02:
-            self._brake = max(0.0, self._brake - 2.5 * dt_eff)
-            throttle = 0.0
-            brake = max(0.0, min(0.9, self._brake))
-        else:
+        elif mode == 'coast':
+            # Drive/coast must not leak residual partial brake.
             self._brake = 0.0
-            self._throttle += alpha_thr * (thr_target - self._throttle)
-            throttle = max(0.0, min(0.58, self._throttle))
+            self._throttle = 0.0
+            throttle = 0.0
             brake = 0.0
+        else:
+            if self._brake > 0.02:
+                self._brake = max(0.0, self._brake - 2.5 * dt_eff)
+                throttle = 0.0
+                brake = max(0.0, min(0.9, self._brake))
+            else:
+                self._brake = 0.0
+                self._throttle += alpha_thr * (thr_target - self._throttle)
+                thr_ceiling = (cfg.launch_throttle_max
+                               if cfg.balanced_coast else 0.58)
+                throttle = max(0.0, min(thr_ceiling, self._throttle))
+                brake = 0.0
         ctrl = {'throttle': float(throttle), 'brake': float(brake),
                 'steer': float(steer), 'reverse': False,
                 'hand_brake': False}
         self.last_telemetry = {
-            'active': True, 'route_s': round(s_now, 2),
+            'active': True, 'mode': mode, 'route_s': round(s_now, 2),
             'route_len': round(route_len, 1),
             'desired_speed': round(desired, 2),
             'kappa_ahead': round(kappa_ahead, 4),

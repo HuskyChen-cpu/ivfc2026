@@ -14,6 +14,7 @@ class TestS4Recovery(unittest.TestCase):
         ego = SimpleNamespace(x=60.0, y=0.0, yaw=0.0, speed=4.0, route_s=60.0)
         rec = S4RecoveryController()
         self.assertTrue(rec.start(ego, route, 20.0, 60.0))
+        self.assertTrue(rec.follower.config.balanced_coast)
         x, y, yaw, speed = 60.0, 0.0, 0.0, 4.0
         dt = 0.05
         for _ in range(4000):

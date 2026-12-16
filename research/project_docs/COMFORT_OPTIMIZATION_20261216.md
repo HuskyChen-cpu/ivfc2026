@@ -160,3 +160,22 @@
 - `s4_traffic.py` 非 hold 时重置/衰减 `_brake_cmd`，消除跨红灯
   残留 0.34–0.42 首帧制动；
 - S9/S6 低速极限环需实测分析后再改，避免破坏泊车精度与任务通过。
+
+## 6. 三轮 S4 舒适度候选（r59，本地代码，尚未构建/闭环复测）
+
+- `s4_follow.py`：新增默认开启的 `balanced_coast` 模式
+  - drive/coast/brake 状态机与 `coast_band=0.12s` 过速带，模式切换不再
+    逐帧打 partial brake；只有真停车或 `overspeed > 0.45 m/s` 才进 brake；
+  - 平衡油门前馈 `0.16 + 0.07*desired + 0.12*error`，起步上限
+    `launch_throttle_max=0.48`，避免旧 0.58 饱和造成 `lon_acc>2.4`；
+  - coast/drive 清零残留 brake；保留 legacy 模式 `balanced_coast=False`；
+- `s4_traffic.py`：不处于 hold/无目标停止线时衰减并清理 `_brake_cmd`，
+  释放 hold 时清 `hold_od`，避免跨红灯残留制动量进入下一停止线首帧；
+- `s4_recovery.py`：PathFollower 启用 r58 的 `balanced_coast=True`，
+  清除倒车低速 partial brake 极限环；同时将 `gear_stop_distance` 调为
+  0.40m 保证倒车停准（单测误差 <0.25m）；
+- 全量 agent 单测 **229 passed**（新增 S4 follow 平衡模式/起步限幅/大过速
+  仍制动/legacy 兼容、traffic 跨 hold 残留清理、recovery balanced 配置测试）；
+- 用 r56 S4 日志做离线状态机回放估计：follower 控制段 brake 帧
+  500→5（原极限环占 584 帧）；**尚未重新跑 CARLA 闭环**，需闭环确认
+  到点精度、灯相位与避障通过率不受影响后再决定是否构建新 tag。

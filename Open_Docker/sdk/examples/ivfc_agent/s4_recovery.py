@@ -81,9 +81,10 @@ class S4RecoveryController:
             max_speed=float(self.config.reverse_speed),
             min_speed=0.30,
             stop_ramp_dist=1.2,
-            stop_distance=0.15,
-            gear_stop_distance=0.25,
-            k_cte=1.0, k_yaw=1.5)
+            stop_distance=0.20,
+            gear_stop_distance=0.40,
+            k_cte=1.0, k_yaw=1.5,
+            balanced_coast=True)
         self.follower = PathFollower(pts, fcfg, self.vehicle)
         self.state = 'braking'
         self.last_telemetry = {

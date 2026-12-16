@@ -195,6 +195,43 @@ class TestS4Traffic(unittest.TestCase):
         self.assertEqual(brake_frames, 0)
         self.assertGreater(ego.x, 55.0)
 
+    def test_hold_release_clears_residual_brake_before_next_hold(self):
+        gov = S4TrafficGovernor()
+        gov._ensure_map('')
+        gov._stops = {'999': StopLine(
+            od='999', stop_x=40.0, stop_y=0.0, slot=2,
+            signal_x=46.0, signal_y=5.0)}
+        gov.phase_reset_s = 8.0
+        route = straight_route()
+        # Simulate leftover brake from a previous hold.
+        gov._brake_cmd = 0.42
+        ego = SimpleNamespace(x=34.0, y=0.0, z=0.0, yaw=0.0, speed=1.5)
+        # slot2 Green window rel 30..40 -> sim_t=128; far enough to pass.
+        green_t = 128.0
+        for _ in range(4):
+            out, tel = gov.update(
+                ego, SimpleNamespace(simulation_time=green_t),
+                {'throttle': 0.3, 'brake': 0.0, 'steer': 0.0,
+                 'reverse': False, 'hand_brake': False},
+                route, map_xml='', front_spec=None, camera=None,
+                reverse=False)
+            self.assertIsNone(out)
+            self.assertFalse(tel.get('holding'))
+        self.assertLess(gov._brake_cmd, 0.02)
+        # Next frame is Red: a fresh hold must ramp from near zero instead of
+        # inheriting the 0.34-0.42 residual brake on its first frame.
+        red_t = 100.0  # rel=92 % 45 = 2 -> slot0 window, slot2 is Red
+        out, tel = gov.update(
+            ego, SimpleNamespace(simulation_time=red_t),
+            {'throttle': 0.3, 'brake': 0.0, 'steer': 0.0,
+             'reverse': False, 'hand_brake': False},
+            route, map_xml='', front_spec=None, camera=None,
+            reverse=False)
+        self.assertIsNotNone(out)
+        self.assertTrue(tel.get('holding'))
+        self.assertGreater(out['brake'], 0.0)
+        self.assertLessEqual(out['brake'], 0.10)
+
 
 if __name__ == '__main__':
     unittest.main()
