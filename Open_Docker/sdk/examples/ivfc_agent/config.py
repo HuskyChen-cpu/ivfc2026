@@ -112,7 +112,7 @@ class ModelSettings:
     use_lidar_history: bool = False  # IVFC LiDAR is a full 360 scan at 20 Hz
     lidar_history_frames: int = 1
     fallback_on_error: bool = True
-    max_consecutive_errors: int = 5
+    max_consecutive_errors: int = 20
 
 
 @dataclass

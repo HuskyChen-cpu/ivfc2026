@@ -178,7 +178,11 @@ def run_case(args):
                           '-e', 'CARLA_OUTPUT_DIR=/output']
             # 把远端模型后端配置透传进算法容器（仅本地分布式调试用）。
             for _key in ('IVFC_BACKEND', 'IVFC_MODEL_ENDPOINT', 'IVFC_MODEL_TIMEOUT',
-                         'IVFC_MODEL_PERIOD_STEPS', 'IVFC_FRONT_OBSTACLE_DISTANCE',
+                         'IVFC_MODEL_PERIOD_STEPS', 'IVFC_MODEL_MAX_ERRORS',
+                         'IVFC_COMFORT_ENABLED', 'IVFC_COMFORT_ACCEL_MAX',
+                         'IVFC_COMFORT_DECEL_MAX', 'IVFC_COMFORT_JERK_MAX',
+                         'IVFC_COMFORT_CRUISE_SPEED',
+                         'IVFC_FRONT_OBSTACLE_DISTANCE',
                          'IVFC_EMERGENCY_BRAKE_DISTANCE',
                          'IVFC_DYNAMIC_CLOSING_MIN', 'IVFC_DYNAMIC_AEB_DISTANCE',
                          'IVFC_FRONT_CORRIDOR_HALF_WIDTH',
