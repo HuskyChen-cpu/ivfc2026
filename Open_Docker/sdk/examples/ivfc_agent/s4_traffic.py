@@ -352,9 +352,11 @@ class S4TrafficGovernor:
             # Tail-close/far segment starts crossing when centre is 1.8 m past.
             clear_dist = max(0.0, dist_line + 1.8)
         if speed < 0.3:
-            t_need = math.sqrt(2.0 * clear_dist / 3.0) + 0.45
+            # Follower launch acceleration is ~1.4 m/s^2; keep a conservative
+            # 1.3 m/s^2 so late-green entry never rolls into red at the tail.
+            t_need = math.sqrt(2.0 * clear_dist / 1.3) + 0.6
         else:
-            t_need = clear_dist / max(speed, 0.8) + 0.8
+            t_need = clear_dist / max(speed, 0.8) + 1.1
 
         # Run camera red-lamp check when close enough to be reliable.
         red_info = {'red': False, 'count': 0, 'uv': None}
