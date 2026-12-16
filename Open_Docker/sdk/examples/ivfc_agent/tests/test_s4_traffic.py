@@ -232,6 +232,71 @@ class TestS4Traffic(unittest.TestCase):
         self.assertGreater(out['brake'], 0.0)
         self.assertLessEqual(out['brake'], 0.10)
 
+    def test_yellow_clear_commit_avoids_late_stop_inside_intersection(self):
+        gov = S4TrafficGovernor()
+        gov._ensure_map('')
+        gov._stops = {'999': StopLine(
+            od='999', stop_x=40.0, stop_y=0.0, slot=0,
+            signal_x=45.0, signal_y=5.0)}
+        gov.phase_reset_s = 0.0  # slot0: Green 0..10, Yellow 10..13, Red
+        route = straight_route()
+        ego = SimpleNamespace(x=37.0, y=0.0, z=0.0, yaw=0.0, speed=3.5)
+        dt = 0.05
+        sim_t = 10.0
+        emitted_brake = False
+        # Mirror the r59 S4 failure: yellow starts with the ego ~3 m before
+        # the line; ego slows from 3.5 to ~2.9 while approaching.  The
+        # governor must commit to clearing on the first yellow frame instead
+        # of starting a late hold that stops past the line when red begins.
+        for i in range(34):
+            out, tel = gov.update(
+                ego, SimpleNamespace(simulation_time=sim_t),
+                {'throttle': 0.3, 'brake': 0.0, 'steer': 0.0,
+                 'reverse': False, 'hand_brake': False},
+                route, map_xml='', front_spec=None, camera=None,
+                reverse=False)
+            if out is not None and out.get('brake', 0.0) > 0.0:
+                emitted_brake = True
+            if i == 0:
+                self.assertEqual(gov._pass_od, '999')
+            self.assertFalse(tel.get('holding'), (i, sim_t, tel))
+            speed = max(2.9, 3.5 - 0.04 * i)
+            ego.speed = speed
+            ego.x += speed * dt
+            sim_t += dt
+        self.assertFalse(emitted_brake)
+        self.assertGreater(ego.x, 41.5)
+
+    def test_yellow_stop_commit_begins_braking_before_line(self):
+        gov = S4TrafficGovernor()
+        gov._ensure_map('')
+        gov._stops = {'999': StopLine(
+            od='999', stop_x=40.0, stop_y=0.0, slot=0,
+            signal_x=45.0, signal_y=5.0)}
+        gov.phase_reset_s = 0.0  # Yellow window rel 10..13
+        route = straight_route()
+        ego = SimpleNamespace(x=30.0, y=0.0, z=0.0, yaw=0.0, speed=2.5)
+        sim_t = 11.5
+        out, tel = gov.update(
+            ego, SimpleNamespace(simulation_time=sim_t),
+            {'throttle': 0.3, 'brake': 0.0, 'steer': 0.0,
+             'reverse': False, 'hand_brake': False},
+            route, map_xml='', front_spec=None, camera=None, reverse=False)
+        self.assertEqual(gov._stop_commit_od, '999')
+        self.assertIsNone(out)
+        # As the stop target enters the braking zone the governor brakes and
+        # keeps the latched stop decision until the next green cycle.
+        ego.x = 33.5
+        out, tel = gov.update(
+            ego, SimpleNamespace(simulation_time=sim_t),
+            {'throttle': 0.3, 'brake': 0.0, 'steer': 0.0,
+             'reverse': False, 'hand_brake': False},
+            route, map_xml='', front_spec=None, camera=None, reverse=False)
+        self.assertIsNotNone(out)
+        self.assertTrue(tel.get('holding'))
+        self.assertGreater(out['brake'], 0.0)
+        self.assertEqual(gov._stop_commit_od, '999')
+
 
 if __name__ == '__main__':
     unittest.main()

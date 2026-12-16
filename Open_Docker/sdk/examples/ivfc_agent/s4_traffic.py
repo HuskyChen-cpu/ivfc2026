@@ -247,6 +247,11 @@ class S4TrafficGovernor:
         self.hold_frames = 0
         self._brake_cmd = 0.0
         self._last_sim_t: float | None = None
+        # Latched yellow/red decisions per approach: once a vehicle can clear
+        # on yellow, do not switch to a late hold that stops inside the
+        # intersection; once committed to stop, hold until green.
+        self._pass_od: str | None = None
+        self._stop_commit_od: str | None = None
         self.last_telemetry: dict[str, Any] = {'active': False}
 
     def _ensure_map(self, map_xml: str) -> None:
@@ -265,6 +270,8 @@ class S4TrafficGovernor:
         if key == self._route_key:
             return
         self._route_key = key
+        self._pass_od = None
+        self._stop_commit_od = None
         for stop in self._stops.values():
             s, dist = project_polyline(route, stop.stop_x, stop.stop_y)
             stop.route_s = s if dist <= 2.8 else None
@@ -343,6 +350,8 @@ class S4TrafficGovernor:
             self._brake_cmd = 0.0
             self.hold_od = None
             self.hold_frames = 0
+            self._pass_od = None
+            self._stop_commit_od = None
             return None, {'active': False}
         self._update_route_stops(route)
         try:
@@ -361,6 +370,8 @@ class S4TrafficGovernor:
             self._brake_cmd = max(0.0, self._brake_cmd - 0.2)
             self.hold_od = None
             self.hold_frames = 0
+            self._pass_od = None
+            self._stop_commit_od = None
             self.last_telemetry = {
                 'active': True, 'calibrated': self.phase_reset_s is not None,
                 'phase_reset_s': (round(self.phase_reset_s, 3)
@@ -409,6 +420,13 @@ class S4TrafficGovernor:
             self._red_seen = False
             self._no_red_streak = 0
             self._stopped_frames = 0
+            self._pass_od = None
+            self._stop_commit_od = None
+        if self._pass_od is not None and self._pass_od != stop.od:
+            self._pass_od = None
+        if (self._stop_commit_od is not None
+                and self._stop_commit_od != stop.od):
+            self._stop_commit_od = None
 
         hold = False
         release_safe = False
@@ -426,9 +444,48 @@ class S4TrafficGovernor:
                     self._red_seen = False
                     self._no_red_streak = 0
                     state, safe_left, rel = self.predict_state(slot, sim_time)
-            hold = (state == 'Red') or (safe_left < t_need + 0.8) or red
-            if not hold:
-                release_safe = True
+            if self._pass_od == stop.od:
+                # Committed to clear on yellow: if the camera suddenly sees
+                # an actual red while the line is still ahead, abort the pass.
+                if red and dist_line > 0.5:
+                    self._pass_od = None
+                    self._stop_commit_od = stop.od
+                    hold = True
+                else:
+                    hold = False
+                    release_safe = True
+            elif self._stop_commit_od == stop.od:
+                if state == 'Green' and not red and safe_left >= t_need + 0.8:
+                    self._stop_commit_od = None
+                    hold = False
+                    release_safe = True
+                else:
+                    hold = True
+            elif state == 'Yellow':
+                # Yellow: either commit to clear before red or stop before the
+                # stop line.  Never start braking only after getting too close
+                # to the line (which leaves the ego stopped inside the
+                # intersection when the light turns red).
+                if red:
+                    self._stop_commit_od = stop.od
+                    hold = True
+                elif safe_left >= t_need + 0.5:
+                    self._pass_od = stop.od
+                    hold = False
+                    release_safe = True
+                elif dist_line <= max(1.2, 0.6 * speed):
+                    self._pass_od = stop.od
+                    hold = False
+                    release_safe = True
+                else:
+                    self._stop_commit_od = stop.od
+                    hold = True
+            else:
+                hold = (state == 'Red') or (safe_left < t_need + 0.8) or red
+                if hold:
+                    self._stop_commit_od = stop.od
+                if not hold:
+                    release_safe = True
         else:
             # Uncalibrated: stop at every signal stop line briefly, watch the
             # lamp.  A red->not-red transition calibrates the shared cycle.

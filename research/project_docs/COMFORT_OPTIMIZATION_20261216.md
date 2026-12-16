@@ -161,7 +161,7 @@
   残留 0.34–0.42 首帧制动；
 - S9/S6 低速极限环需实测分析后再改，避免破坏泊车精度与任务通过。
 
-## 6. 三轮 S4 舒适度候选（r59，本地代码，尚未构建/闭环复测）
+## 6. 三轮 S4 舒适度候选（r59/r60，本地代码）
 
 - `s4_follow.py`：新增默认开启的 `balanced_coast` 模式
   - drive/coast/brake 状态机与 `coast_band=0.12s` 过速带，模式切换不再
@@ -174,8 +174,23 @@
 - `s4_recovery.py`：PathFollower 启用 r58 的 `balanced_coast=True`，
   清除倒车低速 partial brake 极限环；同时将 `gear_stop_distance` 调为
   0.40m 保证倒车停准（单测误差 <0.25m）；
-- 全量 agent 单测 **229 passed**（新增 S4 follow 平衡模式/起步限幅/大过速
-  仍制动/legacy 兼容、traffic 跨 hold 残留清理、recovery balanced 配置测试）；
-- 用 r56 S4 日志做离线状态机回放估计：follower 控制段 brake 帧
-  500→5（原极限环占 584 帧）；**尚未重新跑 CARLA 闭环**，需闭环确认
-  到点精度、灯相位与避障通过率不受影响后再决定是否构建新 tag。
+- **r59 本地闭环 S4-0002**（`runs/closed_loop_runs/r21_6ch_10case_20261216T215024/`，
+  3600s wall，`myteam/ivfc-agent:r59` remote 模型路径）：
+  - `interaction.json` passed=true（right_turn_entered=true、
+    rejoined_nominal_goal=true、minimum_closure_distance=57.521m、
+    actual_total_ratio=1.4961）；全程 Collision=0、OutsideRouteLanes=0、
+    S4RoadClosureOutcome SUCCESS、Timeout 411.45s≤533s；
+  - **唯一失败项**：`RunningRedLightTest=1`。根因定位为 stop 395 黄灯
+    到达时序：旧逻辑在黄灯期间动态用 `safe_left < t_need + 0.8` 判断，
+    前期认为可通过，后期车速下降后才触发 hold，结果在停止线前 0.43m
+    以 ~3m/s 才制动并停在停止线内 0.74m，红灯亮起时被判定越线；
+    r56 该处绿灯通过故未暴露，r59 的舒适速度改变使到达相位落入黄灯；
+- **r60 修复**（`s4_traffic.py`）：增加按停止线锁存的黄灯决策：
+  - 黄灯首帧若 `safe_left >= t_need + 0.5` 则锁存通过，之后不再因
+    `t_need` 动态变化而补刹；若来不及通过且距离线足够则锁存停车直到
+    下一轮绿灯；若已太近（`dist_line <= max(1.2, 0.6*speed)`）也锁存通过；
+  - 通过锁存期间若相机在停止线前 0.5m 外看到红灯则取消通过转停车；
+  - 停车锁存期间绿灯释放后清锁存，保持原有红灯等待/倒车等待逻辑；
+  - 新增黄灯通过/黄灯停车/跨 hold 残留单测；全量 agent 单测 **231 passed**；
+- r60 将重新构建本地测试镜像并跑完整 S4-0002 3600s 闭环确认三项 req
+  全部 SUCCESS 与 comfort；尚未推送任何新官方 tag。
