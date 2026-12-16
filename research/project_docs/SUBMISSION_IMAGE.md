@@ -10,7 +10,19 @@
 > 和备注」；本地打包教程同时给出 `docker save` 归档 + `docker load` 复测
 > 流程。本项目以官方仓库 push 为主，并在工作站数据盘保留离线归档。
 
-## 0. 版本一览
+## 0. 版本命名约定（2026-12-16 规整）
+
+- **代码轮次**统一记作 `rXX`，必须同时记录 git commit；后续所有实验、日志、镜像均以此为准。
+- **本地测试镜像（轻量，代码+远程模型）**：`myteam/ivfc-agent:rXX`。
+- **官方提交镜像（自包含权重，36GB）**：本地 `myteam/model:submit-rXX-6ch-v1`，推送仓库 tag `rXX-6ch-v1`（tag 与代码轮次对齐）。
+- **历史例外**：`r53-6ch-v1` 是由代码 r57（commit `dac2baf`）构建的过渡候选（因沿用 r52 序列号），保留为 fallback 且不删除；后续若 r58 验证通过，官方 tag 直接用 `r58-6ch-v1`，不再用 r54 造成错位。
+- 当前映射：
+  | 代码轮次 | commit | 本地测试镜像 | 官方镜像/tag | 状态 |
+  |---|---|---|---|---|
+  | r57 | `dac2baf` | `myteam/ivfc-agent:r57`（原 `remote-v4-6ch-r57-comfort`） | `r53-6ch-v1`（历史过渡） | 本地 S3/S6/S9/S7/easy5 passed；S4 r56 interaction passed；已 push/archive；未提交官网 |
+  | r58 | `768bdb4` | `myteam/ivfc-agent:r58`（原 `remote-v4-6ch-r58-comfort2`） | `r58-6ch-v1`（构建/推送/归档/自检中） | 224 tests passed；S6 passed comfort 91.30%、S9 passed comfort 94.48%（rule 后端回归，r57 模型路径已通过）；最终提交候选 |
+
+## 0.1 版本一览
 
 | 版本 | 本地镜像 tag | 官方仓库地址 | 模型 | Agent 版本 | 结果 | 备注 |
 |---|---|---|---|---|---|---|
@@ -18,7 +30,7 @@
 | r21-6ch-v1 | `myteam/model:submit-r21-6ch-v1` (`sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r21-6ch-v1` | r21 6ch LoRA+heads+BEV adapter | `fb2c90d`（r22） | 本地 easy5 5/5；**官方总分 75.95，能力边界 Q 33.67**（2026-12-16 06:33 更新）：S1 86.24 / S2 86.14 / S3 49.32 / S4 0.89 / S5 0.00 / S6 2.10 / S7 27.91 / S8 86.41 / S9 86.48 / S10 0.00 | 2026-12-15 20:40 push 成功，仓库 digest `sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d`；官方评测摘要 zip 见 `/home/husky/下载/summary_31154f28-d715-44f0-94bd-5792b40b60ed.zip`（33 条 resolved：26 passed / 6 task_failed / 1 infra_error） |
 | r42-6ch-v1 | `myteam/model:submit-r42-6ch-v1` (`sha256:b9d1ac0217a1f2497ab37756e6d69aba7ef6a91fd831ac27048502ead7ef9b38`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r42-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r42 | r42（S6 pre_frac 修复） | easy5 5/5；S6 6/6；hard5 待官方评测 | 2026-12-16 04:27 push 成功，仓库 digest 同构建 digest；离线归档 sha256 `31f687440c1e67482b59bc81064369fb74ead7ff5630e5cb35f35317cd3d48d1` |
 | r52-6ch-v1 | `myteam/model:submit-r52-6ch-v1` (`sha256:e68f64e626993dbb3fe2527fb565c150560c41cc972ae54a3bc3f9a99e8ab6bf`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r52-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r52 | r52（S9 泊车 r49 PASS + S4 检测/倒车/A*/pure-pursuit） | S9 PASS；S4 outcome PASS 但 red-light/collision 待 r53；easy5/S6 继承 r42 | 2026-12-16 08:11 push 成功，仓库 digest 同构建 digest；离线归档 sha256 `a8ffe1081a12474be9d9b06982983ac8f5e557d3085836bcf27cee60bc8a2096` |
-| r53-6ch-v1 | `myteam/model:submit-r53-6ch-v1` (`sha256:7d08008556e30516efa9e8f115db4ba4e19e498690f14ba6009a8fb509366b41`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r53-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r57 (`dac2baf`) | r57（S4 lock/traffic + S9/S6/S4 舒适度 + 20次瞬态后端容错） | 12:26 构建完成 24m41s；push+archive 并行（12:33:24→13:06:39，33m15s）；本地 S6/S9/S3/S7 passed，easy5/S4 验证中；selfcheck/check-only 待执行 | 官方 push digest 与构建一致；离线归档 tar 15,159,299,584 B sha256 `8a182fbe0fb8147fd76f67123edd83b854e3ce480804dfa9d36d376e7061a6de`；load 后 ID 一致；证据 WS `/media/root1/.../tmp/submit_release/r53-6ch-v1/` |
+| r53-6ch-v1 | `myteam/model:submit-r53-6ch-v1` (`sha256:7d08008556e30516efa9e8f115db4ba4e19e498690f14ba6009a8fb509366b41`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r53-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r57 (`dac2baf`) | r57（S4 lock/traffic + S9/S6/S4 舒适度 + 20次瞬态后端容错） | 12:26 构建完成 24m41s；push+archive 并行（12:33:24→13:06:39，33m15s）；本地 S6/S9/S3/S7/easy5(5/5) passed，S4 r56 interaction passed；未提交官网（保留 fallback） | 官方 push digest 与构建一致；离线归档 tar 15,159,299,584 B sha256 `8a182fbe0fb8147fd76f67123edd83b854e3ce480804dfa9d36d376e7061a6de`；load 后 ID 一致；证据 WS `/media/root1/.../tmp/submit_release/r53-6ch-v1/` |
 
 ---
 

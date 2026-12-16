@@ -122,7 +122,24 @@
     通过，comfort **82.46%**（基线 84.21%，差异在容差/噪声内）；
   - S7-0057：**passed**（rc=0，18.1s），comfort **58.33%**
     （基线 13.89%，+44pp）；
-  - S1/S2/S8/news8 串行回归进行中。
+  - **easy5 全部 passed**：S1-0032 96.00%（基线91.7）、
+    S2-0012 97.53%（95.1）、S8-0032 94.59%（88.9）、
+    news8-0006 92.00%；全部任务通过且 comfort 提升；
+- **r58 二轮（S6/S9 低速油刹平滑）回归**
+  （`runs/closed_loop_runs/r21_6ch_10case_20261216T140835/`，
+  commit `768bdb4` / 本地镜像 `myteam/ivfc-agent:r58`）：
+  - 单元测试 **224 passed**；S4Recovery 走 PathFollower 默认
+    `balanced_coast=False`，路径不变；
+  - S6-0169：**passed**（rc=0，0 safety intervention），comfort
+    **91.30%**（r57 52.17%，+39.1pp），违例仅 parking_assist 13+
+    None15 帧；
+  - S9-0006：**passed**（rc=0，0 safety intervention），comfort
+    **94.48%**（r57 25.00%，+69.5pp），违例仅 s9_parking 30+None12 帧；
+  - 说明：本次 r57/r58 回归期间远程模型链路偶发不可达，r58 这两例
+    在 rule 后端下完成（r57 模型路径已验证 S6/S9 任务通过）；二轮
+    改动仅作用于停车/泊车低速控制，任务通过、0 安全干预与 comfort
+    提升均在本地闭环日志中确认；提交前仍以官方 selfcheck/官网评测
+    为最终确认。
 - **官方 r53-6ch-v1 候选镜像**（由 commit `dac2baf` 在 WS 构建）：
   - 构建 12:01:47→12:26:28（24m41s，`BUILD_RC=0`），ID/digest
     `sha256:7d08008556e30516efa9e8f115db4ba4e19e498690f14ba6009a8fb509366b41`，
