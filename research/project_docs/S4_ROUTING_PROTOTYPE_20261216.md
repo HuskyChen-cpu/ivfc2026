@@ -191,3 +191,27 @@ reset packet 公开 `map.content`）：
   follower 后接入 `S4TrafficGovernor`（`safety_source='s4_traffic'`），
   单测 204 passed；r53 本地镜像 `remote-v4-6ch-r53-s4` 已构建，
   真实 S4-0002 pilot 已启动。
+
+### r53/r54 实测与修复
+
+- r53 真实 pilot（`r21_6ch_10case_20261216T080943`）：
+  - 首次前视红灯检测/停车成功：t=19.05s 在停止线前刹停，相机红灯
+    count≈285，等到红灯->消失跳变（t≈38.0s）标定相位
+    `phase_reset_s≈7.996`，绿灯后通过停止线（t≈40.8s，状态 Green）；
+  - 检测 t=48.15s、倒车回 staging；倒车经过 od362 停止线时按相位
+    等待，t≈88.5s 绿灯通过；t=94.85s replan；
+  - 发现两个缺陷并中止：1) 下一周期绿灯起始观测比 45s 模型晚约
+    0.45s（同步 20Hz 灯周期约 45.3s），2) `t_need` 在 speed=0.3m/s
+    处不连续（低速用 max(speed,0.8) 导致刚起步即触发 hold/brake 抖振，
+    车辆在停止线前蠕动无法通过）。
+- r54 修复（main 已并，205 tests passed）：
+  - `t_need` 改为连续运动学估计
+    `(-v+sqrt(v^2+2*a*clear_dist))/a+0.7`（保守 a=1.3m/s²）；
+  - 标定后每次近距离红灯->绿灯跳变实时重锚相位
+    `phase_reset_s=(t-15*slot)%45`，吸收周期漂移；相机红灯仍作为
+    绿灯起步前的保护门；
+  - 新增 `test_green_release_has_no_low_speed_brake_chatter` 与倒车红灯
+    等待单测；本地镜像 `remote-v4-6ch-r54-s4` 已构建。
+- 备注：r54 首次运行 `r21_6ch_10case_20261216T083208` 在 t=20.07s
+  （红灯停车等待中）因本地宿主机异常重启于 08:35:50 中断；
+  已重启 r54 串行运行 `r21_6ch_10case_20261216T091100`。
