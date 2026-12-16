@@ -83,14 +83,14 @@ start_tunnel() {
   pkill -f "^bash $LOG_DIR/r21_6ch_tunnel_supervisor.sh$" 2>/dev/null || true
   pkill -f "[s]sh .* -L 0.0.0.0:${MODEL_PORT}:127.0.0.1:${MODEL_PORT}" 2>/dev/null || true
   sleep 1
-  cat > "$LOG_DIR/r21_6ch_tunnel_supervisor.sh" <<EOF
+  cat > "$LOG_DIR/r21_6ch_tunnel_supervisor.sh" <<'EOF'
 #!/usr/bin/env bash
 export TUNNEL_EDGE_IP_VERSION=4
 while true; do
-  ssh -C -F "$SSH_CONFIG" -o BatchMode=yes -o ExitOnForwardFailure=yes \\
-    -o ControlMaster=no -o ControlPath=none \\
-    -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \\
-    -N -L 0.0.0.0:${MODEL_PORT}:127.0.0.1:${MODEL_PORT} "$SSH_TARGET" \\
+  ssh -C -F "$SSH_CONFIG" -o BatchMode=yes -o ExitOnForwardFailure=yes \
+    -o ControlMaster=no -o ControlPath=none \
+    -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+    -N -L 0.0.0.0:${MODEL_PORT}:127.0.0.1:${MODEL_PORT} "$SSH_TARGET" \
     >>"$TUNNEL_LOG" 2>&1 &
   spid=$!
   ready=0
@@ -116,7 +116,7 @@ while true; do
 done
 EOF
   chmod +x "$LOG_DIR/r21_6ch_tunnel_supervisor.sh"
-  setsid -f bash "$LOG_DIR/r21_6ch_tunnel_supervisor.sh" >/dev/null 2>&1 < /dev/null
+  setsid -f env SSH_CONFIG="$SSH_CONFIG" SSH_TARGET="$SSH_TARGET" TUNNEL_LOG="$TUNNEL_LOG" HEALTH="$HEALTH" MODEL_PORT="$MODEL_PORT" bash "$LOG_DIR/r21_6ch_tunnel_supervisor.sh" >/dev/null 2>&1 < /dev/null
   for i in $(seq 1 90); do
     if curl -s --max-time 3 "$HEALTH" | grep -q '"ok"[[:space:]]*:[[:space:]]*true'; then
       log "tunnel healthy via $TUNNEL_HOST:$MODEL_PORT"
