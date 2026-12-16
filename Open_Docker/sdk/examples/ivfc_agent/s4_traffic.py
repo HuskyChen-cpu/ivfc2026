@@ -340,15 +340,16 @@ class S4TrafficGovernor:
         speed = abs(float(getattr(ego, 'speed', 0.0) or 0.0))
         s_line = float(stop.route_s)
         if reverse:
-            dist_line = max(0.0, s_line - ego_s)  # distance center must travel backwards to line
+            # route_s grows in the forward direction; while west of the line
+            # (ego_s > s_line) the ego approaches it in reverse.
+            dist_line = max(0.0, ego_s - s_line)
             target_s = s_line + REVERSE_BACK_M
+            # Tail-far point crosses the stop line when centre is 3.1 m west.
+            clear_dist = max(0.0, dist_line - 3.1)
         else:
             dist_line = max(0.0, s_line - ego_s)
             target_s = s_line - STOP_BACK_M
-        # Approximate time needed to clear the stop line once released.
-        if reverse:
-            clear_dist = max(0.0, dist_line + 1.0)
-        else:
+            # Tail-close/far segment starts crossing when centre is 1.8 m past.
             clear_dist = max(0.0, dist_line + 1.8)
         if speed < 0.3:
             t_need = math.sqrt(2.0 * clear_dist / 3.0) + 0.45
