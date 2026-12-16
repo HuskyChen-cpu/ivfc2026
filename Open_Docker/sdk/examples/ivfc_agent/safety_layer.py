@@ -170,6 +170,11 @@ class SafetyLayerConfig:
     # 从 4.2m 放宽到 4.8m（覆盖 4.8m/s * 0.9s 的 4.32m 触发边界），
     # 仅保留 LiDAR 确认或超密集回波（<0.8m 紧急制动仍保留）。
     static_radar_min_points: int = 32
+    # A LiDAR obstacle only confirms a radar-only static return when it is at
+    # a comparable range.  S7 shows dense radar ghosts at 2.5-3.3 m while the
+    # LiDAR sees the real dynamic lead vehicle near 5 m; any LiDAR corridor
+    # point used to defeat suppression and caused periodic full-brake pulses.
+    radar_lidar_confirm_margin_m: float = 1.5
     ground_clearance: float = 0.5
     ground_z_percentile: float = 20.0
     # 内存中保留的最近事件条数。
@@ -222,6 +227,8 @@ class SafetyLayerConfig:
             ('corridor_min_speed', ('corridor_min_speed',), float),
             ('min_obstacle_points', ('min_obstacle_points',), int),
             ('static_radar_min_points', ('static_radar_min_points',), int),
+            ('radar_lidar_confirm_margin_m',
+             ('radar_lidar_confirm_margin_m',), float),
             ('ground_clearance', ('ground_clearance',), float),
             ('ground_z_percentile', ('ground_z_percentile',), float),
             ('max_events', ('max_events',), int),
@@ -299,6 +306,9 @@ class SafetyLayerConfig:
             'IVFC_SAFETY_MIN_OBSTACLE_POINTS', out.min_obstacle_points))
         out.static_radar_min_points = max(1, _env_int(
             'IVFC_STATIC_RADAR_MIN_POINTS', out.static_radar_min_points))
+        out.radar_lidar_confirm_margin_m = max(0.0, _env_float(
+            'IVFC_RADAR_LIDAR_CONFIRM_MARGIN_M',
+            out.radar_lidar_confirm_margin_m))
         return out
 
 
@@ -649,6 +659,7 @@ class SafetyLayer:
         closing = 0.0
         nearest_source = ''
         lidar_count = 0
+        lidar_distance: float | None = None
         vehicle_like = False
         radar_speed_abs = 0.0
         radar_has_velocity = False
@@ -704,6 +715,7 @@ class SafetyLayer:
                         # 起算的 ego 坐标，必须减掉前保险杠偏移。
                         distance = float(
                             np.min(x[obstacle]) - cfg.min_forward_distance)
+                        lidar_distance = distance
                         point_count = count
                         lidar_count = count
                         nearest_source = 'lidar'
@@ -819,12 +831,17 @@ class SafetyLayer:
         # （但保留返回 distance 供极近 emergency_brake 兜底，<0.8m 的 TTC
         # 亦保留）；LiDAR 缺失时退回点数阈值过滤（兼容无 LiDAR 分支）。
         lidar_present = points is not None and points.shape[0] >= 3
+        lidar_confirms = (
+            lidar_distance is not None
+            and lidar_count >= cfg.min_obstacle_points
+            and abs(float(lidar_distance) - float(distance))
+            <= max(0.1, float(cfg.radar_lidar_confirm_margin_m)))
         unconfirmed_radar_static = (
             nearest_source == 'radar' and kind == 'static'
-            and lidar_count < cfg.min_obstacle_points
             and distance is not None and distance > 0.8
-            and (lidar_present or (
-                int(point_count) < cfg.static_radar_min_points
+            and ((lidar_present and not lidar_confirms) or (
+                (not lidar_present)
+                and int(point_count) < cfg.static_radar_min_points
                 and distance <= 4.8)))
         if unconfirmed_radar_static:
             # Keep telemetry kind as static for diagnostics, but no TTC/AEB.

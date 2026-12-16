@@ -207,6 +207,7 @@ class TrajectoryController:
         self._comfort_a_filt = 0.0
         self._comfort_prev_speed = None
         self._comfort_mode = 'coast'
+        self._comfort_drive_time = 0.0
         # 转向低通 / 速率限幅用的上一帧输出（S5 绕障防画龙）。
         self._last_steer = 0.0
         # 最近一帧纵向/兜底判定摘要；runtime 在变化时写 decision 日志。
@@ -507,6 +508,9 @@ class TrajectoryController:
             mode = self._comfort_mode if self._comfort_mode in ('drive', 'brake') else 'coast'
         self._comfort_mode = mode
 
+        if mode != 'drive':
+            self._comfort_drive_time = 0.0
+
         if mode == 'drive':
             # 稳定油门-加速度拟合：a ≈ -4.7888 + 9.7017*thr + 0.513*v - 0.0705*v^2
             neutral_thr = (4.7888 - 0.513 * speed + 0.0705 * speed * speed) / 9.7017
@@ -514,6 +518,22 @@ class TrajectoryController:
             # 小幅加速度反馈抑制车型/坡度误差；低通加速度减少噪声放大。
             throttle_target = thr_ff + 0.012 * (a_cmd - a_meas)
             throttle_target = _clip(throttle_target, 0.0, max_throttle)
+            # CARLA 在从制动切到驱动后约 0.7–0.8s 才真正输出动力；按旧前馈
+            # 斜坡会在动力接合瞬间以 ~0.68 油门起步，实测 lon_acc 4–6 m/s²。
+            # 低速阶段限制在 0.45，让起步加速度落在官方 2.4 m/s² 内；若
+            # 长时间未起步（坡道/负载）则缓慢放宽上限，避免卡死。
+            launch_speed = max(0.0, _finite_float(
+                getattr(s, 'comfort_launch_speed', 1.0), 1.0))
+            launch_cap = _finite_float(
+                getattr(s, 'comfort_launch_throttle_max', 0.45), 0.45)
+            if launch_speed > 0.0 and speed < launch_speed and launch_cap > 0.0:
+                if self._comfort_drive_time > 1.5:
+                    launch_cap = min(
+                        max_throttle,
+                        launch_cap + 0.15 * min(
+                            1.0, self._comfort_drive_time - 1.5))
+                throttle_target = min(throttle_target, max(0.0, launch_cap))
+            self._comfort_drive_time += max(0.0, float(dt))
             brake_target = 0.0
         elif mode == 'brake':
             d_cmd = max(0.0, -a_cmd)

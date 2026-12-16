@@ -58,6 +58,25 @@ def test_comfort_controller_stop_is_progressive():
         prev_cmd = c._comfort_a_cmd
 
 
+def test_comfort_controller_caps_launch_throttle_until_moving():
+    c = TrajectoryController(ControlSettings())
+    route, traj = _route(), _traj(6.0)
+    for _ in range(30):
+        ctrl = c.control(route, traj, 0.0, 0.05, accel=0.0)
+        assert 0.0 <= ctrl['throttle'] <= c.settings.comfort_launch_throttle_max + 1e-6
+        assert ctrl['brake'] == 0.0
+    # With the throttle capped at 0.45 the car still launches (non-zero after
+    # the ramp); once moving above launch speed the normal feed-forward is
+    # available again.
+    assert ctrl['throttle'] > 0.3
+    c2 = TrajectoryController(ControlSettings())
+    peak = 0.0
+    for _ in range(30):
+        ctrl = c2.control(route, traj, 1.5, 0.05, accel=0.0)
+        peak = max(peak, ctrl['throttle'])
+    assert peak > c2.settings.comfort_launch_throttle_max + 0.05
+
+
 def test_comfort_controller_caps_cruise_speed():
     c = TrajectoryController(ControlSettings())
     route, traj = _route(), _traj(6.0)

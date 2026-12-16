@@ -733,6 +733,41 @@ class TestSafetyLayerTuning(unittest.TestCase):
         self.assertEqual(layer.last_telemetry['obstacle_kind'], 'static')
         self.assertEqual(layer.last_telemetry['obstacle_source'], 'radar')
 
+    def test_radar_static_ghost_ignored_when_lidar_sees_other_range_object(self):
+        """S7 pattern: dense radar static at 2.9m while LiDAR sees lead at 5m."""
+        layer = SafetyLayer()
+        rows = [[2.9, 0.0, 0.0, -4.8] for _ in range(45)]
+        req = _request(
+            lidar_ego=_obstacle_points(5.0, count=12),
+            sensors={
+                'speed': {'data': np.array([4.8]), 'valid': True},
+                'radar_front': {'data': np.array(rows, dtype=np.float32),
+                                'valid': True},
+            },
+        )
+        control = layer(req, _proposed(), None)
+        self.assertEqual(control['brake'], 0.0)
+        self.assertFalse(layer.applied)
+        self.assertIsNone(layer.last_telemetry['ttc'])
+        self.assertEqual(layer.last_telemetry['obstacle_source'], 'radar')
+
+        # If LiDAR sees an obstacle at a comparable range (difference <=1.5m),
+        # the radar static return remains a real TTC hazard and still brakes.
+        layer = SafetyLayer()
+        rows = [[3.6, 0.0, 0.0, -4.8] for _ in range(45)]
+        req = _request(
+            lidar_ego=_obstacle_points(4.2, count=12),
+            sensors={
+                'speed': {'data': np.array([4.8]), 'valid': True},
+                'radar_front': {'data': np.array(rows, dtype=np.float32),
+                                'valid': True},
+            },
+        )
+        control = layer(req, _proposed(), None)
+        self.assertEqual(control['brake'], 1.0)
+        self.assertTrue(layer.applied)
+        self.assertIn('ttc_brake', layer.last_telemetry['reasons'])
+
 
 if __name__ == '__main__':
     unittest.main()

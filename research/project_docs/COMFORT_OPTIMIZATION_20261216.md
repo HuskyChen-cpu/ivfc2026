@@ -194,3 +194,30 @@
   - 新增黄灯通过/黄灯停车/跨 hold 残留单测；全量 agent 单测 **231 passed**；
 - r60 将重新构建本地测试镜像并跑完整 S4-0002 3600s 闭环确认三项 req
   全部 SUCCESS 与 comfort；尚未推送任何新官方 tag。
+
+## 7. 四轮舒适度候选（r61，本地代码，未闭环复测）
+
+- **全体场景起步冲击**：r57 各 easy5/S7/S3 日志的起步段（0.5–1.0s）
+  都有 1–2 个 non-smooth 段（lon_acc 4–6 m/s²、lon_jerk 11–12）；
+  r57 S1/S2/S8 所有坏段甚至全部/主要来自起步。根因是 CARLA 从制动
+  切换到驱动后约 0.7–0.8s 才接合动力，旧 `TrajectoryController` 舒适
+  纵向前馈在零速即目标约 0.68 油门，接合瞬间产生 6.2–6.7 m/s² 冲击。
+  - `config.py` / `controller.py` 新增 `comfort_launch_speed=1.0`、
+    `comfort_launch_throttle_max=0.45`：车速低于 1.0 m/s 时限油门上限
+    0.45（若 1.5s 仍未起步则缓慢放宽，防坡道/负载卡死），起步后恢复
+    前馈；环境变量 `IVFC_COMFORT_LAUNCH_SPEED` /
+    `IVFC_COMFORT_LAUNCH_THROTTLE_MAX` 可调；新增单测覆盖零速限幅与
+    过 1.0 m/s 后恢复；
+- **S7 雷达密集静态鬼影**：r57 S7-0057 残余坏段 9–13s 来自 SafetyLayer
+  周期性 `ttc_brake`（35–63 点 radar static，2.5–3.3m）。LiDAR 在线且
+  同帧看到真实动态前车约 4.8–5.0m；旧抑制条件只看 `lidar_count` 是否
+  ≥5，任意远处 LiDAR 障碍就否掉“未确认”判定，导致雷达鬼影近距离持续
+  触发全刹。
+  - `safety_layer.py` 新增 `radar_lidar_confirm_margin_m=1.5`（env
+    `IVFC_RADAR_LIDAR_CONFIRM_MARGIN_M`）：只有 LiDAR 障碍距离与雷达
+  static 距离差 ≤1.5m 才算确认；否则按未确认 radar-only static 抑制
+  TTC/AEB（保留 <0.8m 紧急制动与远距离动态车）；新增 S7 同型单测与
+  “LiDAR 近距同目标仍刹”回归单测；
+- 全量 agent 单测 **233 passed**（含 r60 traffic 锁存与上述新增测试）；
+  尚未重新构建镜像或跑 CARLA 闭环，待 r60 S4 结果出来后串行验证起步/S7
+  与 easy5 回归。

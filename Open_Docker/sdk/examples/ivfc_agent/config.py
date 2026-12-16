@@ -144,6 +144,12 @@ class ControlSettings:
     comfort_decel_max: float = 2.8
     comfort_jerk_max: float = 2.5
     comfort_cruise_speed: float = 4.8
+    # At standstill the CARLA vehicle has a short engagement delay; if the
+    # normal feed-forward (neutral ~0.49 + a_cmd/9.7 ~0.68) is applied during
+    # that delay, the first motion lurches at 4-6 m/s^2.  Keep throttle near
+    # 0.45 until the car is moving, then release the cap.
+    comfort_launch_speed: float = 1.0
+    comfort_launch_throttle_max: float = 0.45
     # ---- AutoMoT control_pid 移植参数 ----
     # TF++ / TransFuser 公开控制器默认值；供 AutomotAgentBackend.control_pid 使用。
     # 之前这些量写死在后端里，闭环搜索改 env 完全无效；现在由配置/环境驱动。
@@ -330,6 +336,11 @@ class AgentConfig:
             'IVFC_COMFORT_JERK_MAX', cfg.control.comfort_jerk_max)
         cfg.control.comfort_cruise_speed = _env_float(
             'IVFC_COMFORT_CRUISE_SPEED', cfg.control.comfort_cruise_speed)
+        cfg.control.comfort_launch_speed = _env_float(
+            'IVFC_COMFORT_LAUNCH_SPEED', cfg.control.comfort_launch_speed)
+        cfg.control.comfort_launch_throttle_max = _env_float(
+            'IVFC_COMFORT_LAUNCH_THROTTLE_MAX',
+            cfg.control.comfort_launch_throttle_max)
         # AutoMoT control_pid 参数：原先写死，闭环调参不可达。
         cfg.control.automot_brake_speed = _env_float(
             'IVFC_AUTOMOT_BRAKE_SPEED', cfg.control.automot_brake_speed)
