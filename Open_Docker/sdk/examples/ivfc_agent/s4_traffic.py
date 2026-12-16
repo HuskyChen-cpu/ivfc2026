@@ -351,12 +351,11 @@ class S4TrafficGovernor:
             target_s = s_line - STOP_BACK_M
             # Tail-close/far segment starts crossing when centre is 1.8 m past.
             clear_dist = max(0.0, dist_line + 1.8)
-        if speed < 0.3:
-            # Follower launch acceleration is ~1.4 m/s^2; keep a conservative
-            # 1.3 m/s^2 so late-green entry never rolls into red at the tail.
-            t_need = math.sqrt(2.0 * clear_dist / 1.3) + 0.6
-        else:
-            t_need = clear_dist / max(speed, 0.8) + 1.1
+        # Continuous kinematic estimate under a conservative launch
+        # acceleration (1.3 m/s^2) avoids braking chatter around low speeds.
+        acc = 1.3
+        t_need = ((-speed + math.sqrt(speed * speed + 2.0 * acc * clear_dist))
+                  / acc + 0.7) if clear_dist > 0.0 else 0.0
 
         # Run camera red-lamp check when close enough to be reliable.
         red_info = {'red': False, 'count': 0, 'uv': None}
@@ -381,6 +380,19 @@ class S4TrafficGovernor:
         hold = False
         release_safe = False
         if calibrated:
+            # Re-anchor the phase whenever a red->green transition is
+            # observed at close range; this absorbs small cycle drift.
+            if red:
+                self._red_seen = True
+                self._no_red_streak = 0
+            elif self._red_seen:
+                self._no_red_streak += 1
+                if self._no_red_streak >= 3 and slot is not None:
+                    self.phase_reset_s = _wrap_positive(
+                        sim_time - 15.0 * float(slot))
+                    self._red_seen = False
+                    self._no_red_streak = 0
+                    state, safe_left, rel = self.predict_state(slot, sim_time)
             hold = (state == 'Red') or (safe_left < t_need + 0.8) or red
             if not hold:
                 release_safe = True
