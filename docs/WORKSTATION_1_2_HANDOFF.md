@@ -390,3 +390,14 @@ ss -tnp | grep '127.0.0.1:22'
 - **拉取镜像必须用 `lenovo` 身份**（不要用 sudo/root 启动 pull，root 没有 `/home/lenovo/.docker/config.json` 会 `pull access denied`）；`lenovo` 身份 manifest 已确认可访问 `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-base:{environment-public-v20261027,vad_toturial_v1103}`。
 - **WS1 模型服务内网直连**：ws2 可直连 `http://192.168.110.144:50053/health`（ws1 `remote_model_service` 监听 0.0.0.0:50053），本地测试可直接用 `IVFC_MODEL_ENDPOINT=http://192.168.110.144:50053/infer`，不依赖 Cloudflare 模型隧道。
 - **代码同步**：ws2 `/media/lenovo/8TB/ivfc/ivfc2026` 已更新到最新 HEAD（含 `s4_traffic.py` 3ba8858f.../`tests` f89c74c3...）；本地→ws2 通过单连接 base64 小文件传输最优，ws1→ws2 内网跳转 `ssh ws-remote "ssh lenovo@192.168.110.252"` 可用。
+
+### 8.2 ws2 已可跑测试（2026-12-18 00:35）
+
+- **镜像**：已拉取 `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-base:environment-public-v20261027`（image ID `sha256:1bb1e506...`，42.5GB，已额外 tag `competition-environment:public-v1`）；Docker Hub 在 ws2 被拒（connection refused），python 基础镜像改用 `docker.m.daocloud.io/library/python:3.10-slim-bookworm` 并 retag 为 `python:3.10-slim-bookworm`；pip 构建使用 Aliyun 源 `https://mirrors.aliyun.com/pypi/simple/`。
+- **测试 agent 镜像**：已构建 `myteam/ivfc-agent:r83-ws2`（基于最新 `b9afc9b` 代码，370MB），Dockerfile 保存在 ws2 `/tmp/Dockerfile.remote.ws2`。
+- **GPU**：`docker run --rm --gpus all` smoke test 成功，可见两张 RTX3090（GPU0/GPU1）。
+- **真实模型**：ws2 内网直连 ws1 `http://192.168.110.144:50053/infer` 正常。
+- **首轮双卡并行测试已启动**（`ws2_run_case.sh`，`running/run.sh`，不占用同一 lock）：
+  - S4-0106：GPU0，`WALL_TIMEOUT=2400`，输出 `/media/lenovo/8TB/ivfc/runs/ws2_S4-0106_*`
+  - S6-0169：GPU1，`WALL_TIMEOUT=1800`，输出 `/media/lenovo/8TB/ivfc/runs/ws2_S6-0169_*`
+- **VAD 镜像**：`ivfc-base:vad_toturial_v1103` 首轮 8 次重试均因 ws2 host DNS（127.0.0.53）临时失败未完成，待 DNS 稳定后再补拉。
