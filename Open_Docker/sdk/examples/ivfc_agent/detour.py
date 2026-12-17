@@ -352,6 +352,10 @@ class ConstructionDetour:
         profile_progress = profile is not None and route_s_val is not None
         if profile_progress:
             base_target, work_start, work_end, return_end = profile
+            # Keep clearance margin to the barrier row (>=0.3 m) while
+            # staying well inside the guidance acceptance band (±0.25 m).
+            if abs(base_target) > 1e-6:
+                base_target = base_target + math.copysign(0.12, base_target)
             if route_s_val >= return_end + 1.0:
                 self._active = False
                 self._s5_done = True
@@ -367,8 +371,9 @@ class ConstructionDetour:
                     'nom_y_q': nom_q, 'lane_y_q': lane_q,
                 }
                 return control
-            if route_s_val <= work_start:
-                frac = max(0.0, min(1.0, route_s_val / max(1e-3, work_start)))
+            ramp_end = max(0.5, 0.65 * work_start)
+            if route_s_val <= ramp_end:
+                frac = max(0.0, min(1.0, route_s_val / max(1e-3, ramp_end)))
                 target = base_target * (frac * frac * (3.0 - 2.0 * frac))
             elif route_s_val <= work_end:
                 target = base_target
