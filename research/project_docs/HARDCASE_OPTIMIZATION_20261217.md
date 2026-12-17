@@ -100,3 +100,10 @@
 - **S6-0294 本地 CARLA 闭环通过**（`manual_S6-0294_20261217T172830`，`r79-hardtest`，`4aa9402`）：GLOBAL RESULT **SUCCESS**；RouteCompletion 100、Collision 0、RunningRedLight 0、RunningStop 0、AgentBlocked 0、Scene6ParkingCompletion **0.348**（≤0.8）、Duration/Timeout 56.8s≤300s，RESULT status=`passed`。最终 telemetry `bay_along=-0.12, bay_cross=0.09, yaw_err=2.3°`；按 `route.xml candidate_p1`（P1 -222.392285,-27.920446 yaw270.315979，7.50×2.76m）人工核算 footprint 在车位内有余量。官方 r58 隐藏 S6 idx1 最匹配即 S6-0294。
 - **S4 修复**：`313bc70` 修复复核发现的 stop/traffic P0/P1（`_hold_control` 按 decel/10 + 蠕行、周期性 22s 微脉冲、stop sign latch、灯色最大像素计数+2帧去抖、camera 盲区 90s 兜底、per-signal 校准）；S4-0106 离线 route/replan/signal/stop 投影已验证；**CARLA 闭环于 17:55:32 启动（`r79-hardtest`，WALL_TIMEOUT=4200），待结果**。
 - **r75-6ch-v1 已推送**：WS `myteam/model:submit-r75-6ch-v1`（base r73 overlay + HEAD `4aa9402` agent）；digest `sha256:862df0ecd6c0d81c73b37be0c7074b320073c5d0b25ed2abf019418b6e4ef0f4`，Size 36,644,254,198 B；registry `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r75-6ch-v1`，17:55:56 push 成功；含 S6 通过修复 + S4 `313bc70` + S5 hedge + news8 修复 + S7/S9/S3 既有修复。未跑 selfcheck/check-only（GPU OOM 既有约束）；r75 已向用户汇报。
+
+
+### 2.8 r76 推送与 S4 最新修复（2026-12-17 22:01）
+
+- **r76-6ch-v1 已推送**：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r76-6ch-v1`，digest `sha256:e3b053bc6c9b76418367df39d56b31b2d83eadbf7cd28df1839717ecb5eb9dbc`，Size `36,647,427,810` B；基于 `submit-r75-6ch-v1` + HEAD `7f8fb14` overlay；构建后核对镜像内 `s4_traffic.py` sha256=`400f143f5cb1f24518bce75a2dfeddf33522a4bbbcdae28eda1de6a504ef6c8b` 与本地一致；push `PUSH_RC=0`（22:01:19–22:01:25），WS 证据 `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r76-6ch-v1/`。用户已于晚间提交 r76 官网。
+- **r76 包含的 S4 最新修复**：`8d0b914`（黎明/雾天暖色天空假红修复、增强周期微脉冲）、`2b1b815`（Town03 信号锚点是路边灯杆，实际灯头在悬臂横向 5–12m、高约 6.7m；反投影平面+侧向/高度筛选）、`7f8fb14`（拒绝超大亮黄/橙建筑簇误判 Yellow，单色像素上限 1000，连续 None 清理陈旧 cam_color）。
+- **有限实测**：`r81-hardtest`（`2b1b815`）S4-0106 实测成功通过 `1998`、`1996` 两个红灯（真实相机 Red→校准→放行，`route_s` 到约 395/523m），但在第三个信号 `2020` 被建筑亮黄误判持续 Yellow 卡住，最终 wall timeout；`7f8fb14` 已针对该根因修复，全量单测 `289 passed, 1 skipped`，但完整 S4-0106 闭环尚未重跑。S6-0294 实测 SUCCESS 仍有效（S6 代码未变）。
