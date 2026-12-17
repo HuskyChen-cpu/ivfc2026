@@ -123,3 +123,4 @@
 - **ws2 S3-0244 真实模型通过**（`r84-ws2`，`f04270a`）：`GLOBAL RESULT SUCCESS`、`status=passed`，RouteCompletion 100、Collision 0；Town03 非 S4 场景回归正常（Timeout 57.3/37 只是展示行，与审计一致）。
 - **ws1 S4-0106 真实模型（`myteam/ivfc-agent:ws1-r84` = `f04270a`，模型服务 `192.168.110.144:50053`）**：运行至 sim t≈272s、route_s≈475m，真实模型已通过 `1998`、`1996` 红灯（119.5 pass_cal）、`2020` 红灯（201.3 hold→240.3 pass_cal）、`stop:2272` 已通过 257.2 pass_cal 并进入 hold_cal（264.1）等待；与本地完整通过轨迹一致（仅启动相位偏移约 +17s）。S4 完整路线和所有信号灯/停牌决策在最终代码上复现。
 - **ws2 S4-0002（Town01）真实模型**：已到达路线终点（`follow completed=True`，t≈253s，route_s≈473m，v=0），已通过 `362/383/395/363/369` 各信号，正在等待 evaluator 收尾。
+- **ws1 S4-0106 真实模型继续推进**：`stop:2272` 于 280.5s 放行（hold 264.1→280.5，与本地 246.3→261.4 相隔同为约 15–16s），随后行驶至 route_s≈504m，所有红灯与停牌均已通过；等待路线终点 `s4_follow completed=True`。
