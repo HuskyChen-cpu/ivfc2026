@@ -59,7 +59,7 @@ class TestS4RuntimeFixes(unittest.TestCase):
                        task_type='navigate_to_destination', town='Town03')
         self.assertTrue(g['passive'])
         self.assertTrue(g['enabled'])
-        self.assertFalse(g['traffic'])
+        self.assertTrue(g['traffic'])
         # Other explicitly-tagged scenes must never enable S4 passively.
         g = self._gate(task_id='S7-0057-navigation',
                        task_type='navigate_to_destination', town='Town03')

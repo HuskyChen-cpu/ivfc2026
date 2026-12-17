@@ -341,6 +341,8 @@ class DrivingAgent:
                          if getattr(self.config.control, 'use_parking_escape', False) else None)
         self._detour = ConstructionDetour()
         self._parking_assist = ParkingAssist()
+        if getattr(self, 's4_traffic', None) is not None:
+            self.s4_traffic.reset()
         if not hasattr(self, 'perception_monitor'):
             self.perception_monitor = PerceptionFreezeMonitor(
                 PerceptionFreezeConfig())
@@ -1222,9 +1224,10 @@ class DrivingAgent:
             'explicit': bool(explicit),
             'passive': passive,
             'enabled': bool(explicit or passive),
-            # Traffic governor stays explicit-S4 only so other Town03
-            # navigation scenes are never affected.
-            'traffic': bool(explicit),
+            # Passive Town03 navigation also needs stop-sign/traffic-light
+            # handling (RunningStopTest/RunningRedLightTest); the governor
+            # is a no-op when no sign/signal matches the current route.
+            'traffic': bool(explicit or passive),
         }
 
     def _detect_s4_closure(self, obs: Observation, ego: Any,
