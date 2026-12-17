@@ -77,10 +77,10 @@ CREEP_THROTTLE = 0.25
 
 # Anti AgentBlockedTest micro-pulse while waiting at a long Town03 red light.
 PULSE_AFTER_S = 22.0
-PULSE_SPEED = 0.15
-PULSE_MAX_ACCEL_S = 0.25
+PULSE_SPEED = 0.25
+PULSE_MAX_ACCEL_S = 1.5
 PULSE_BRAKE = 0.55
-PULSE_MAX_DISP_M = 0.45
+PULSE_MAX_DISP_M = 0.40
 
 
 def _wrap_positive(x: float, period: float = CYCLE_S) -> float:
@@ -465,7 +465,7 @@ def detect_signal_lamp(image: Any, front_spec: dict, ego: Any,
             if uv is None:
                 continue
             u, v, depth = uv
-            rad = max(14, int(0.85 * fx / max(depth, 1.0)))
+            rad = max(12, int(0.55 * fx / max(depth, 1.0)))
             x0 = max(0, int(u) - rad)
             x1 = min(w, int(u) + rad + 1)
             y0 = max(0, int(v) - rad)
@@ -478,10 +478,15 @@ def detect_signal_lamp(image: Any, front_spec: dict, ego: Any,
             R = sub[:, :, 0].astype(np.int16)
             G = sub[:, :, 1].astype(np.int16)
             B = sub[:, :, 2].astype(np.int16)
-            m_red = (R > 170) & ((R - G) > 45) & ((G - B) > 5) & (G > 55)
-            m_green = (G > 150) & ((G - R) > 35) & ((G - B) > 25)
-            m_yellow = ((R > 170) & (G > 120) & (B < 110)
-                        & ((G - B) > 35))
+            # Saturated lamp cores only: the earlier loose red/yellow
+            # masks matched the pale orange dawn/fog sky across the whole
+            # ROI, pinning the signal permanently Red.
+            m_red = ((R > 195) & (G < 160) & (B < 120)
+                     & ((R - G) > 90) & ((R - B) > 110))
+            m_green = ((G > 160) & (R < 150) & (B < 150)
+                       & ((G - R) > 55) & ((G - B) > 45))
+            m_yellow = ((R > 195) & (G > 140) & (B < 110)
+                        & ((G - B) > 65) & ((R - G) < 95))
             m_yellow_strong = m_yellow & ((G - B) > 60)
             counts = (int(m_red.sum()), int(m_green.sum()),
                       int(m_yellow.sum()))

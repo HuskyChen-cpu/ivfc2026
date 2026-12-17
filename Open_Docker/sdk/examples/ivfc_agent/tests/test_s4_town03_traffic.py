@@ -704,6 +704,25 @@ class TestTown03Signals(unittest.TestCase):
         self.assertFalse(info['green'])
         self.assertFalse(info['yellow'])
 
+    def test_camera_ignores_pale_dawn_sky_false_red(self):
+        # foggy_dawn sky patch matches the old loose red mask; the lamp
+        # mask must ignore it and only pick up a saturated lamp core.
+        ego = SimpleNamespace(x=80.0, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        sky = np.empty((900, 1600, 3), dtype=np.uint8)
+        sky[:, :] = (218, 162, 138)
+        info = detect_signal_lamp(sky, FRONT_SPEC, ego, (112.0, -4.0))
+        self.assertIsNone(info['color'])
+        self.assertFalse(info['red'])
+        red = lamp_image((240, 70, 50), ego)
+        red[sky[:, :, 0] == 218] = (218, 162, 138)
+        # Draw a small saturated lamp core on top of the sky background.
+        uv = project_world_point(FRONT_SPEC, ego, (112.0, -4.0, 3.8))
+        u, v, _ = uv
+        yy, xx = np.mgrid[0:900, 0:1600]
+        red[(xx - u) ** 2 + (yy - v) ** 2 <= 8 ** 2] = (240, 70, 50)
+        info2 = detect_signal_lamp(red, FRONT_SPEC, ego, (112.0, -4.0))
+        self.assertEqual(info2['color'], 'Red')
+
     def test_camera_red_to_green_calibrates_junction_and_overrides(self):
         gov = S4TrafficGovernor()
         route = route_x(1.75)
