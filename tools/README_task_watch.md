@@ -32,9 +32,19 @@ python3 tools/task_watch.py waithttp \
 ## Usage in this repo
 
 - `tools/ws_release_pipeline.sh` (workstation): builds the image, waits for
-  push/archive child processes with `waitpid`, waits for model-service
-  readiness with `waitfile` inside the selfcheck container, then runs the
-  official `--check-only` and writes `AUTO_PIPELINE_DONE`.  No `sleep` calls.
+  push/archive child processes with `waitpid`, waits up to 900 s for
+  model-service readiness with `waitfile` inside the selfcheck container,
+  then verifies `http://127.0.0.1:50052/health` via `task_watch waithttp`
+  (120 s timeout; upload the current `tools/task_watch.py` to the
+  workstation before launching the pipeline).
+  If `waitfile` fails, the pipeline still runs the HTTP probe and records
+  `container_state.txt`, `docker_logs.txt`, and `model_service.log` (via
+  `docker cp`, falling back to `tail`) in `RELEASE_DIR` for diagnosis;
+  only a failed HTTP health check is fatal.  `health_status.txt` records
+  `HEALTH_OK`, `HEALTH_POLL_START`, `HEALTH_TIME`, `HEALTH_WAIT_S`, plus
+  `HEALTH_WAITFILE_RC` and `HEALTH_HTTP_RC`; then the official
+  `--check-only` runs and `AUTO_PIPELINE_DONE` is written.  No shell
+  `sleep` polling.
 - `r21_event_suite.sh` (local serial CARLA suite): tunnel health uses
   `waithttp`; local suite watchers use `waitpid` to auto-chain the next suite.
 - Remote completion watcher: an SSH connection runs

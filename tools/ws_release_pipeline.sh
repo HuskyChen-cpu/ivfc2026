@@ -12,9 +12,10 @@
 #   SIM_IMAGE     environment image (default autocar-environment:autopilot-basic-v3)
 #   CONTROLLER_DIR default /home/root1/桌面/autocar/Open_Docker
 #
-# No sleep polling: process exits and file readiness are detected by
+# No shell sleep polling: process exits and file readiness are detected by
 # task_watch.py (pidfd + inotify), and container model readiness is awaited
-# inside the container via task_watch waitfile on /tmp/model_service.log.
+# inside the container via task_watch waitfile on /tmp/model_service.log
+# (up to 900 s), followed by `task_watch waithttp` on /health.
 set -uo pipefail
 : "${VERSION:?VERSION required}"
 : "${BUILD_DIR:?BUILD_DIR required}"
@@ -29,7 +30,9 @@ mkdir -p "$REL"
 rm -f "$REL/AUTO_PIPELINE_DONE" "$REL/build_rc.txt" "$REL/build_times.txt" \
       "$REL/push.log" "$REL/archive.log" "$REL/health_status.txt" \
       "$REL/sdk_check_rc.txt" "$REL/check_only_times.txt" "$REL/$VERSION.tar" \
-      "$REL/$VERSION.tar.sha256"
+      "$REL/$VERSION.tar.sha256" "$REL/model_ready.log" "$REL/health.txt" \
+      "$REL/model_service.log" "$REL/model_service_cp.log" \
+      "$REL/docker_logs.txt" "$REL/container_state.txt"
 echo "PIPELINE_START $(date -Is) version=$VERSION" > "$REL/pipeline.log"
 cd "$BUILD_DIR" || { echo "DONE rc=90" > "$REL/AUTO_PIPELINE_DONE"; exit 90; }
 START=$(date -Is)
@@ -103,6 +106,18 @@ if [ "$PRC" -ne 0 ] || [ "$ARC" -ne 0 ]; then
 fi
 
 CONTAINER="submit-${VERSION%%-*}-selfcheck"
+capture_health_diagnostics() {
+  docker inspect -f 'RUNNING={{.State.Running}} STATUS={{.State.Status}} EXIT={{.State.ExitCode}}' \
+    "$CONTAINER" > "$REL/container_state.txt" 2>&1 || true
+  docker logs "$CONTAINER" > "$REL/docker_logs.txt" 2>&1 || true
+  rm -f "$REL/model_service.log"
+  docker cp "$CONTAINER:/tmp/model_service.log" "$REL/model_service.log" \
+    > "$REL/model_service_cp.log" 2>&1 || {
+    : > "$REL/model_service.log"
+    docker exec "$CONTAINER" tail -500 /tmp/model_service.log \
+      > "$REL/model_service.log" 2>&1 || true
+  }
+}
 docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
 echo "SELFCHECK_START=$(date -Is)" > "$REL/selfcheck_runner.log"
 docker run -d --gpus all --name "$CONTAINER" -e IVFC_MODEL_PERIOD_STEPS=1 "$IMAGE" > "$REL/container.log" 2>&1
@@ -116,27 +131,41 @@ docker cp "$TW" "$CONTAINER:/tmp/task_watch.py" >> "$REL/selfcheck_runner.log" 2
 T0=$(date -Is); T0S=$(date +%s)
 docker exec "$CONTAINER" python3 /tmp/task_watch.py waitfile \
   --file /tmp/model_service.log --pattern 'listening on 0\.0\.0\.0:50052' \
-  --timeout 300 > "$REL/model_ready.log" 2>&1
-HRC=$?
+  --timeout 900 > "$REL/model_ready.log" 2>&1
+WAIT_RC=$?
+if [ "$WAIT_RC" -ne 0 ]; then
+  capture_health_diagnostics
+fi
+# Readiness probe via task_watch waithttp (event-driven HTTP check; requires
+# the current tools/task_watch.py uploaded alongside this script).
+docker exec "$CONTAINER" python3 /tmp/task_watch.py waithttp \
+  --url 'http://127.0.0.1:50052/health' --pattern '.' \
+  --timeout 120 > "$REL/health.txt" 2>&1
+HTTP_RC=$?
 T1=$(date -Is); T1S=$(date +%s)
-if [ "$HRC" -ne 0 ]; then
-  docker exec "$CONTAINER" tail -200 /tmp/model_service.log > "$REL/model_service.log" 2>&1 || true
+if [ "$HTTP_RC" -ne 0 ]; then
+  if [ "$WAIT_RC" -eq 0 ]; then
+    capture_health_diagnostics
+  fi
   {
     echo "HEALTH_OK=0"
     echo "HEALTH_POLL_START=$T0"
     echo "HEALTH_TIME=$T1"
     echo "HEALTH_WAIT_S=$((T1S-T0S))"
+    echo "HEALTH_WAITFILE_RC=$WAIT_RC"
+    echo "HEALTH_HTTP_RC=$HTTP_RC"
   } > "$REL/health_status.txt"
   docker rm -f "$CONTAINER" >> "$REL/container_rm.log" 2>&1 || true
-  echo "DONE rc=health$HRC" > "$REL/AUTO_PIPELINE_DONE"
+  echo "DONE rc=health$HTTP_RC" > "$REL/AUTO_PIPELINE_DONE"
   exit 1
 fi
-docker exec "$CONTAINER" python -c 'import urllib.request;print(urllib.request.urlopen("http://127.0.0.1:50052/health").read().decode())' > "$REL/health.txt" 2>&1
 {
   echo "HEALTH_OK=1"
   echo "HEALTH_POLL_START=$T0"
   echo "HEALTH_TIME=$T1"
   echo "HEALTH_WAIT_S=$((T1S-T0S))"
+  echo "HEALTH_WAITFILE_RC=$WAIT_RC"
+  echo "HEALTH_HTTP_RC=$HTTP_RC"
 } > "$REL/health_status.txt"
 C0=$(date -Is); C0S=$(date +%s)
 docker exec "$CONTAINER" python -m sdk.check_client --endpoint 127.0.0.1:50051 --step-timeout 60 > "$REL/sdk_check.log" 2>&1
