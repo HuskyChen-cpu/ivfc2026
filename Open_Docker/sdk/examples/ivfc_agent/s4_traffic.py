@@ -66,7 +66,7 @@ STOP_SIGN_WINDOW_BACK_M = 2.0
 
 SIGNAL_REF_LATERAL_M = 2.0
 SIGNAL_REF_DIR_DOT = 0.6
-LAMP_COUNT_MIN = 18
+LAMP_COUNT_MIN = 24
 CAM_DEBOUNCE_FRAMES = 2
 CAM_BLIND_RELEASE_S = 90.0
 
@@ -440,7 +440,13 @@ def detect_signal_lamp(image: Any, front_spec: dict, ego: Any,
                        signal_xy: tuple[float, float],
                        z_levels: tuple[float, ...] = SIGNAL_LAMP_Z_LEVELS
                        ) -> dict[str, Any]:
-    """Scan a vertical band for a red/green/yellow Town03 lamp."""
+    """Detect a Town03 gantry lamp along the signal's mast arm.
+
+    The OpenDRIVE/actor anchor is the pole on the roadside; the actual
+    lamp heads sit several metres laterally along the arm at ~6.7 m height.
+    Project tight saturated lamp pixels onto the vertical plane through the
+    anchor and count those on the arm side at lamp height.
+    """
     out: dict[str, Any] = {
         'red': False, 'green': False, 'yellow': False,
         'red_count': 0, 'green_count': 0, 'yellow_count': 0,
@@ -455,73 +461,94 @@ def detect_signal_lamp(image: Any, front_spec: dict, ego: Any,
         K = front_spec.get('intrinsic')
         if not (isinstance(K, list) and len(K) >= 3):
             return out
-        fx = float(K[0][0])
-        h, w = arr.shape[:2]
-        yellow_strong_count = 0
-        for z in z_levels:
-            uv = project_world_point(
-                front_spec, ego,
-                (float(signal_xy[0]), float(signal_xy[1]), float(z)))
-            if uv is None:
-                continue
-            u, v, depth = uv
-            rad = max(12, int(0.55 * fx / max(depth, 1.0)))
-            x0 = max(0, int(u) - rad)
-            x1 = min(w, int(u) + rad + 1)
-            y0 = max(0, int(v) - rad)
-            y1 = min(h, int(v) + rad + 1)
-            if x1 <= x0 or y1 <= y0:
-                continue
-            sub = arr[y0:y1, x0:x1, :3]
-            if sub.dtype != np.uint8:
-                sub = sub.astype(np.uint8, copy=False)
-            R = sub[:, :, 0].astype(np.int16)
-            G = sub[:, :, 1].astype(np.int16)
-            B = sub[:, :, 2].astype(np.int16)
-            # Saturated lamp cores only: the earlier loose red/yellow
-            # masks matched the pale orange dawn/fog sky across the whole
-            # ROI, pinning the signal permanently Red.
-            m_red = ((R > 195) & (G < 160) & (B < 120)
-                     & ((R - G) > 90) & ((R - B) > 110))
-            m_green = ((G > 160) & (R < 150) & (B < 150)
-                       & ((G - R) > 55) & ((G - B) > 45))
-            m_yellow = ((R > 195) & (G > 140) & (B < 110)
-                        & ((G - B) > 65) & ((R - G) < 95))
-            m_yellow_strong = m_yellow & ((G - B) > 60)
-            counts = (int(m_red.sum()), int(m_green.sum()),
-                      int(m_yellow.sum()))
-            if max(counts) > max(out['red_count'], out['green_count'],
-                                 out['yellow_count']):
-                out['uv'] = (round(float(u), 1), round(float(v), 1))
-                out['depth'] = round(float(depth), 2)
-            out['red_count'] = max(out['red_count'], counts[0])
-            out['green_count'] = max(out['green_count'], counts[1])
-            out['yellow_count'] = max(out['yellow_count'], counts[2])
-            yellow_strong_count = max(
-                yellow_strong_count, int(m_yellow_strong.sum()))
-        out['red'] = out['red_count'] >= LAMP_COUNT_MIN
-        out['green'] = out['green_count'] >= LAMP_COUNT_MIN
-        out['yellow'] = out['yellow_count'] >= LAMP_COUNT_MIN
-        # Pick the colour with the most valid pixels (a red lamp next to a
-        # green background must stay Red).  Yellow overlaps the red mask, so
-        # break exact ties in favour of a strongly saturated yellow lamp.
-        scored = [
-            ('Red', out['red_count']),
-            ('Green', out['green_count']),
-            ('Yellow', out['yellow_count']),
-        ]
+        fx = float(K[0][0]); fy = float(K[1][1])
+        cx = float(K[0][2]); cy = float(K[1][2])
+        ex = float(getattr(ego, 'x', 0.0))
+        ey = float(getattr(ego, 'y', 0.0))
+        ez = float(getattr(ego, 'z', 0.0) or 0.0)
+        yaw = float(getattr(ego, 'yaw', 0.0))
+        off = np.array([
+            float(front_spec.get('x', 0.0)),
+            float(front_spec.get('y', 0.0)),
+            float(front_spec.get('z', 1.5)),
+        ], dtype=np.float64)
+        C = np.array([ex, ey, ez], dtype=np.float64) + _rot_z(yaw) @ off
+        R = (_rot_z(yaw + math.radians(float(front_spec.get('yaw', 0.0))))
+             @ _rot_y(math.radians(float(front_spec.get('pitch', 0.0))))
+             @ _rot_x(math.radians(float(front_spec.get('roll', 0.0)))))
+        ax, ay = float(signal_xy[0]), float(signal_xy[1])
+        # Vertical plane through the anchor perpendicular to approach yaw.
+        n = np.array([math.cos(yaw), math.sin(yaw)], dtype=np.float64)
+        perp = np.array([-n[1], n[0]], dtype=np.float64)
+        d0 = (ax - C[0]) * n[0] + (ay - C[1]) * n[1]
+        if abs(d0) < 0.5:
+            return out
+        s_ego = (ex - ax) * perp[0] + (ey - ay) * perp[1]
+        side = 1.0 if s_ego >= 0.0 else -1.0
+        H, W = arr.shape[:2]
+        Rch = arr[:, :, 0].astype(np.int16)
+        Gch = arr[:, :, 1].astype(np.int16)
+        Bch = arr[:, :, 2].astype(np.int16)
+        # Saturated lamp cores only: the earlier loose masks matched the
+        # pale dawn/fog sky or brown buildings across the ROI.
+        masks = {
+            'red': ((Rch > 195) & (Gch < 160) & (Bch < 120)
+                    & ((Rch - Gch) > 90) & ((Rch - Bch) > 110)),
+            'green': ((Gch > 160) & (Rch < 150) & (Bch < 150)
+                      & ((Gch - Rch) > 55) & ((Gch - Bch) > 45)),
+            'yellow': ((Rch > 195) & (Gch > 140) & (Bch < 110)
+                       & ((Gch - Bch) > 65) & ((Rch - Gch) < 95)),
+        }
+        counts = {}
+        best_uv = None
+        best_depth = None
+        for name, mask in masks.items():
+            ys, xs = np.nonzero(mask)
+            count = 0
+            if xs.size:
+                u = xs.astype(np.float64)
+                v = ys.astype(np.float64)
+                pc1 = (u - cx) / fx
+                pc2 = (cy - v) / fy
+                dirs = (R @ np.vstack([np.ones_like(u), pc1, pc2])).T
+                den = dirs[:, 0] * n[0] + dirs[:, 1] * n[1]
+                good_den = np.abs(den) > 1e-6
+                t = np.zeros_like(den)
+                t[good_den] = d0 / den[good_den]
+                P = C[None, :] + dirs * t[:, None]
+                s = ((P[:, 0] - ax) * perp[0]
+                     + (P[:, 1] - ay) * perp[1])
+                ok = (good_den & (t > 0.5)
+                      & (s * side >= -1.5) & (s * side <= 20.0)
+                      & (P[:, 2] >= 2.8) & (P[:, 2] <= 9.0))
+                count = int(ok.sum())
+                if count > 0 and (best_uv is None or count > counts.get(
+                        'best', 0)):
+                    idx = np.where(ok)[0]
+                    Pc = R.T @ (P[idx].mean(axis=0) - C)
+                    best_uv = (round(float(u[idx].mean()), 1),
+                               round(float(v[idx].mean()), 1))
+                    best_depth = round(float(Pc[0]), 2)
+                    counts['best'] = count
+            counts[name] = count
+        for name in ('red', 'green', 'yellow'):
+            out[name + '_count'] = counts[name]
+            out[name] = counts[name] >= LAMP_COUNT_MIN
+        scored = [('Red', counts['red']), ('Green', counts['green']),
+                  ('Yellow', counts['yellow'])]
         best_color, best_count = max(scored, key=lambda item: item[1])
         if best_count >= LAMP_COUNT_MIN:
-            tied = [c for c, n in scored if n == best_count]
+            tied = [c for c, nval in scored if nval == best_count]
             if len(tied) > 1:
-                if ('Yellow' in tied
-                        and yellow_strong_count >= LAMP_COUNT_MIN):
+                if 'Yellow' in tied:
                     best_color = 'Yellow'
                 elif 'Red' in tied:
                     best_color = 'Red'
                 else:
                     best_color = tied[0]
             out['color'] = best_color
+            out['uv'] = best_uv
+            out['depth'] = best_depth
     except Exception:
         return out
     return out

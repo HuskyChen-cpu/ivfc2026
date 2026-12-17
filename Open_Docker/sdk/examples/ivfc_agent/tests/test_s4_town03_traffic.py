@@ -723,6 +723,32 @@ class TestTown03Signals(unittest.TestCase):
         info2 = detect_signal_lamp(red, FRONT_SPEC, ego, (112.0, -4.0))
         self.assertEqual(info2['color'], 'Red')
 
+    def test_camera_detects_overhead_mast_arm_lamps(self):
+        # Town03 anchor is the roadside pole; real lamp heads sit 5-12 m
+        # laterally along the arm at ~6.7 m height (seen in S4-0106 debug).
+        ego = SimpleNamespace(x=80.0, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        img = np.zeros((900, 1600, 3), dtype=np.uint8)
+        yy, xx = np.mgrid[0:900, 0:1600]
+        for ylamp in (-1.0, 2.0, 5.0):
+            uv = project_world_point(FRONT_SPEC, ego, (112.0, ylamp, 6.7))
+            self.assertIsNotNone(uv)
+            u, v, _ = uv
+            img[(xx - u) ** 2 + (yy - v) ** 2 <= 5 ** 2] = (240, 70, 50)
+        info = detect_signal_lamp(img, FRONT_SPEC, ego, (112.0, -4.0))
+        self.assertTrue(info['red'], info)
+        self.assertEqual(info['color'], 'Red')
+        self.assertIsNotNone(info['uv'])
+        self.assertIsNotNone(info['depth'])
+        # A green lamp on the same mast arm must win when red is off.
+        img2 = np.zeros((900, 1600, 3), dtype=np.uint8)
+        for ylamp in (-1.0, 2.0, 5.0):
+            u, v, _ = project_world_point(
+                FRONT_SPEC, ego, (112.0, ylamp, 6.3))
+            img2[(xx - u) ** 2 + (yy - v) ** 2 <= 5 ** 2] = (40, 220, 80)
+        info2 = detect_signal_lamp(img2, FRONT_SPEC, ego, (112.0, -4.0))
+        self.assertTrue(info2['green'], info2)
+        self.assertEqual(info2['color'], 'Green')
+
     def test_camera_red_to_green_calibrates_junction_and_overrides(self):
         gov = S4TrafficGovernor()
         route = route_x(1.75)
