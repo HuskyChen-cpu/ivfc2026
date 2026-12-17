@@ -107,3 +107,8 @@
 - **r76-6ch-v1 已推送**：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r76-6ch-v1`，digest `sha256:e3b053bc6c9b76418367df39d56b31b2d83eadbf7cd28df1839717ecb5eb9dbc`，Size `36,647,427,810` B；基于 `submit-r75-6ch-v1` + HEAD `7f8fb14` overlay；构建后核对镜像内 `s4_traffic.py` sha256=`400f143f5cb1f24518bce75a2dfeddf33522a4bbbcdae28eda1de6a504ef6c8b` 与本地一致；push `PUSH_RC=0`（22:01:19–22:01:25），WS 证据 `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r76-6ch-v1/`。用户已于晚间提交 r76 官网。
 - **r76 包含的 S4 最新修复**：`8d0b914`（黎明/雾天暖色天空假红修复、增强周期微脉冲）、`2b1b815`（Town03 信号锚点是路边灯杆，实际灯头在悬臂横向 5–12m、高约 6.7m；反投影平面+侧向/高度筛选）、`7f8fb14`（拒绝超大亮黄/橙建筑簇误判 Yellow，单色像素上限 1000，连续 None 清理陈旧 cam_color）。
 - **有限实测**：`r81-hardtest`（`2b1b815`）S4-0106 实测成功通过 `1998`、`1996` 两个红灯（真实相机 Red→校准→放行，`route_s` 到约 395/523m），但在第三个信号 `2020` 被建筑亮黄误判持续 Yellow 卡住，最终 wall timeout；`7f8fb14` 已针对该根因修复，全量单测 `289 passed, 1 skipped`，但完整 S4-0106 闭环尚未重跑。S6-0294 实测 SUCCESS 仍有效（S6 代码未变）。
+
+### 2.9 S4-0106 本地 CARLA 闭环通过（r82 / 7f8fb14，2026-12-18 00:16）
+
+- **实跑结果**：`manual_S4-0106_20261217T232539`，`myteam/ivfc-agent:r82-hardtest`（`7f8fb14`）；本地 evaluator `GLOBAL RESULT SUCCESS`，`RESULT status=passed`：`S4RoadClosureOutcome SUCCESS actual=450.198`、RouteCompletion 100、Collision 0、OutsideRouteLanes 0、RunningRedLight 0、RunningStop 0、AgentBlocked 0、MinSpeed 100、Timeout 445.1/636s；`summary.json` 的 infrastructure_error 只是 WALL_TIMEOUT(3000s) 后环境收到 SIGTERM（evaluator 已输出完整判据）。轨迹中 `1998`、`1996`、`2020` 红灯均正确 `hold→pass_cal`，`stop:2272` 正确 `hold→pass_cal`，`s4_follow completed=True`、route_s≈520.6。
+- 之后又提交 `b9afc9b`（高架 z 相对灯高、静态假灯色 5s/63s 超时、黄灯速度门、过线后不 hold、脉冲不压安全刹车、按 ref yaw 反投影；单测 291 passed,1 skipped），本地已构建 `r83-hardtest` 并重新启动 S4-0106 实跑验证。
