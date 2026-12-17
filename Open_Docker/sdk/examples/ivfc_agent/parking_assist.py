@@ -318,13 +318,19 @@ class ParkingAssist:
                         self._align_phase = 0
                     else:
                         self._align_steps = step
-                        # Reverse line-following: aim the reverse motion back
-                        # onto the bay axis while driving yaw to the bay yaw.
-                        # In bay frame yaw_rel = -yaw_err and actor lateral
-                        # offset = -cross_bay, so yaw_des = k*cross_bay.
+                        # Feedback on the GNSS-antenna cross error (the
+                        # rear-axle point), not the body centre: yawing while
+                        # reversing swings the 1.3936 m centre offset and
+                        # body-centre cross feedback oversteers/oscillates.
+                        gps_tx = tx - 1.3936 * math.cos(tyaw)
+                        gps_ty = ty - 1.3936 * math.sin(tyaw)
+                        gps_ex = gps_tx - x
+                        gps_ey = gps_ty - y
+                        gps_cross = (-gps_ex * math.sin(tyaw)
+                                     + gps_ey * math.cos(tyaw))
                         steer = max(
                             -0.55, min(0.55,
-                                       4.0 * (3.0 * cross_bay - yaw_err)))
+                                       10.0 * (-yaw_err + gps_cross)))
                         spd_mag = abs(float(speed))
                         out['throttle'] = (
                             0.32 if spd_mag < 0.30 else 0.0)
