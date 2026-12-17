@@ -112,3 +112,7 @@
 
 - **实跑结果**：`manual_S4-0106_20261217T232539`，`myteam/ivfc-agent:r82-hardtest`（`7f8fb14`）；本地 evaluator `GLOBAL RESULT SUCCESS`，`RESULT status=passed`：`S4RoadClosureOutcome SUCCESS actual=450.198`、RouteCompletion 100、Collision 0、OutsideRouteLanes 0、RunningRedLight 0、RunningStop 0、AgentBlocked 0、MinSpeed 100、Timeout 445.1/636s；`summary.json` 的 infrastructure_error 只是 WALL_TIMEOUT(3000s) 后环境收到 SIGTERM（evaluator 已输出完整判据）。轨迹中 `1998`、`1996`、`2020` 红灯均正确 `hold→pass_cal`，`stop:2272` 正确 `hold→pass_cal`，`s4_follow completed=True`、route_s≈520.6。
 - 之后又提交 `b9afc9b`（高架 z 相对灯高、静态假灯色 5s/63s 超时、黄灯速度门、过线后不 hold、脉冲不压安全刹车、按 ref yaw 反投影；单测 291 passed,1 skipped），本地已构建 `r83-hardtest` 并重新启动 S4-0106 实跑验证。
+
+### 2.10 f04270a 三机并行验证进展（2026-12-18 01:33）
+
+- **news8-0145 L5 真实模型通过**（ws2 GPU0，`myteam/ivfc-agent:r84-ws2`，镜像 sha `196a56be...`，代码 `f04270a`，模型 `http://192.168.110.144:50053/infer`）：`manual` 输出 `/media/lenovo/8TB/ivfc/runs/ws2_news8-0145_20261217T172156_gpu0/`；evaluator `GLOBAL RESULT SUCCESS`、`RESULT status=passed`：RouteCompletion 100、Collision 0、RunningRedLight 0、RunningStop 0、AgentBlocked 0、S8OccludedCollisionEgo 0、Timeout 36.35/43s；r58 官方记录的 frame596 行人碰撞未再出现，验证 `d88f21a` 延迟场景修复在最终代码上有效。
