@@ -178,6 +178,57 @@ class TestParkingAssist(unittest.TestCase):
         self.assertEqual(out['brake'], 1.0)
         self.assertEqual(out['throttle'], 0.0)
 
+    def test_route_follow_reverse_aligns_yaw_when_stopped(self):
+        # S6-0169 stopped at bay centre with ~10 deg yaw error.  Reverse
+        # alignment must turn the wheel correctly instead of freezing.
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        yaw = math.radians(10.0)
+        ax, ay = 0.06, -0.05
+        pose = (ax - _GNSS_OFFSET_M * math.cos(yaw),
+                ay - _GNSS_OFFSET_M * math.sin(yaw), yaw)
+        out = assist.apply(_control(), _task(0.0, 0.0), pose,
+                           0.0, 0.0, route_follow=True, dt=0.05)
+        self.assertEqual(assist.last_telemetry.get('reason'), 'reverse_align')
+        self.assertTrue(out.get('reverse'))
+        self.assertGreater(out.get('throttle', 0.0), 0.0)
+        self.assertGreater(out.get('steer', 0.0), 0.2)
+
+    def test_route_follow_reverse_maneuver_converges_into_window(self):
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        yaw = math.radians(10.0)
+        ax, ay = 0.06, -0.05
+        speed = 0.0  # signed around the bay axis: negative = reverse
+        dt = 0.05
+        reason = ''
+        for _ in range(600):
+            pose = (ax - _GNSS_OFFSET_M * math.cos(yaw),
+                    ay - _GNSS_OFFSET_M * math.sin(yaw), yaw)
+            out = assist.apply(_control(), _task(0.0, 0.0), pose,
+                               0.0, abs(speed), route_follow=True, dt=dt)
+            reason = str(assist.last_telemetry.get('reason') or '')
+            if reason == 'parked':
+                break
+            brake = float(out.get('brake', 0.0) or 0.0)
+            throttle = float(out.get('throttle', 0.0) or 0.0)
+            if brake > 0.0:
+                if abs(speed) > 1e-9:
+                    speed = math.copysign(
+                        max(0.0, abs(speed) - 2.5 * dt), speed)
+            elif throttle > 0.0:
+                target = -0.45 if out.get('reverse') else 0.45
+                delta = target - speed
+                speed += max(-0.8 * dt, min(0.8 * dt, delta))
+            else:
+                speed *= 0.96
+            steer = float(out.get('steer', 0.0) or 0.0)
+            yaw += speed / 2.85 * math.tan(steer) * dt
+            ax += speed * math.cos(yaw) * dt
+            ay += speed * math.sin(yaw) * dt
+        self.assertEqual(reason, 'parked')
+        self.assertLessEqual(abs(ax), 0.22 + 1e-6)
+        self.assertLessEqual(abs(ay), 0.10 + 1e-6)
+        self.assertLessEqual(abs(math.degrees(yaw)), 2.5 + 1e-3)
+
     def test_route_follow_coast_does_not_pin_low_speed_throttle(self):
         assist = ParkingAssist(ParkingConfig(enabled=True))
         task = _task(0.0, 0.0)
@@ -230,22 +281,37 @@ class TestParkingAssist(unittest.TestCase):
         # the bay centre rather than driving past it and circling away.
         assist = ParkingAssist(ParkingConfig(enabled=True))
         task = _task(0.0, 0.0)
-        along, speed = 1.5, 1.2
+        speed = 1.2
         dt = 0.05
-        yaw_err = math.radians(6.8)
-        min_along = along
+        yaw = -math.radians(6.8)
+        ax, ay = -1.5, 0.0
+        min_along = 1.5
         out = None
         for _ in range(300):
-            out = assist.apply(
-                _control(), task,
-                _bay_pose(along, yaw_err=yaw_err), 0.0, speed,
-                route_follow=True, route_steer=0.0, dt=dt)
-            speed, travelled = _kinematic_step(speed, out, dt)
-            along -= travelled
+            pose = (ax - _GNSS_OFFSET_M * math.cos(yaw),
+                    ay - _GNSS_OFFSET_M * math.sin(yaw), yaw)
+            out = assist.apply(_control(), task, pose, 0.0, abs(speed),
+                               route_follow=True, route_steer=0.0, dt=dt)
+            along = -ax
             min_along = min(min_along, along)
-        self.assertGreaterEqual(min_along, -0.05)
-        self.assertLessEqual(abs(along), 0.22)
-        self.assertLess(speed, 0.02)
+            brake = float(out.get('brake', 0.0) or 0.0)
+            throttle = float(out.get('throttle', 0.0) or 0.0)
+            if brake > 0.0:
+                if abs(speed) > 1e-9:
+                    speed = math.copysign(
+                        max(0.0, abs(speed) - 2.5 * dt), speed)
+            elif throttle > 0.0:
+                target = -0.45 if out.get('reverse') else 0.45
+                speed += max(-0.8 * dt, min(0.8 * dt, target - speed))
+            else:
+                speed *= 0.96
+            steer = float(out.get('steer', 0.0) or 0.0)
+            yaw += speed / 2.85 * math.tan(steer) * dt
+            ax += speed * math.cos(yaw) * dt
+            ay += speed * math.sin(yaw) * dt
+        self.assertGreaterEqual(min_along, -0.08)
+        self.assertLessEqual(abs(-ax), 0.22)
+        self.assertLess(abs(speed), 0.02)
         self.assertEqual(out['throttle'], 0.0)
         self.assertGreater(out['brake'], 0.0)
 

@@ -74,6 +74,9 @@ class ParkingAssist:
         self._throttle = 0.0
         self._brake = 0.0
         self._engaged = False
+        self._align_phase = 0
+        self._align_steps = 0
+        self._align_start_along = 0.0
 
     def _inactive_telemetry(self, reason: str, **extra) -> None:
         telemetry = {
@@ -294,6 +297,82 @@ class ParkingAssist:
                 inside = (abs(along_bay) <= 0.22
                           and abs(cross_bay) <= 0.10
                           and abs(yaw_err) <= math.radians(2.5))
+                # If we stopped/slowed near the bay with the heading still
+                # misaligned, a short reverse arc restores yaw instead of
+                # freezing a 5-10 deg error at along_bay<=0.  Reverse moves
+                # the actor back toward the bay centre while turning.
+                if not inside and self._align_phase == 0:
+                    if (abs(float(speed)) < 0.15
+                            and abs(yaw_err) > math.radians(2.5)
+                            and -0.25 <= along_bay <= 0.15
+                            and abs(cross_bay) <= 0.20):
+                        self._align_phase = 1
+                        self._align_steps = 0
+                        self._align_start_along = float(along_bay)
+                if not inside and self._align_phase in (1, 2):
+                    step = int(self._align_steps) + 1
+                    if self._align_phase == 1:
+                        aligned = abs(yaw_err) <= math.radians(1.8)
+                        moved = (along_bay - self._align_start_along >= 0.85)
+                        if (aligned or moved or along_bay >= 0.42
+                                or step >= 120):
+                            self._align_phase = 2
+                            step = 1
+                        else:
+                            self._align_steps = step
+                            steer_mag = (
+                                0.55 if abs(yaw_err) > math.radians(2.0)
+                                else min(0.55, 6.0 * abs(yaw_err)))
+                            steer = -math.copysign(steer_mag, yaw_err)
+                            spd_mag = abs(float(speed))
+                            out['throttle'] = (
+                                0.32 if spd_mag < 0.45 else 0.0)
+                            out['brake'] = 0.0
+                            out['steer'] = steer
+                            out['reverse'] = True
+                            out['hand_brake'] = False
+                            self._engaged = True
+                            self.last_telemetry = {
+                                'enabled': True, 'active': True,
+                                'reason': 'reverse_align',
+                                'route_follow': True,
+                                'distance': round(distance, 2),
+                                'along': round(along, 2),
+                                'cross': round(cross, 2),
+                                'bay_along': round(along_bay, 2),
+                                'bay_cross': round(cross_bay, 2),
+                                'yaw_err_deg': round(
+                                    math.degrees(yaw_err), 1),
+                                'align_phase': 1,
+                            }
+                            return out
+                    if self._align_phase == 2:
+                        spd_mag = abs(float(speed))
+                        if spd_mag < 0.08 or step >= 15:
+                            self._align_phase = 0
+                            self._align_steps = 0
+                        else:
+                            self._align_steps = step
+                            out['throttle'] = 0.0
+                            out['brake'] = 0.8
+                            out['steer'] = 0.0
+                            out['reverse'] = False
+                            out['hand_brake'] = False
+                            self._engaged = True
+                            self.last_telemetry = {
+                                'enabled': True, 'active': True,
+                                'reason': 'reverse_align_stop',
+                                'route_follow': True,
+                                'distance': round(distance, 2),
+                                'along': round(along, 2),
+                                'cross': round(cross, 2),
+                                'bay_along': round(along_bay, 2),
+                                'bay_cross': round(cross_bay, 2),
+                                'yaw_err_deg': round(
+                                    math.degrees(yaw_err), 1),
+                                'align_phase': 2,
+                            }
+                            return out
                 if inside:
                     self.reset()
                     out['throttle'] = 0.0
