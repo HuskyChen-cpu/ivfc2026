@@ -349,7 +349,7 @@ class ParkingAssist:
                     reason = 'parked'
                 else:
                     overshoot_align = (
-                        along_bay <= 0.0 and along_bay >= -1.8
+                        along_bay <= 0.0 and along_bay >= -2.4
                         and misaligned and route_valid)
                     if along_bay <= 0.0 and not overshoot_align:
                         steer = 0.0
@@ -368,6 +368,9 @@ class ParkingAssist:
                             # Follow the rebuilt route (including its 2.5 m
                             # straight overshoot) until heading/cross settle.
                             steer = float(route_steer)
+                            if (along_bay <= 0.0
+                                    and abs(yaw_err) > math.radians(1.5)):
+                                steer += 1.0 * float(yaw_err)
                         else:
                             steer = float(control.get('steer', 0.0) or 0.0)
                         if overshoot_align:
