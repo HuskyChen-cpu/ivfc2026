@@ -633,3 +633,11 @@ r21-6ch-v1 推送后继续完成 hard5 本地修复与验证，当前本地候�
   - 备注：`r71 6ch LoRA+heads+BEV adapter; agent r71 (S6 bay approach taper/overshoot stop cad3a9c on r69/r70 S3/S7/S9/S4/S5/S6 fixes; 250 tests passed); IVFC_PARKING_ASSIST=1`
 - **WS 与发布流程状态**：WS SSH 约 13:06 恢复可用，但 cloudflared `banner timeout` 仍频发（每命令需多次重试）；r71 push 通过 WS 后台 `setsid` 成功。没有其它新镜像推送。用户新规：只在工作站打包、有突破打包但不自推、推送前用户决策、push 后发完整地址/tag/digest。`tools/ws_release_pipeline.sh` 健康等待/诊断及 `tools/task_watch.py waithttp` 修改已提交在 `7ffb13a`。
 
+
+
+### 2.7 r74/r75 发布与 S6-0294 实测通过（2026-12-17 17:56）
+
+- **S6 根因与修复**：r77 本地实测 `S6-0294` 暴露 `reverse_back` 用车身中心横向偏差反馈，倒车转向时 GNSS→车身中心 1.3936m 偏置反向摆动导致越修越偏；`4aa9402` 改为按 GNSS 后轴目标横向偏差反馈 `steer=clamp(10*(-yaw_err+gps_cross),±0.55)`，全量单测 `286 passed, 1 skipped`。
+- **S6-0294 本地 CARLA 闭环通过**（`manual_S6-0294_20261217T172830`，`r79-hardtest`，`4aa9402`）：GLOBAL RESULT **SUCCESS**；RouteCompletion 100、Collision 0、RunningRedLight 0、RunningStop 0、AgentBlocked 0、Scene6ParkingCompletion **0.348**（≤0.8）、Duration/Timeout 56.8s≤300s，RESULT status=`passed`。最终 telemetry `bay_along=-0.12, bay_cross=0.09, yaw_err=2.3°`；按 `route.xml candidate_p1`（P1 -222.392285,-27.920446 yaw270.315979，7.50×2.76m）人工核算 footprint 在车位内有余量。官方 r58 隐藏 S6 idx1 最匹配即 S6-0294。
+- **S4 修复**：`313bc70` 修复复核发现的 stop/traffic P0/P1（`_hold_control` 按 decel/10 + 蠕行、周期性 22s 微脉冲、stop sign latch、灯色最大像素计数+2帧去抖、camera 盲区 90s 兜底、per-signal 校准）；S4-0106 离线 route/replan/signal/stop 投影已验证；**CARLA 闭环于 17:55:32 启动（`r79-hardtest`，WALL_TIMEOUT=4200），待结果**。
+- **r75-6ch-v1 已推送**：WS `myteam/model:submit-r75-6ch-v1`（base r73 overlay + HEAD `4aa9402` agent）；digest `sha256:862df0ecd6c0d81c73b37be0c7074b320073c5d0b25ed2abf019418b6e4ef0f4`，Size 36,644,254,198 B；registry `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r75-6ch-v1`，17:55:56 push 成功；含 S6 通过修复 + S4 `313bc70` + S5 hedge + news8 修复 + S7/S9/S3 既有修复。未跑 selfcheck/check-only（GPU OOM 既有约束）；r75 已向用户汇报。

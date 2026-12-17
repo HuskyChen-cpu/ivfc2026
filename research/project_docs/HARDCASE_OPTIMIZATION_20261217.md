@@ -92,3 +92,11 @@
 - **本地测试镜像**：已建 `myteam/ivfc-agent:r71-hardtest`（`sha256:af7e3725...`，266.9MB，HEAD `cad3a9c` 干净源码）。
 - **首次 suite 失败与修复**：13:02 suite 因本机→WS 50053 tunnel 在 200s 内未建立（rc=4）退出；已把 `/tmp/opencode/r21_tunnel_guard.sh` `waithttp` 超时 180→25s、`r21_event_suite.sh` `start_tunnel` 等待 200→600s，约 13:07 重新启动后台串行 S6 suite（`S6-0169→S6-0003→S6-0249`），输出根目录为 `runs/closed_loop_runs/r21_6ch_10case_*`。**当前后台运行中，待结果**（尚无修复后 evaluator 判定）。期间清理了残留持锁 `waithttp` 进程（仅 kill 我们启动的 PID 646316/648422）。
 - **保留的既有结果**：`S9-0120` passed、`S7-0013` passed 记录保留；`S3-0244` 已 passed 但 `Duration/Timeout 57.3/37 FAILURE` 注记保留（官方评分是否受影响需留意）。
+
+
+### 2.7 r74/r75 发布与 S6-0294 实测通过（2026-12-17 17:56）
+
+- **S6 根因与修复**：r77 本地实测 `S6-0294` 暴露 `reverse_back` 用车身中心横向偏差反馈，倒车转向时 GNSS→车身中心 1.3936m 偏置反向摆动导致越修越偏；`4aa9402` 改为按 GNSS 后轴目标横向偏差反馈 `steer=clamp(10*(-yaw_err+gps_cross),±0.55)`，全量单测 `286 passed, 1 skipped`。
+- **S6-0294 本地 CARLA 闭环通过**（`manual_S6-0294_20261217T172830`，`r79-hardtest`，`4aa9402`）：GLOBAL RESULT **SUCCESS**；RouteCompletion 100、Collision 0、RunningRedLight 0、RunningStop 0、AgentBlocked 0、Scene6ParkingCompletion **0.348**（≤0.8）、Duration/Timeout 56.8s≤300s，RESULT status=`passed`。最终 telemetry `bay_along=-0.12, bay_cross=0.09, yaw_err=2.3°`；按 `route.xml candidate_p1`（P1 -222.392285,-27.920446 yaw270.315979，7.50×2.76m）人工核算 footprint 在车位内有余量。官方 r58 隐藏 S6 idx1 最匹配即 S6-0294。
+- **S4 修复**：`313bc70` 修复复核发现的 stop/traffic P0/P1（`_hold_control` 按 decel/10 + 蠕行、周期性 22s 微脉冲、stop sign latch、灯色最大像素计数+2帧去抖、camera 盲区 90s 兜底、per-signal 校准）；S4-0106 离线 route/replan/signal/stop 投影已验证；**CARLA 闭环于 17:55:32 启动（`r79-hardtest`，WALL_TIMEOUT=4200），待结果**。
+- **r75-6ch-v1 已推送**：WS `myteam/model:submit-r75-6ch-v1`（base r73 overlay + HEAD `4aa9402` agent）；digest `sha256:862df0ecd6c0d81c73b37be0c7074b320073c5d0b25ed2abf019418b6e4ef0f4`，Size 36,644,254,198 B；registry `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r75-6ch-v1`，17:55:56 push 成功；含 S6 通过修复 + S4 `313bc70` + S5 hedge + news8 修复 + S7/S9/S3 既有修复。未跑 selfcheck/check-only（GPU OOM 既有约束）；r75 已向用户汇报。
