@@ -58,8 +58,18 @@ docker image inspect "$IMAGE" --format '{{.Id}} {{.Size}}' > "$REL/image_id.txt"
     echo "PUSH_RC=$rc_tag PUSH_END=$(date '+%F %T')" >> "$REL/push.log"
     exit "$rc_tag"
   fi
-  docker push "$REPO" >> "$REL/push.log" 2>&1
-  rc=$?
+  attempt=1
+  rc=1
+  while [ "$attempt" -le 12 ]; do
+    echo "PUSH_ATTEMPT=$attempt START=$(date '+%F %T')" >> "$REL/push.log"
+    docker push "$REPO" >> "$REL/push.log" 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+      break
+    fi
+    echo "PUSH_ATTEMPT=$attempt FAILED rc=$rc $(date '+%F %T')" >> "$REL/push.log"
+    attempt=$((attempt + 1))
+  done
   echo "PUSH_RC=$rc PUSH_END=$(date '+%F %T')" >> "$REL/push.log"
   exit "$rc"
 ) &
