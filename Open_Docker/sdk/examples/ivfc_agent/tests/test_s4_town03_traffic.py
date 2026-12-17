@@ -674,7 +674,7 @@ class TestTown03Signals(unittest.TestCase):
             'Yellow': (240, 180, 40),
             'fog_red': (205, 95, 75),
             'fog_green': (95, 185, 105),
-            'fog_yellow': (205, 155, 75),
+            'fog_yellow': (220, 175, 55),
         }
         expected = {'Red': 'Red', 'Green': 'Green', 'Yellow': 'Yellow',
                     'fog_red': 'Red', 'fog_green': 'Green',
@@ -748,6 +748,32 @@ class TestTown03Signals(unittest.TestCase):
         info2 = detect_signal_lamp(img2, FRONT_SPEC, ego, (112.0, -4.0))
         self.assertTrue(info2['green'], info2)
         self.assertEqual(info2['color'], 'Green')
+
+    def test_camera_rejects_oversized_yellow_facade_patch(self):
+        # A large bright-yellow/orange facade must not be counted as a lamp
+        # cluster (S4-0106 signal 2020 false-Yellow deadlock).
+        ego = SimpleNamespace(x=80.0, y=1.75, z=0.0, yaw=0.0, speed=0.1)
+        img = np.zeros((900, 1600, 3), dtype=np.uint8)
+        img[:, :] = (235, 170, 65)
+        info = detect_signal_lamp(img, FRONT_SPEC, ego, (112.0, -4.0))
+        self.assertIsNone(info['color'])
+        self.assertFalse(info['yellow'])
+        self.assertFalse(info['red'])
+        # Also check the debounce clears a stale colour after repeated None.
+        gov = S4TrafficGovernor()
+        route = route_x(1.75)
+        ego_g = SimpleNamespace(x=102.5, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        red_img = lamp_image((240, 70, 50), ego_g)
+        blank = np.zeros((900, 1600, 3), dtype=np.uint8)
+        obs = SimpleNamespace(simulation_time=50.0)
+        for _ in range(2):
+            gov.update(ego_g, obs, CONTROL, route, map_xml=MAP_TOWN03,
+                       front_spec=FRONT_SPEC, camera=red_img)
+        for _ in range(6):
+            _, tel = gov.update(ego_g, obs, CONTROL, route,
+                                map_xml=MAP_TOWN03, front_spec=FRONT_SPEC,
+                                camera=blank)
+        self.assertIsNone(tel.get('cam_color'))
 
     def test_camera_red_to_green_calibrates_junction_and_overrides(self):
         gov = S4TrafficGovernor()

@@ -67,6 +67,7 @@ STOP_SIGN_WINDOW_BACK_M = 2.0
 SIGNAL_REF_LATERAL_M = 2.0
 SIGNAL_REF_DIR_DOT = 0.6
 LAMP_COUNT_MIN = 24
+LAMP_MAX_COUNT = 1000
 CAM_DEBOUNCE_FRAMES = 2
 CAM_BLIND_RELEASE_S = 90.0
 
@@ -496,8 +497,8 @@ def detect_signal_lamp(image: Any, front_spec: dict, ego: Any,
                     & ((Rch - Gch) > 90) & ((Rch - Bch) > 110)),
             'green': ((Gch > 160) & (Rch < 150) & (Bch < 150)
                       & ((Gch - Rch) > 55) & ((Gch - Bch) > 45)),
-            'yellow': ((Rch > 195) & (Gch > 140) & (Bch < 110)
-                       & ((Gch - Bch) > 65) & ((Rch - Gch) < 95)),
+            'yellow': ((Rch > 210) & (Gch > 160) & (Bch < 80)
+                       & ((Gch - Bch) > 115) & ((Rch - Gch) < 95)),
         }
         counts = {}
         best_uv = None
@@ -522,6 +523,8 @@ def detect_signal_lamp(image: Any, front_spec: dict, ego: Any,
                       & (s * side >= -1.5) & (s * side <= 20.0)
                       & (P[:, 2] >= 2.8) & (P[:, 2] <= 9.0))
                 count = int(ok.sum())
+                if count > LAMP_MAX_COUNT:
+                    count = 0
                 if count > 0 and (best_uv is None or count > counts.get(
                         'best', 0)):
                     idx = np.where(ok)[0]
@@ -579,6 +582,7 @@ class S4TrafficGovernor:
         self._cam_color_candidate: str | None = None
         self._cam_color_count = 0
         self._cam_color_stable: str | None = None
+        self._cam_none_count = 0
         self._unknown_wait_s = 0.0
         self._blind_release = False
         self.phase_reset_s: float | None = None
@@ -650,6 +654,7 @@ class S4TrafficGovernor:
         self._cam_color_candidate = None
         self._cam_color_count = 0
         self._cam_color_stable = None
+        self._cam_none_count = 0
         self._unknown_wait_s = 0.0
         self._blind_release = False
         self.hold_od = None
@@ -1070,6 +1075,7 @@ class S4TrafficGovernor:
             red_info = lamp_info
             raw_cam_color = lamp_info.get('color')
             if raw_cam_color is not None:
+                self._cam_none_count = 0
                 if raw_cam_color == self._cam_color_candidate:
                     self._cam_color_count += 1
                 else:
@@ -1080,6 +1086,9 @@ class S4TrafficGovernor:
             else:
                 self._cam_color_candidate = None
                 self._cam_color_count = 0
+                self._cam_none_count += 1
+                if self._cam_none_count >= 5:
+                    self._cam_color_stable = None
             cam_color = self._cam_color_stable
             calibrated = self._is_town03_calibrated(stop)
             state, safe_left, rel = self._predict_town03(stop, sim_time)
