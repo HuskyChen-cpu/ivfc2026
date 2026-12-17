@@ -297,6 +297,81 @@ class TestRuntimeContract(unittest.TestCase):
         self.assertGreaterEqual(control['brake'], 0.5)
         agent.close()
 
+    @staticmethod
+    def _stale_front_request(task_id, gap=3.0, age=0.783):
+        """延迟 0.783s 的 front/lidar 包 + 前方 gap 米的静态障碍。"""
+        request = _step_request(200)
+        request['task'] = {'task_id': task_id, 'instruction': 'follow the route'}
+        now = 10.0
+        request['simulation_time'] = now
+        request['frame_id'] = 200
+        # runtime 用 lidar_builder.to_ego；_reset_request 的 lidar spec 为
+        # (x=0,z=2.5) 平移，这里给传感器局部坐标（地面 z=-2.5，障碍 z=-1.3）。
+        x = 2.465 + gap
+        rows = [[x + 0.05 * i, 0.9, -2.5] for i in range(4)]
+        rows += [[x + 0.02 * i, 0.0, -1.3] for i in range(8)]
+        lidar = np.asarray(rows, dtype=np.float32)
+        bgra = np.zeros((900, 1600, 4), np.uint8)
+        bgra[..., 2] = 30
+        bgra[..., 3] = 255
+        delayed = {
+            'valid': True, 'frame_id': 185, 'timestamp': now - age,
+            'stale': 1, 'delivery_frame_id': 200, 'delivery_timestamp': now,
+        }
+        sensors = request['sensors']
+        sensors['front'] = dict(delayed, data=bgra)
+        sensors['lidar'] = dict(delayed, data=lidar)
+        sensors['gps'].update({'timestamp': now, 'frame_id': 200})
+        sensors['imu'].update({'timestamp': now, 'frame_id': 200})
+        sensors['speed'].update({
+            'data': np.array([4.72]), 'timestamp': now, 'frame_id': 200})
+        return request
+
+    def test_news8_stale_sensor_age_in_safety_request_and_brakes(self):
+        from unittest import mock
+        from ivfc_agent.safety_layer import SafetyLayer
+
+        captured = {}
+        orig_call = SafetyLayer.__call__
+
+        def spy_call(self, request, proposed_control, prediction=None):
+            captured.update(request)
+            return orig_call(self, request, proposed_control, prediction)
+
+        agent = DrivingAgent()
+        agent.reset(_reset_request())
+        with mock.patch.object(SafetyLayer, '__call__', spy_call):
+            control = agent.run_step(
+                self._stale_front_request('news8-0137-navigation'))
+        self.assertEqual(captured.get('task_id'), 'news8-0137-navigation')
+        self.assertTrue(captured.get('sensor_delay_compensation'))
+        self.assertAlmostEqual(captured.get('lidar_age'), 0.783, places=3)
+        self.assertAlmostEqual(captured.get('front_age'), 0.783, places=3)
+        self.assertAlmostEqual(
+            captured.get('sensor_ages', {}).get('lidar'), 0.783, places=3)
+        self.assertEqual(control['brake'], 1.0)
+        tel = agent.safety_layer.last_telemetry
+        self.assertTrue(agent.safety_layer.applied)
+        self.assertIn(tel['reason'], ('emergency_brake', 'ttc_brake'))
+        self.assertAlmostEqual(tel['lidar_age_s'], 0.783, places=3)
+        self.assertGreater(tel['delay_compensation_m'], 1.0)
+        self.assertLess(tel['obstacle_distance'], 2.0)
+        agent.close()
+
+        # 相同延迟数据在 S7 下不启用 age 补偿，保持原有 front_corridor
+        # 部分减速（runtime front_obstacle_distance=5m），不会升级为硬刹。
+        plain = DrivingAgent()
+        plain.reset(_reset_request())
+        control_s7 = plain.run_step(
+            self._stale_front_request('S7-0057-navigation'))
+        tel_s7 = plain.safety_layer.last_telemetry
+        self.assertEqual(tel_s7['delay_compensation_m'], 0.0)
+        self.assertEqual(tel_s7['lidar_age_s'], 0.0)
+        self.assertEqual(tel_s7['reason'], 'front_corridor')
+        self.assertAlmostEqual(tel_s7['obstacle_distance'], 3.0, places=2)
+        self.assertLess(control_s7['brake'], 1.0)
+        plain.close()
+
 
 if __name__ == '__main__':
     unittest.main()

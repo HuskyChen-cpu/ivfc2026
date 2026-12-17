@@ -345,6 +345,13 @@ class SafetyLayer:
         self._error_logged = False
         self._already_braking_logged = False
         self._trace_logger = None
+        self._last_obstacle_lateral = None
+        self._last_obstacle_source = ''
+        self._last_ground_points = None
+        self._last_raw_distance = None
+        self._last_delay_compensation = 0.0
+        self._last_lidar_age = 0.0
+        self._last_radar_age = 0.0
         self._reset_brake_state()
 
     def set_logger(self, logger: Any) -> None:
@@ -446,7 +453,15 @@ class SafetyLayer:
 
             (distance, point_count, ttc, closing,
              obstacle_kind) = self._front_obstacle_ex(request, speed)
+            delay_comp = float(getattr(self, '_last_delay_compensation', 0.0) or 0.0)
             telemetry['obstacle_distance'] = distance
+            telemetry['obstacle_distance_raw'] = getattr(
+                self, '_last_raw_distance', None)
+            telemetry['delay_compensation_m'] = delay_comp
+            telemetry['lidar_age_s'] = float(
+                getattr(self, '_last_lidar_age', 0.0) or 0.0)
+            telemetry['radar_age_s'] = float(
+                getattr(self, '_last_radar_age', 0.0) or 0.0)
             telemetry['obstacle_points'] = point_count
             telemetry['ttc'] = ttc
             telemetry['closing_speed'] = closing
@@ -461,6 +476,10 @@ class SafetyLayer:
                 and fixed_distance < self.config.emergency_brake_distance)
             trace['input']['obstacle'] = {
                 'distance': distance,
+                'raw_distance': getattr(self, '_last_raw_distance', None),
+                'delay_compensation_m': delay_comp,
+                'lidar_age_s': float(getattr(self, '_last_lidar_age', 0.0) or 0.0),
+                'radar_age_s': float(getattr(self, '_last_radar_age', 0.0) or 0.0),
                 'points': point_count,
                 'lateral': self._last_obstacle_lateral,
                 'kind': obstacle_kind,
@@ -480,8 +499,10 @@ class SafetyLayer:
                         and (obstacle_kind != 'dynamic'
                              or closing > self.config.dynamic_closing_min)):
                     overrides.append(_Override(
-                        'ttc_brake', 1.0, True, 'ttc=%.2fs < %.2fs (%s)' % (
-                            ttc, limit, obstacle_kind)))
+                        'ttc_brake', 1.0, True, 'ttc=%.2fs < %.2fs (%s%s)' % (
+                            ttc, limit, obstacle_kind,
+                            ', age_comp=%.2fm' % delay_comp
+                            if delay_comp > 0.0 else '')))
             if (obstacle_kind == 'dynamic' and distance is not None
                     and closing > self.config.dynamic_closing_min
                     and distance <= self.config.dynamic_aeb_distance
@@ -620,6 +641,98 @@ class SafetyLayer:
                 return True
         return False
 
+    @staticmethod
+    def _delay_comp_enabled(request: Any) -> bool:
+        """延迟补偿只对 news8 启用；其它场景默认完全不变。"""
+        if not isinstance(request, dict):
+            return False
+        flag = request.get('sensor_delay_compensation')
+        if flag is not None:
+            return bool(flag)
+        task_id = str(request.get('task_id') or '')
+        if not task_id:
+            task = request.get('task')
+            if isinstance(task, dict):
+                task_id = str(task.get('task_id') or '')
+        return task_id.strip().lower().startswith('news8-')
+
+    @staticmethod
+    def _sample_get(sample: Any, key: str, default: Any = None) -> Any:
+        if isinstance(sample, dict):
+            return sample.get(key, default)
+        return getattr(sample, key, default)
+
+    @classmethod
+    def _front_sensor_ages(cls, request: Any) -> tuple[float, float]:
+        """取（lidar_age_s, radar_age_s）；非 news8 或数据缺失返回 0。"""
+        if not isinstance(request, dict) or not cls._delay_comp_enabled(request):
+            return 0.0, 0.0
+
+        def _age(value):
+            try:
+                out = float(value)
+            except (TypeError, ValueError):
+                return None
+            return out if math.isfinite(out) and out > 0.0 else None
+
+        lidar_age = _age(request.get('lidar_age'))
+        radar_age = _age(request.get('radar_age'))
+        ages = request.get('sensor_ages')
+        if isinstance(ages, dict):
+            if lidar_age is None:
+                found = [_age(v) for k, v in ages.items()
+                         if 'lidar' in str(k).lower()]
+                found = [v for v in found if v is not None]
+                if found:
+                    lidar_age = max(found)
+            if radar_age is None:
+                found = [_age(v) for k, v in ages.items()
+                         if 'radar' in str(k).lower()
+                         and 'front' in str(k).lower()]
+                found = [v for v in found if v is not None]
+                if not found:
+                    found = [_age(v) for k, v in ages.items()
+                             if 'radar' in str(k).lower()]
+                    found = [v for v in found if v is not None]
+                if found:
+                    radar_age = max(found)
+        # 离线/直接调用安全层时，可从原始传感器 timestamp 推算 age。
+        sensors = request.get('sensors')
+        sim_time_raw = request.get('simulation_time')
+        if isinstance(sensors, dict) and sim_time_raw is not None:
+            try:
+                sim_time = float(sim_time_raw)
+            except (TypeError, ValueError):
+                sim_time = None
+            if sim_time is not None and math.isfinite(sim_time):
+                if lidar_age is None:
+                    sample = sensors.get('lidar')
+                    if sample is not None and bool(
+                            cls._sample_get(sample, 'valid', False)):
+                        stamp = cls._sample_get(sample, 'timestamp', None)
+                        try:
+                            stamp_f = float(stamp)
+                        except (TypeError, ValueError):
+                            stamp_f = None
+                        if stamp_f is not None and math.isfinite(stamp_f):
+                            lidar_age = _age(sim_time - stamp_f)
+                if radar_age is None:
+                    for sid, sample in sensors.items():
+                        if 'radar' not in str(sid).lower() \
+                                or 'front' not in str(sid).lower():
+                            continue
+                        if not bool(cls._sample_get(sample, 'valid', False)):
+                            continue
+                        stamp = cls._sample_get(sample, 'timestamp', None)
+                        try:
+                            stamp_f = float(stamp)
+                        except (TypeError, ValueError):
+                            stamp_f = None
+                        if stamp_f is not None and math.isfinite(stamp_f):
+                            radar_age = _age(sim_time - stamp_f)
+                        break
+        return float(lidar_age or 0.0), float(radar_age or 0.0)
+
     def _front_obstacle_ex(
         self, request: Any, speed: float
     ) -> tuple[float | None, int, float | None, float, str]:
@@ -640,15 +753,22 @@ class SafetyLayer:
         self._last_obstacle_source = ''
         # 供有界绕障使用的、已做地面过滤的全宽度 LiDAR 点（不是仅走廊内）。
         self._last_ground_points = None
+        self._last_raw_distance = None
+        self._last_delay_compensation = 0.0
+        lidar_age_s, radar_age_s = self._front_sensor_ages(request)
+        self._last_lidar_age = lidar_age_s
+        self._last_radar_age = radar_age_s
         # LiDAR 扫描距离随车速扩展：必须覆盖 speed*(ttc+静态余量) 这段
         # “TTC 判据内”的距离，否则高速时远处障碍落在走廊之外，ttc 遥测为
         # None，既影响判据也丢失安全事件记录。例如 10m/s、ttc=0.8s、
-        # 静态余量 0.1s 时需看到 9m 以上的障碍。
+        # 静态余量 0.1s 时需看到 9m 以上的障碍。陈旧点云还要额外覆盖
+        # 延迟期间自车已行驶的距离，这样补偿后的有效 gap 才在扫描范围内。
         lidar_scan = max(
             cfg.front_obstacle_distance,
             min(cfg.max_ttc_distance,
                 speed * (cfg.ttc_threshold + cfg.static_ttc_margin)
-                + max(cfg.emergency_brake_distance, cfg.front_obstacle_distance)),
+                + max(cfg.emergency_brake_distance, cfg.front_obstacle_distance)
+                + speed * lidar_age_s),
         )
         # 雷达可回波远至 max_ttc_distance：必须按接近速度全量程扫描，
         # 否则 20m 外的高速接近目标（前车急刹）完全看不到。
@@ -662,6 +782,7 @@ class SafetyLayer:
         nearest_source = ''
         lidar_count = 0
         lidar_distance: float | None = None
+        lidar_raw_distance: float | None = None
         vehicle_like = False
         radar_speed_abs = 0.0
         radar_has_velocity = False
@@ -715,8 +836,14 @@ class SafetyLayer:
                     if count >= cfg.min_obstacle_points:
                         # 阈值统一按“前保险杠前 gap”解释；x 是 Actor 原点
                         # 起算的 ego 坐标，必须减掉前保险杠偏移。
-                        distance = float(
+                        lidar_raw_distance = float(
                             np.min(x[obstacle]) - cfg.min_forward_distance)
+                        distance = lidar_raw_distance
+                        if lidar_age_s > 0.0 and speed > 0.0:
+                            comp = float(speed) * lidar_age_s
+                            distance = max(0.0, distance - comp)
+                            self._last_delay_compensation = max(
+                                self._last_delay_compensation, comp)
                         lidar_distance = distance
                         point_count = count
                         lidar_count = count
@@ -738,6 +865,7 @@ class SafetyLayer:
         # 雷达不受 LiDAR 地面高度过滤影响：前向雷达本就只回波目标。
         radar_closing = 0.0
         radar_distance: float | None = None
+        radar_raw_distance: float | None = None
         radar_speed_known = False
         radar_dynamic = False
         if radar_points is not None and radar_points.shape[0] > 0:
@@ -772,8 +900,9 @@ class SafetyLayer:
                     if velocity is not None and velocity.size != filtered_rx.size:
                         velocity = None
                     nearest_local = int(np.argmin(filtered_rx))
-                    radar_distance = float(
+                    radar_raw_distance = float(
                         filtered_rx[nearest_local] - radar_base)
+                    radar_distance = radar_raw_distance
                     point_count += int(filtered_rx.size)
                     radar_has_velocity = velocity is not None and velocity.size > 0
                     if radar_has_velocity and 0 <= nearest_local < velocity.size:
@@ -799,6 +928,15 @@ class SafetyLayer:
                         radar_speed_abs = abs(excess)
                         radar_dynamic = (
                             radar_speed_abs >= cfg.dynamic_speed_epsilon)
+                    if radar_age_s > 0.0:
+                        comp_speed = max(
+                            float(speed),
+                            radar_closing if radar_speed_known else 0.0)
+                        if comp_speed > 0.0:
+                            comp = comp_speed * radar_age_s
+                            radar_distance = max(0.0, radar_distance - comp)
+                            self._last_delay_compensation = max(
+                                self._last_delay_compensation, comp)
                     if distance is None or radar_distance < distance:
                         distance = radar_distance
                         nearest_source = 'radar'
@@ -826,6 +964,8 @@ class SafetyLayer:
             kind = 'dynamic' if (vehicle_like or radar_dynamic) else 'static'
 
         self._last_obstacle_source = nearest_source
+        self._last_raw_distance = (
+            lidar_raw_distance if nearest_source == 'lidar' else radar_raw_distance)
         # 雷达-only 静态杂波抑制：真实静态障碍应由 LiDAR 点云确认。
         # 实测 S3/S6/S7/S1/S2/S8 中雷达在地面/路缘/金属护栏产生 1-100+
         # 点的静态回波（2.4-4.3m），仅凭雷达 TTC 会导致周期性 TTC 硬刹。
@@ -1088,6 +1228,10 @@ class SafetyLayer:
             'warnings': [],
             'speed': None,
             'obstacle_distance': None,
+            'obstacle_distance_raw': None,
+            'delay_compensation_m': 0.0,
+            'lidar_age_s': 0.0,
+            'radar_age_s': 0.0,
             'obstacle_points': 0,
             'ttc': None,
             'closing_speed': 0.0,

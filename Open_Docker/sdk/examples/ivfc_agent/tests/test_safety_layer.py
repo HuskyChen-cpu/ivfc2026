@@ -786,5 +786,93 @@ class TestSafetyLayerTuning(unittest.TestCase):
         self.assertIn('ttc_brake', layer.last_telemetry['reasons'])
 
 
+class TestSafetyLayerDelayCompensation(unittest.TestCase):
+    """news8 延迟观测补偿：只对 news8- 生效，其它 task_id 行为不变。"""
+
+    def setUp(self):
+        self._old_flag = os.environ.pop('IVFC_SAFETY_LAYER', None)
+
+    def tearDown(self):
+        os.environ.pop('IVFC_SAFETY_LAYER', None)
+        if self._old_flag is not None:
+            os.environ['IVFC_SAFETY_LAYER'] = self._old_flag
+
+    def test_lidar_age_shrinks_gap_and_triggers_brake(self):
+        layer = SafetyLayer()
+        age = 0.783
+        speed = 4.72
+        req = _request(
+            lidar_ego=_obstacle_points(6.0), simulation_time=10.0,
+            speed=speed, task_id='news8-0137-navigation',
+            lidar_age=age, front_age=age,
+            sensor_ages={'lidar': age, 'front': age},
+        )
+        control = layer(req, _proposed(), None)
+        _assert_legal(self, control)
+        self.assertEqual(control['brake'], 1.0)
+        self.assertEqual(layer.last_telemetry['reason'], 'ttc_brake')
+        comp = speed * age
+        self.assertAlmostEqual(layer.last_telemetry['delay_compensation_m'],
+                               comp, places=2)
+        self.assertAlmostEqual(layer.last_telemetry['obstacle_distance_raw'],
+                               6.0, places=2)
+        self.assertAlmostEqual(layer.last_telemetry['obstacle_distance'],
+                               6.0 - comp, places=2)
+        self.assertAlmostEqual(layer.last_telemetry['lidar_age_s'], age,
+                               places=3)
+
+        # 同一组数据在 S7/S1 下不启用延迟补偿，6m 远未到 TTC 阈值。
+        for task_id in ('S7-0057-navigation', 'S1-0032-navigation'):
+            plain = SafetyLayer()
+            req_other = dict(req, task_id=task_id)
+            control_other = plain(req_other, _proposed(), None)
+            self.assertEqual(control_other['brake'], 0.0)
+            self.assertFalse(plain.applied)
+            self.assertEqual(plain.last_telemetry['delay_compensation_m'], 0.0)
+            self.assertAlmostEqual(plain.last_telemetry['obstacle_distance'],
+                                   6.0, places=2)
+
+    def test_radar_age_compensation_uses_ego_motion(self):
+        layer = SafetyLayer()
+        age = 0.783
+        speed = 4.72
+        gap = 7.0
+        # 静态目标径向速度≈-speed；用 40 点避免雷达-only 静态杂波过滤。
+        radar_ego = np.tile(np.array(
+            [[EGO_FRONT_X + gap, 0.0, 1.0, -speed]], np.float32), (40, 1))
+        req = _request(
+            simulation_time=10.0, speed=speed, radar_ego=radar_ego,
+            task_id='news8-0137-navigation', radar_age=age,
+            sensor_ages={'radar_front': age},
+        )
+        control = layer(req, _proposed(), None)
+        self.assertEqual(control['brake'], 1.0)
+        self.assertEqual(layer.last_telemetry['reason'], 'ttc_brake')
+        self.assertAlmostEqual(layer.last_telemetry['delay_compensation_m'],
+                               speed * age, places=2)
+        self.assertAlmostEqual(layer.last_telemetry['obstacle_distance'],
+                               gap - speed * age, places=2)
+
+        plain = SafetyLayer()
+        control_other = plain(
+            dict(req, task_id='S7-0057-navigation'), _proposed(), None)
+        self.assertEqual(control_other['brake'], 0.0)
+        self.assertFalse(plain.applied)
+        self.assertAlmostEqual(plain.last_telemetry['obstacle_distance'],
+                               gap, places=2)
+
+    def test_raw_sensor_timestamp_fallback_for_news8(self):
+        layer = SafetyLayer()
+        req = _request(
+            lidar_ego=_obstacle_points(7.0), simulation_time=10.0,
+            speed=4.72, task_id='news8-0137-navigation',
+            sensors={'lidar': {'valid': True, 'timestamp': 10.0 - 0.783}},
+        )
+        control = layer(req, _proposed(), None)
+        self.assertEqual(control['brake'], 1.0)
+        self.assertAlmostEqual(layer.last_telemetry['lidar_age_s'], 0.783,
+                               places=3)
+
+
 if __name__ == '__main__':
     unittest.main()

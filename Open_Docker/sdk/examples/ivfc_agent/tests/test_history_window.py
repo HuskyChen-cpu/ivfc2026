@@ -138,6 +138,60 @@ class TestWarmupDegradation(unittest.TestCase):
         self.assertEqual(step['history_indices'], [0, 0, 0, 0])
         self.assertTrue(step['telemetry']['history_degraded'])
 
+    def test_runtime_skips_duplicate_stale_front_frames(self):
+        """丢帧重放的旧 front 包不得重复写入 4 帧历史缓冲。"""
+        if _HERE not in sys.path:
+            sys.path.insert(0, _HERE)
+        from test_runtime_fake import _reset_request, _step_request  # noqa: E402
+        from ivfc_agent.runtime import DrivingAgent  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                'IVFC_BACKEND': 'rule', 'IVFC_LOG_DIR': tmp,
+                'IVFC_WARMUP_STEPS': '0', 'IVFC_MODEL_PERIOD_STEPS': '1',
+                'IVFC_PRINT_EVERY_N': '1000',
+            }
+            with mock.patch.dict(os.environ, env):
+                agent = DrivingAgent()
+                agent.reset(_reset_request('history-dup'))
+                task = {'task_id': 'news8-0137-navigation',
+                        'instruction': 'follow the route'}
+                first = _step_request(1)
+                first['task'] = task
+                agent.run_step(first)
+                count = len(agent.buffer)
+                self.assertEqual(count, 1)
+
+                # frame 2 重复投递 frame 1 的旧 front 包（stale=1）。
+                dup = _step_request(2)
+                dup['task'] = task
+                dup['sensors']['front'].update({
+                    'frame_id': 1, 'timestamp': 0.05, 'stale': 1,
+                    'delivery_frame_id': 2, 'delivery_timestamp': 0.10})
+                agent.run_step(dup)
+                self.assertEqual(len(agent.buffer), count)
+                self.assertEqual(agent._history_skipped_frames, 1)
+
+                # 延迟但前进的新帧（frame 2）仍应进入历史，不能冻结窗口。
+                delayed_new = _step_request(3)
+                delayed_new['task'] = task
+                delayed_new['sensors']['front'].update({
+                    'frame_id': 2, 'timestamp': 0.10, 'stale': 1,
+                    'delivery_frame_id': 3, 'delivery_timestamp': 0.15})
+                agent.run_step(delayed_new)
+                self.assertEqual(len(agent.buffer), count + 1)
+
+                # 再次回退到旧 frame 2 也要跳过。
+                older = _step_request(4)
+                older['task'] = task
+                older['sensors']['front'].update({
+                    'frame_id': 2, 'timestamp': 0.10, 'stale': 1,
+                    'delivery_frame_id': 4, 'delivery_timestamp': 0.20})
+                agent.run_step(older)
+                self.assertEqual(len(agent.buffer), count + 1)
+                self.assertEqual(agent._history_skipped_frames, 2)
+                agent.close()
+
 
 class TestConfigOverride(unittest.TestCase):
     """默认值对齐训练，env 可回退旧行为。"""

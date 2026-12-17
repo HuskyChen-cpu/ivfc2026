@@ -26,6 +26,8 @@ class SensorSample:
     valid: bool
     frame_id: int
     timestamp: float
+    age: float = 0.0
+    stale: bool = False
 
 
 @dataclass

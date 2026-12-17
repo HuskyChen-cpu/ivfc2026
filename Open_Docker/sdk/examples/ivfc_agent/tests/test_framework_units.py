@@ -109,6 +109,62 @@ class TestSensors(unittest.TestCase):
         obs = decode_observation(req, registry, _settings())
         self.assertNotIn('front', obs.cameras)
 
+    def test_stale_sample_age_and_flag_are_decoded(self):
+        registry = SensorRegistry([
+            {'id': 'front', 'type': 'sensor.camera.rgb'},
+            {'id': 'lidar', 'type': 'sensor.lidar.ray_cast'},
+            {'id': 'radar_front', 'type': 'sensor.radar.ray_cast'},
+            {'id': 'speed', 'type': 'sensor.speedometer'},
+        ])
+
+        class S:
+            camera_ids = ('front',)
+            radar_ids = ('radar_front',)
+            max_sensor_age = 0.5
+            max_gps_age = 1.0
+            model_image_size = (512, 256)
+
+        now = 10.0
+        age = 0.783
+        bgra = np.zeros((32, 32, 4), np.uint8)
+        bgra[..., 2] = 30
+        bgra[..., 3] = 255
+        lidar = np.tile(np.array([[8.0, 0.0, 1.0, 0.5]], np.float32), (8, 1))
+        radar = np.array([[9.0, 0.0, 0.0, -4.72]], np.float32)
+        delayed = {
+            'valid': True, 'frame_id': 184, 'timestamp': now - age,
+            'stale': 1, 'delivery_frame_id': 200, 'delivery_timestamp': now,
+        }
+        req = {
+            'simulation_time': now, 'frame_id': 200,
+            'sensors': {
+                'front': dict(delayed, data=bgra),
+                'lidar': dict(delayed, data=lidar),
+                'radar_front': dict(delayed, data=radar),
+                'speed': {'data': np.array([4.72]), 'valid': True,
+                          'frame_id': 200, 'timestamp': now},
+            },
+        }
+        obs = decode_observation(req, registry, S())
+        self.assertTrue(obs.stale)
+        self.assertTrue(obs.lidar_valid)
+        self.assertIn('front', obs.cameras)
+        self.assertIn('radar_front', obs.radars)
+        for sid in ('front', 'lidar', 'radar_front'):
+            sample = obs.sensor_samples[sid]
+            self.assertTrue(sample.valid)
+            self.assertTrue(sample.stale)
+            self.assertAlmostEqual(sample.age, age, places=3)
+        self.assertFalse(obs.sensor_samples['speed'].stale)
+        self.assertAlmostEqual(obs.sensor_samples['speed'].age, 0.0, places=6)
+
+        # timestamp 缺失时用 delivery_frame_id - frame_id 推算年龄。
+        req['sensors']['lidar'].pop('timestamp')
+        obs2 = decode_observation(req, registry, S())
+        self.assertAlmostEqual(
+            obs2.sensor_samples['lidar'].age, 16 * 0.05, places=3)
+        self.assertTrue(obs2.sensor_samples['lidar'].stale)
+
     def test_resize(self):
         out = resize_rgb(np.zeros((100, 200, 3), np.uint8), (512, 256))
         self.assertEqual(out.shape, (256, 512, 3))

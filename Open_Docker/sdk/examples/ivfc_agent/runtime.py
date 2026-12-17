@@ -61,6 +61,8 @@ def _sample_summary(sample) -> dict[str, Any]:
         'valid': bool(sample.valid),
         'frame_id': int(sample.frame_id),
         'timestamp': float(sample.timestamp),
+        'age': round(float(getattr(sample, 'age', 0.0) or 0.0), 4),
+        'stale': bool(getattr(sample, 'stale', False)),
         'dtype': str(data.dtype) if isinstance(data, np.ndarray) else None,
         'shape': list(data.shape) if isinstance(data, np.ndarray) else None,
     }
@@ -210,6 +212,9 @@ class DrivingAgent:
         self._history_seeded = False
         self._history_degraded = False
         self._history_indices: tuple[int, ...] = ()
+        self._last_history_cam_fid = None
+        self._last_history_cam_ts = None
+        self._history_skipped_frames = 0
         self._error_count = 0
         self.logger = None
         self.backend = None
@@ -317,6 +322,9 @@ class DrivingAgent:
         self._history_seeded = False
         self._history_degraded = False
         self._history_indices = ()
+        self._last_history_cam_fid = None
+        self._last_history_cam_ts = None
+        self._history_skipped_frames = 0
         self._error_count = 0
         self._last_task_snapshot = None
         self._task_change_count = 0
@@ -1518,6 +1526,7 @@ class DrivingAgent:
                 # 前雷达必须用 ego 系点（应用 RADAR_FRONT 的 +2.0184m 安装偏移）；
                 # 直接读 raw depth 会把 AEB 距离低估约 2m。
                 radar_ego = None
+                front_radar_id = None
                 try:
                     for rid in self.registry.radar_ids:
                         if 'front' not in str(rid).lower():
@@ -1526,11 +1535,30 @@ class DrivingAgent:
                         spec = self.registry.specs.get(rid)
                         if radar is not None and spec is not None:
                             radar_ego = self.radar_builder.radar_to_ego(radar, spec)
+                            front_radar_id = rid
                             break
                 except Exception:
                     radar_ego = None
                 if radar_ego is not None:
                     safety_request['radar_ego'] = radar_ego
+                sensor_ages = {}
+                for sid, sample in (obs.sensor_samples or {}).items():
+                    if getattr(sample, 'valid', False):
+                        sensor_ages[str(sid)] = float(
+                            getattr(sample, 'age', 0.0) or 0.0)
+                is_news8 = bool(
+                    self.task_id.lower().startswith('news8-')
+                    or str(getattr(self, 'case_id', '') or '').lower().startswith(
+                        'news8-'))
+                safety_request['sensor_ages'] = sensor_ages
+                safety_request['lidar_age'] = (
+                    sensor_ages.get(self.registry.lidar_id)
+                    if self.registry.lidar_id else None)
+                safety_request['radar_age'] = (
+                    sensor_ages.get(front_radar_id) if front_radar_id else None)
+                safety_request['front_age'] = sensor_ages.get('front')
+                safety_request['task_id'] = self.task_id
+                safety_request['sensor_delay_compensation'] = is_news8
                 safety_request['gps_valid'] = bool(
                     getattr(obs, 'gps_valid', False))
                 safety_request['gps_age'] = self._gps_age_seconds(obs, now_s)
@@ -1833,7 +1861,28 @@ class DrivingAgent:
                     frame_id=fid, simulation_time=ts, dt=self.dt,
                     cameras={'front': rgb},
                 ))
+                if int(fid) > 0:
+                    self._last_history_cam_fid = int(fid)
+                self._last_history_cam_ts = float(ts)
             self._history_seeded = True
+        # 丢帧重放会重复投递旧 front 包（frame_id/timestamp 回退或重复）；
+        # 跳过重复帧，避免 stride=10 的历史窗口被同一旧帧占满。
+        front = (obs.sensor_samples.get('front')
+                 if isinstance(getattr(obs, 'sensor_samples', None), dict) else None)
+        if front is not None and bool(getattr(front, 'valid', False)):
+            fid = int(getattr(front, 'frame_id', 0) or 0)
+            ts = float(getattr(front, 'timestamp', 0.0) or 0.0)
+            stale = bool(getattr(front, 'stale', False))
+            dup_fid = (self._last_history_cam_fid is not None
+                       and fid > 0 and fid <= self._last_history_cam_fid)
+            dup_ts = (stale and self._last_history_cam_ts is not None
+                      and ts <= self._last_history_cam_ts + 1e-6)
+            if dup_fid or dup_ts:
+                self._history_skipped_frames += 1
+                return
+            if fid > 0:
+                self._last_history_cam_fid = fid
+            self._last_history_cam_ts = ts
         self.buffer.push(obs)
 
     def _avoid_static_targets(self, target, next_target):
@@ -2118,6 +2167,7 @@ class DrivingAgent:
             # warmup 期官方 history 不足训练 4 帧时显式标记，未重复填帧。
             'history_degraded': bool(self._history_degraded),
             'history_indices': list(self._history_indices),
+            'history_skipped_frames': int(self._history_skipped_frames),
             'stale': bool(obs.stale),
             'ego': {
                 'x': float(ego.x), 'y': float(ego.y), 'z': float(ego.z),

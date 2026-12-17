@@ -247,15 +247,32 @@ def decode_observation(
             obs.sensor_samples[sid] = SensorSample(sid, kind, None, False, frame_id, sim_time)
             return None
         valid = bool(_sample_field(sample, 'valid', False))
-        stamp = float(_sample_field(sample, 'timestamp', sim_time) or 0.0)
         sfid = int(_sample_field(sample, 'frame_id', frame_id) or 0)
+        stamp_raw = _sample_field(sample, 'timestamp', None)
+        if stamp_raw is None:
+            # 回退：用 delivery_frame_id 与源 frame_id 的差推算延迟。
+            stamp = float(sim_time)
+            delivery_fid = _sample_field(sample, 'delivery_frame_id', None)
+            if delivery_fid is not None and sfid > 0:
+                try:
+                    age_frames = max(0, int(delivery_fid) - sfid)
+                    stamp = float(sim_time) - age_frames * DEFAULT_DT
+                except (TypeError, ValueError):
+                    pass
+        else:
+            stamp = float(stamp_raw or 0.0)
+        age = max(0.0, float(sim_time) - stamp)
+        flagged_stale = bool(_sample_field(sample, 'stale', False))
+        sample_stale = flagged_stale or age > max_age
         data = _sample_field(sample, 'data', None)
         if not valid or data is None:
-            obs.sensor_samples[sid] = SensorSample(sid, kind, None, False, sfid, stamp)
+            obs.sensor_samples[sid] = SensorSample(
+                sid, kind, None, False, sfid, stamp, age, sample_stale)
             return None
-        if sim_time - stamp > max_age:
+        if sample_stale:
             obs.stale = True
-        obs.sensor_samples[sid] = SensorSample(sid, kind, data, True, sfid, stamp)
+        obs.sensor_samples[sid] = SensorSample(
+            sid, kind, data, True, sfid, stamp, age, sample_stale)
         return data
 
     # 相机：BGRA -> RGB，front 保留全分辨率。
