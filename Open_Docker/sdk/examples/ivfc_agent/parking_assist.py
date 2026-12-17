@@ -303,26 +303,39 @@ class ParkingAssist:
                     out['hand_brake'] = False
                     reason = 'parked'
                 else:
-                    if actor_distance <= 2.6:
-                        # Terminal parallel-bay alignment: aim directly at
-                        # the bay centre in the body frame and kill yaw error.
-                        by = (ex * math.cos(yaw) + ey * math.sin(yaw))
-                        bx = (-ex * math.sin(yaw) + ey * math.cos(yaw))
-                        bearing = math.atan2(bx, max(0.20, by))
-                        steer = 1.15 * bearing + 1.25 * yaw_err
-                        steer = max(-0.6, min(0.6, steer))
-                    elif (route_steer is not None
-                            and math.isfinite(float(route_steer))):
-                        steer = float(route_steer)
+                    if along_bay <= 0.0:
+                        # Overshot the bay centre: stop instead of driving
+                        # away (a pursuit bearing would treat the target
+                        # behind as ahead and accelerate around the loop).
+                        steer = 0.0
+                        desired = 0.0
                     else:
-                        steer = float(control.get('steer', 0.0) or 0.0)
+                        if actor_distance <= 0.9:
+                            # Final parallel-bay alignment near the centre:
+                            # aim directly at the bay centre and kill yaw.
+                            by = (ex * math.cos(yaw) + ey * math.sin(yaw))
+                            bx = (-ex * math.sin(yaw) + ey * math.cos(yaw))
+                            bearing = math.atan2(bx, max(0.20, by))
+                            steer = 1.15 * bearing + 1.25 * yaw_err
+                            steer = max(-0.6, min(0.6, steer))
+                        elif (route_steer is not None
+                              and math.isfinite(float(route_steer))):
+                            # Keep following the rebuilt route's straight
+                            # final section while merging; switching to
+                            # direct pursuit too early fights the heading.
+                            steer = float(route_steer)
+                        else:
+                            steer = float(control.get('steer', 0.0) or 0.0)
+                        # Taper by remaining along-bay distance (earlier
+                        # than 2-D distance) and cap speed when yaw error is
+                        # large so heading can converge before the window.
+                        yaw_allow = (
+                            1.9 if abs(yaw_err) <= math.radians(2.5)
+                            else max(0.35, 1.9 - 3.0 * abs(yaw_err)))
+                        desired = min(
+                            1.9, yaw_allow,
+                            max(0.22, 0.65 * math.sqrt(along_bay)))
                     out['steer'] = max(-0.8, min(0.8, steer))
-                    # Cruise down the open lane at a useful speed, then
-                    # taper smoothly for the parallel merge/stop.  Use a
-                    # hysteresis + smoothed low-speed controller to avoid
-                    # throttle/brake bang-bang and hard longitudinal pulses.
-                    desired = min(1.9, max(0.22,
-                                           0.42 * (actor_distance - 0.45)))
                     thr, brk = self._smooth_speed(
                         speed, desired,
                         lambda v, d: (0.14 + 0.055 * d
@@ -331,12 +344,11 @@ class ParkingAssist:
                     throttle = max(0.0, min(0.45, thr))
                     brake = max(0.0, min(1.0, brk))
                     # CARLA's MKZ has a low-throttle deadband (~0.18 keeps
-                    # it at 0.03 m/s), which triggers ParkingEscape after
-                    # 15 s and leaves the bay approach unaligned.  While the
-                    # bay centre is still ahead, keep enough torque to close
-                    # the last metres briskly; the tight inside condition
-                    # then applies full brake.
+                    # it at 0.03 m/s).  Only add torque above it at very low
+                    # speed while the bay is still ahead; applying this at
+                    # speed pins throttle and prevents slowing for the stop.
                     if (brake <= 0.0 and throttle > 0.0
+                            and speed < 0.25
                             and actor_distance < 3.2
                             and along_bay > 0.25
                             and actor_distance > 0.30):

@@ -15,6 +15,33 @@ def _task(x, y, kind='park_at_destination'):
     return {'type': kind, 'destination': {'x': x, 'y': y, 'z': 0.0}}
 
 
+_GNSS_OFFSET_M = 1.3936
+
+
+def _bay_pose(along_bay, cross_bay=0.0, yaw_err=0.0):
+    """Pose for dest (0, 0), target_yaw 0 with bay-frame errors."""
+    yaw = -yaw_err
+    ax, ay = -along_bay, -cross_bay
+    return (ax - _GNSS_OFFSET_M * math.cos(yaw),
+            ay - _GNSS_OFFSET_M * math.sin(yaw),
+            yaw)
+
+
+def _kinematic_step(speed, control, dt=0.05):
+    """Simple MKZ-like longitudinal model for unit simulations."""
+    throttle = float(control.get('throttle', 0.0) or 0.0)
+    brake = float(control.get('brake', 0.0) or 0.0)
+    if brake > 0.0:
+        accel = -min(4.0, 0.6 + 3.0 * brake)
+    elif throttle > 0.17:
+        accel = ((0.61 + 3.0 * (throttle - 0.18))
+                 - (0.6 + 0.35 * speed))
+    else:
+        accel = -(0.6 + 0.35 * speed)
+    next_speed = max(0.0, speed + accel * dt)
+    return next_speed, 0.5 * (speed + next_speed) * dt
+
+
 class TestParkingAssist(unittest.TestCase):
     def test_disabled_passthrough(self):
         assist = ParkingAssist(ParkingConfig(enabled=False))
@@ -150,6 +177,115 @@ class TestParkingAssist(unittest.TestCase):
         self.assertEqual(out.get('throttle'), 0.0)
         self.assertEqual(out['brake'], 1.0)
         self.assertEqual(out['throttle'], 0.0)
+
+    def test_route_follow_coast_does_not_pin_low_speed_throttle(self):
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        task = _task(0.0, 0.0)
+        # Warm up a drive frame with the bay 2 m ahead so the low-speed
+        # deadband floor would previously force throttle to 0.32.
+        out = assist.apply(_control(), task, _bay_pose(2.0), 0.0, 0.0,
+                           route_follow=True, route_steer=0.0, dt=0.05)
+        self.assertGreater(out['throttle'], 0.2)
+        # At 1.2 m/s the desired speed (~0.9 m/s) puts the controller in
+        # coast; the deadband floor must not pin throttle at 0.32.
+        out = assist.apply(_control(), task, _bay_pose(2.0), 0.0, 1.2,
+                           route_follow=True, route_steer=0.0, dt=0.05)
+        self.assertEqual(out['brake'], 0.0)
+        self.assertLess(out['throttle'], 0.2)
+        for _ in range(20):
+            out = assist.apply(_control(), task, _bay_pose(2.0), 0.0, 1.2,
+                               route_follow=True, route_steer=0.0, dt=0.05)
+        self.assertLess(out['throttle'], 0.01)
+
+    def test_route_follow_high_speed_close_approach_stops_in_window(self):
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        task = _task(0.0, 0.0)
+        along, speed = 1.5, 1.2
+        dt = 0.05
+        parked = False
+        trace = []
+        for _ in range(400):
+            out = assist.apply(_control(), task, _bay_pose(along), 0.0,
+                               speed, route_follow=True, route_steer=0.0,
+                               dt=dt)
+            reason = assist.last_telemetry.get('reason')
+            trace.append((along, out))
+            if reason == 'parked':
+                parked = True
+                self.assertEqual(out['throttle'], 0.0)
+                self.assertEqual(out['brake'], 1.0)
+            speed, travelled = _kinematic_step(speed, out, dt)
+            along -= travelled
+            if parked and speed <= 1e-4:
+                break
+        self.assertTrue(parked)
+        self.assertLessEqual(abs(along), 0.22)
+        for sample_along, sample_out in trace:
+            if sample_along < -0.05:
+                self.assertEqual(sample_out['throttle'], 0.0)
+                self.assertGreater(sample_out['brake'], 0.0)
+
+    def test_route_follow_close_approach_with_yaw_error_stops_centered(self):
+        # Even when yaw error keeps the car from parking, it must stop at
+        # the bay centre rather than driving past it and circling away.
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        task = _task(0.0, 0.0)
+        along, speed = 1.5, 1.2
+        dt = 0.05
+        yaw_err = math.radians(6.8)
+        min_along = along
+        out = None
+        for _ in range(300):
+            out = assist.apply(
+                _control(), task,
+                _bay_pose(along, yaw_err=yaw_err), 0.0, speed,
+                route_follow=True, route_steer=0.0, dt=dt)
+            speed, travelled = _kinematic_step(speed, out, dt)
+            along -= travelled
+            min_along = min(min_along, along)
+        self.assertGreaterEqual(min_along, -0.05)
+        self.assertLessEqual(abs(along), 0.22)
+        self.assertLess(speed, 0.02)
+        self.assertEqual(out['throttle'], 0.0)
+        self.assertGreater(out['brake'], 0.0)
+
+    def test_route_follow_overshoot_brakes_instead_of_driving_away(self):
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        task = _task(0.0, 0.0)
+        out = assist.apply(_control(), task, _bay_pose(-0.6), 0.0, 0.6,
+                           route_follow=True, route_steer=0.3, dt=0.05)
+        self.assertEqual(assist.last_telemetry.get('reason'),
+                         'route_approach')
+        self.assertEqual(out['throttle'], 0.0)
+        self.assertGreater(out['brake'], 0.0)
+        self.assertEqual(out['steer'], 0.0)
+        for _ in range(20):
+            out = assist.apply(_control(), task, _bay_pose(-0.6), 0.0,
+                               0.6, route_follow=True, route_steer=0.3,
+                               dt=0.05)
+        self.assertEqual(out['throttle'], 0.0)
+        self.assertGreater(out['brake'], 0.2)
+
+    def test_route_follow_keeps_route_steer_until_terminal_window(self):
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        task = _task(0.0, 0.0)
+        # ~1.55 m from the bay centre: still follow the rebuilt route.
+        out = assist.apply(_control(), task, _bay_pose(1.5, 0.4), 0.0, 0.5,
+                           route_follow=True, route_steer=0.33, dt=0.05)
+        self.assertAlmostEqual(out['steer'], 0.33)
+        # ~0.58 m out: terminal direct bay-centre alignment takes over.
+        out = assist.apply(_control(), task, _bay_pose(0.5, 0.3), 0.0, 0.2,
+                           route_follow=True, route_steer=0.33, dt=0.05)
+        self.assertNotAlmostEqual(out['steer'], 0.33)
+
+    def test_route_follow_tight_window_full_stop_contract(self):
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        pose = _bay_pose(0.20, 0.09, yaw_err=math.radians(2.2))
+        out = assist.apply(_control(), _task(0.0, 0.0), pose, 0.0, 0.15,
+                           route_follow=True, route_steer=0.0, dt=0.05)
+        self.assertEqual(assist.last_telemetry.get('reason'), 'parked')
+        self.assertEqual(out, {'throttle': 0.0, 'brake': 1.0, 'steer': 0.0,
+                               'reverse': False, 'hand_brake': False})
 
 
 if __name__ == '__main__':
