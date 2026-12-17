@@ -308,17 +308,23 @@ class ParkingAssist:
                 if (not inside and self._align_phase == 0
                         and abs(float(speed)) < 0.25
                         and along_bay <= -0.10
-                        and abs(cross_bay) <= 0.12
-                        and abs(yaw_err) <= math.radians(8.0)):
+                        and abs(cross_bay) <= 0.16
+                        and abs(yaw_err) <= math.radians(12.0)):
                     self._align_phase = 1
                     self._align_steps = 0
                 if not inside and self._align_phase == 1:
                     step = int(self._align_steps) + 1
-                    if along_bay > 0.28 or step > 240:
+                    if along_bay > 0.28 or step > 260:
                         self._align_phase = 0
                     else:
                         self._align_steps = step
-                        steer = max(-0.35, min(0.35, -1.2 * yaw_err))
+                        # Reverse line-following: aim the reverse motion back
+                        # onto the bay axis while driving yaw to the bay yaw.
+                        # In bay frame yaw_rel = -yaw_err and actor lateral
+                        # offset = -cross_bay, so yaw_des = k*cross_bay.
+                        steer = max(
+                            -0.55, min(0.55,
+                                       4.0 * (3.0 * cross_bay - yaw_err)))
                         spd_mag = abs(float(speed))
                         out['throttle'] = (
                             0.32 if spd_mag < 0.30 else 0.0)
