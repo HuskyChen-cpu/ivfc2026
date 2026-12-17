@@ -352,10 +352,11 @@ class ConstructionDetour:
         profile_progress = profile is not None and route_s_val is not None
         if profile_progress:
             base_target, work_start, work_end, return_end = profile
-            # Keep clearance margin to the barrier row (>=0.3 m) while
-            # staying well inside the guidance acceptance band (±0.25 m).
+            # Bias toward the outer edge of the guidance acceptance band
+            # (±0.25 m): +0.18 leaves 0.07 m tracking headroom and raises
+            # barrier/cones AABB clearance versus the nominal offset.
             if abs(base_target) > 1e-6:
-                base_target = base_target + math.copysign(0.12, base_target)
+                base_target = base_target + math.copysign(0.18, base_target)
             if route_s_val >= return_end + 1.0:
                 self._active = False
                 self._s5_done = True

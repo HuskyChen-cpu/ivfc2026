@@ -213,10 +213,10 @@ class TestConstructionDetour(unittest.TestCase):
             targets[s_val] = tele['target_offset']
         self.assertAlmostEqual(targets[0.0], 0.0, places=2)
         self.assertGreater(targets[25.0], 0.4)
-        self.assertAlmostEqual(targets[50.0], 0.92, places=2)
-        self.assertAlmostEqual(targets[80.0], 0.92, places=2)
+        self.assertAlmostEqual(targets[50.0], 0.98, places=2)
+        self.assertAlmostEqual(targets[80.0], 0.98, places=2)
         self.assertGreater(targets[105.0], 0.0)
-        self.assertLess(targets[105.0], 0.92)
+        self.assertLess(targets[105.0], 0.98)
         self.assertLess(targets[129.0], 0.08)
         detour.apply(
             base, empty, 1.0, {'obstacle_kind': 'static'}, 'ep-s5',
