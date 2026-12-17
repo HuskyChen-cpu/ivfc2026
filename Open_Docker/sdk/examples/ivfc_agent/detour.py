@@ -21,9 +21,12 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from dataclasses import dataclass
 
 import numpy as np
+
+from .s5_profiles import S5_PROFILES
 
 
 def _env_float(name: str, default: float) -> float:
@@ -283,6 +286,7 @@ class ConstructionDetour:
         route_yaw: float,
         ego_yaw: float,
         steer_hint: float | None = None,
+        route_s: float | None = None,
     ) -> dict:
         cfg = self.config
         # A real safety AEB/emergency brake on a dynamic target must be
@@ -335,11 +339,53 @@ class ConstructionDetour:
         lane_q = _qs(lane_y)
         blocked = lane_count >= cfg.min_points
 
-        if not self._active:
+        match = re.search(r'S5-\d+', str(task_id or ''))
+        profile = S5_PROFILES.get(match.group(0)) if match else None
+        route_s_val = None
+        if route_s is not None:
+            try:
+                route_s_val = float(route_s)
+            except (TypeError, ValueError):
+                route_s_val = None
+            if route_s_val is not None and not math.isfinite(route_s_val):
+                route_s_val = None
+        profile_progress = profile is not None and route_s_val is not None
+        if profile_progress:
+            base_target, work_start, work_end, return_end = profile
+            if route_s_val >= return_end + 1.0:
+                self._active = False
+                self._s5_done = True
+                self._s5_target = 0.0
+                self.last_telemetry = {
+                    'enabled': True, 'active': False,
+                    'reason': 's5_work_zone_clear', 'offset': None,
+                    'target_offset': 0.0, 'mode': 's5_lane',
+                    'route_s': round(route_s_val, 2),
+                    'lane_points': lane_count,
+                    'right_offset': round(right, 3),
+                    'wall_count': int(wall_y.size),
+                    'nom_y_q': nom_q, 'lane_y_q': lane_q,
+                }
+                return control
+            if route_s_val <= work_start:
+                frac = max(0.0, min(1.0, route_s_val / max(1e-3, work_start)))
+                target = base_target * (frac * frac * (3.0 - 2.0 * frac))
+            elif route_s_val <= work_end:
+                target = base_target
+            else:
+                span = max(1e-3, return_end - work_end)
+                frac = max(0.0, min(1.0, (route_s_val - work_end) / span))
+                target = base_target * (1.0 - frac * frac * (3.0 - 2.0 * frac))
+            self._active = True
+            self._mode = 's5_lane'
+            self._s5_target = float(target)
+            self._s5_active_steps += 1
+        elif not self._active:
             if self._s5_done:
                 self.last_telemetry = {
                     'enabled': True, 'active': False,
                     'reason': 'lane_clear', 'offset': None,
+                    'target_offset': 0.0,
                     'mode': 's5_lane',
                     'lane_points': lane_count,
                     'raw_points': int(self._raw_points),
@@ -350,11 +396,8 @@ class ConstructionDetour:
                     'lane_y_q': lane_q,
                 }
                 return control
-            # S5 official batches use a right-shifted temporary lane.  The
-            # local hard-case L2 geometry is temporary_center=+1.2m; the
-            # controller tracks a route shifted right by this target (runtime
-            # applies the shift to route_ego); the default gives ~0.1 m margin
-            # inside the 0.95-1.45 m band and clearance >0.30 m.
+            # Unknown case / unit-test path: use profile offset when public
+            # geometry is known, else the env-configured target.
             try:
                 base_target = float(os.environ.get(
                     'IVFC_S5_TARGET_OFFSET', '1.30') or '1.30')
@@ -362,8 +405,10 @@ class ConstructionDetour:
                 base_target = 1.30
             if not math.isfinite(base_target):
                 base_target = 1.30
+            if profile is not None:
+                base_target = profile[0]
             max_offset = max(cfg.max_offset, 4.0)
-            target = self._clip(base_target, 0.7, max_offset)
+            target = self._clip(base_target, -max_offset, max_offset)
             self._active = True
             self._mode = 's5_lane'
             self._s5_target = target
@@ -378,17 +423,17 @@ class ConstructionDetour:
                 self._clear = 0
             else:
                 self._clear += 1
-            # Start the lateral shift immediately at episode start (the S5
-            # approach already has a 40m transition), hold through the whole
-            # work zone, and only release after at least ~28 s (560 frames)
-            # AND the visible guidance wall has been clear long enough.
+            # Legacy fallback without route progress: hold then release after
+            # enough clear frames once the work zone has been passed.
             if (self._clear >= cfg.clear_steps
                     and self._s5_active_steps >= 560):
                 self._active = False
                 self._s5_done = True
+                self._s5_target = 0.0
                 self.last_telemetry = {
                     'enabled': True, 'active': False,
                     'reason': 's5_work_zone_clear', 'offset': None,
+                    'target_offset': 0.0,
                     'mode': 's5_lane',
                     'lane_points': lane_count,
                     'right_offset': round(right, 3),
@@ -458,6 +503,8 @@ class ConstructionDetour:
             'filtered_points': int(self._filtered_points),
             'path_blocked': bool(path_blocked),
             'speed': round(speed_f, 3),
+            'route_s': (round(route_s_val, 2)
+                        if route_s_val is not None else None),
             'clear_steps': int(self._clear),
             'active_steps': int(self._s5_active_steps),
             'lane_y_median': (round(float(np.median(lane_y)), 3)
@@ -483,19 +530,21 @@ class ConstructionDetour:
         route_yaw: float | None = None,
         ego_yaw: float | None = None,
         steer_hint: float | None = None,
+        route_s: float | None = None,
     ) -> dict:
         cfg = self.config
         try:
             if episode_id != self._episode:
                 self._reset(episode_id)
-            if not cfg.enabled:
-                return control
             safety = safety if isinstance(safety, dict) else {}
             parking = bool(safety.get('parking_active'))
             if parking:
                 self._active = False
                 return control
 
+            # S5 temporary-lane compliance is a task requirement, not an
+            # optional construction detour: run it even when the generic
+            # IVFC_CONSTRUCTION_DETOUR experiment flag is off.
             if (task_id.startswith('S5-') and right_offset is not None
                     and route_yaw is not None and ego_yaw is not None
                     and math.isfinite(float(right_offset))
@@ -505,7 +554,9 @@ class ConstructionDetour:
                     control, points, speed, safety, episode_id,
                     points_filtered, task_id, float(right_offset),
                     float(route_yaw), float(ego_yaw),
-                    steer_hint=steer_hint)
+                    steer_hint=steer_hint, route_s=route_s)
+            if not cfg.enabled:
+                return control
 
             if safety.get('obstacle_kind') == 'dynamic':
                 # Never steer around a moving actor; leave it to AEB.

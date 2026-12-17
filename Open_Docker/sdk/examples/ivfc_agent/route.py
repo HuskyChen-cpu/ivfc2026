@@ -263,7 +263,7 @@ class RouteTracker:
         dest_z: float,
         ego_x: float,
         ego_y: float,
-        stop_margin_m: float = 0.35,
+        stop_margin_m: float = 0.0,
         straight_overshoot_m: float = 2.5,
         gps_offset_m: float = 0.0,
         step_m: float = 0.5,

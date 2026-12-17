@@ -18,20 +18,22 @@ import numpy as np
 @dataclass
 class S4EvidenceConfig:
     enabled: bool = True
-    min_orange_pixels: int = 100
-    min_band_width_px: int = 120
-    max_band_height_px: int = 40
-    roi_top: float = 0.515
-    roi_bottom: float = 0.595
-    roi_left: float = 0.365
-    roi_right: float = 0.670
+    min_orange_pixels: int = 80
+    min_band_width_px: int = 100
+    max_band_height_px: int = 140
+    # Broaden the road-ahead ROI so different camera pitches / road slopes
+    # and foggy, overcast or heavy-rain barrier renderings still land inside.
+    roi_top: float = 0.44
+    roi_bottom: float = 0.68
+    roi_left: float = 0.24
+    roi_right: float = 0.78
     # RGB warm/orange barrier mask thresholds (covers light tan/terracotta
-    # streetbarrier faces under clear/overcast daylight).
-    min_r: int = 115
-    min_r_minus_b: int = 35
-    min_r_minus_g: int = 8
+    # streetbarrier faces under clear/overcast/fog/rain daylight).
+    min_r: int = 90
+    min_r_minus_b: int = 18
+    min_r_minus_g: int = 2
     # contiguous horizontal run may tolerate small gaps (fence/pole pixels)
-    max_run_gap_px: int = 4
+    max_run_gap_px: int = 5
     confirm_frames: int = 3
 
 
@@ -152,3 +154,57 @@ class S4ClosureDetector:
 
 
 __all__ = ['S4EvidenceConfig', 'S4ClosureDetector']
+
+
+def lidar_closure_row_distance(lidar_ego: Any, *,
+                               min_points: int = 16,
+                               min_width_m: float = 3.2,
+                               min_range_m: float = 5.0,
+                               max_range_m: float = 52.0) -> float | None:
+    """Return forward ego-x of a full-width static row in LiDAR points.
+
+    S4 closures are rows of street barriers spanning the whole road.  The
+    camera detector can miss them under fog/rain or unusual pitch; the LiDAR
+    row is a geometric fallback: many elevated points concentrated in a thin
+    longitudinal slab while spanning laterally across the ego corridor.
+    """
+    try:
+        arr = np.asarray(lidar_ego, dtype=np.float64)
+    except (TypeError, ValueError):
+        return None
+    if arr.ndim != 2 or arr.shape[0] < min_points or arr.shape[1] < 3:
+        return None
+    arr = arr[np.isfinite(arr[:, :3]).all(axis=1)]
+    if arr.shape[0] < min_points:
+        return None
+    x, y, z = arr[:, 0], arr[:, 1], arr[:, 2]
+    near = (x > 2.4) & (x < 60.0) & (np.abs(y) < 8.0)
+    if not np.any(near):
+        return None
+    ground = float(np.percentile(z[near], 20))
+    hi = (near & (z > ground + 0.35) & (z < ground + 2.4)
+          & (x > min_range_m) & (x <= max_range_m))
+    if int(np.count_nonzero(hi)) < min_points:
+        return None
+    xs, ys = x[hi], y[hi]
+    best = None
+    for x0 in np.arange(min_range_m, max_range_m - 1.0, 0.75):
+        slab = (xs >= x0) & (xs < x0 + 2.0)
+        n = int(np.count_nonzero(slab))
+        if n < min_points:
+            continue
+        sy = ys[slab]
+        if float(sy.max() - sy.min()) < min_width_m:
+            continue
+        lo, hiq = np.percentile(sy, [10, 90])
+        if lo > -1.0 or hiq < 1.0:
+            continue
+        if float(np.std(xs[slab])) > 1.2:
+            continue
+        if best is None or n > best[0]:
+            best = (n, float(np.mean(xs[slab])))
+    return None if best is None else best[1]
+
+
+__all__ = ['S4EvidenceConfig', 'S4ClosureDetector',
+           'lidar_closure_row_distance']

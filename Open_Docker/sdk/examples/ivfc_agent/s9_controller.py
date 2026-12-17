@@ -345,7 +345,7 @@ from .parallel_park import (  # noqa: E402
 @dataclass
 class S9ControllerConfig:
     enabled: bool = True
-    staging_offset_m: float = 5.0
+    staging_offset_m: float = 8.0
     # Parked rear-axle lateral offset relative to the detected bay centre;
     # a small bias toward the road keeps the full body off the outer curb.
     park_lateral_offset_m: float = -0.04

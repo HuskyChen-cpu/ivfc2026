@@ -53,7 +53,7 @@ class S9Config:
     cluster_merge_gap_m: float = 0.85
     cluster_min_length_m: float = 1.2
     ground_margin_m: float = 0.30
-    bay_ahead_margin_m: float = 0.5
+    bay_ahead_margin_m: float = 8.0
     bay_ahead_max_m: float = 26.0
     obstacle_margin_m: float = 0.08
     # EgoStateEstimator x/y is the GNSS/rear-axle origin, while lidar_ego

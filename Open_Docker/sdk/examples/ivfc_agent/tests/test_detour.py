@@ -195,5 +195,36 @@ class TestConstructionDetour(unittest.TestCase):
         self.assertFalse(detour.last_telemetry.get('active'))
 
 
+
+    def test_s5_profile_ramps_and_releases_by_route_progress(self):
+        detour = ConstructionDetour(DetourConfig(enabled=False))
+        empty = np.zeros((0, 3))
+        base = _control()
+        base['throttle'] = 0.0
+        base['brake'] = 0.0
+        targets = {}
+        for s_val in (0.0, 25.0, 50.0, 80.0, 105.0, 129.0):
+            detour.apply(
+                base, empty, 1.0, {'obstacle_kind': 'static'}, 'ep-s5',
+                task_id='S5-0257-navigation', right_offset=0.4,
+                route_yaw=0.0, ego_yaw=0.0, route_s=s_val)
+            tele = detour.last_telemetry
+            self.assertTrue(tele.get('active'))
+            targets[s_val] = tele['target_offset']
+        self.assertAlmostEqual(targets[0.0], 0.0, places=2)
+        self.assertGreater(targets[25.0], 0.2)
+        self.assertAlmostEqual(targets[50.0], 0.8, places=2)
+        self.assertAlmostEqual(targets[80.0], 0.8, places=2)
+        self.assertGreater(targets[105.0], 0.0)
+        self.assertLess(targets[105.0], 0.8)
+        self.assertLess(targets[129.0], 0.08)
+        detour.apply(
+            base, empty, 1.0, {'obstacle_kind': 'static'}, 'ep-s5',
+            task_id='S5-0257-navigation', right_offset=0.0,
+            route_yaw=0.0, ego_yaw=0.0, route_s=131.2)
+        self.assertFalse(detour.last_telemetry.get('active'))
+        self.assertEqual(detour.last_telemetry.get('reason'),
+                         's5_work_zone_clear')
+
 if __name__ == '__main__':
     unittest.main()

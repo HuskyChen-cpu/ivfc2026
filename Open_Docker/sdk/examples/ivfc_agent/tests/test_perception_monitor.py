@@ -136,5 +136,30 @@ class TestPerceptionFreezeMonitor(unittest.TestCase):
         self.assertFalse(tel['confirmed'])
 
 
+
+    def test_localization_gps_freeze_confirms_with_healthy_cameras(self):
+        m = PerceptionFreezeMonitor(PerceptionFreezeConfig())
+        t = 0.0
+        confirmed_at = None
+        while t <= 2.5:
+            smp = _samples(t)
+            if t >= 0.60:
+                gps_t = 0.60
+                gps_fid = int(round(gps_t * 20))
+            else:
+                gps_t = t
+                gps_fid = int(round(t * 20))
+            smp['gps'] = SimpleNamespace(
+                sensor_id='gps', kind='gnss', valid=True,
+                timestamp=gps_t, frame_id=gps_fid)
+            tel = m.update(_obs(t, smp))
+            if tel['confirmed'] and confirmed_at is None:
+                confirmed_at = t
+            t = round(t + 0.05, 3)
+        self.assertIsNotNone(confirmed_at)
+        self.assertGreaterEqual(confirmed_at, 0.60 + 1.15)
+        self.assertLess(confirmed_at, 0.60 + 1.45)
+        self.assertTrue(tel['localization_abnormal'])
+
 if __name__ == '__main__':
     unittest.main()

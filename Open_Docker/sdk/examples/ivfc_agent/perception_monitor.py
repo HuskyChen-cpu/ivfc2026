@@ -54,6 +54,9 @@ class PerceptionFreezeMonitor:
     camera_abnormal: dict[str, bool] = field(default_factory=dict)
     camera_ages: dict[str, float | None] = field(default_factory=dict)
     camera_frame_stuck: dict[str, bool] = field(default_factory=dict)
+    localization_abnormal: bool = False
+    gps_ages: dict[str, float | None] = field(default_factory=dict)
+    gps_frame_stuck: dict[str, bool] = field(default_factory=dict)
 
     # ------------------------------------------------------------------
     # Evidence extraction
@@ -74,53 +77,75 @@ class PerceptionFreezeMonitor:
                 out[sid] = sample
         return out
 
+    def _gps_samples(self, sensor_samples: dict[str, Any]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for key, sample in (sensor_samples or {}).items():
+            sid = str(self._sample_field(sample, 'sensor_id', key) or key)
+            kind = str(self._sample_field(sample, 'kind', '') or '').lower()
+            if 'gps' in sid.lower() or 'gnss' in sid.lower() \
+                    or 'gps' in kind or 'gnss' in kind:
+                out[sid] = sample
+        return out
+
+    def _stream_abnormal(self, sid: str, sample: Any, sim_time: float,
+                         ages: dict[str, float | None],
+                         stuck_map: dict[str, bool]) -> bool:
+        valid = bool(self._sample_field(sample, 'valid', False))
+        raw_ts = self._sample_field(sample, 'timestamp', None)
+        try:
+            ts = float(raw_ts)
+        except (TypeError, ValueError):
+            ts = None
+        age = (sim_time - ts if ts is not None and ts > 0.0 else None)
+        ages[sid] = round(age, 3) if age is not None else None
+        try:
+            fid = int(self._sample_field(sample, 'frame_id', -1))
+        except (TypeError, ValueError):
+            fid = -1
+        stuck = False
+        if valid and fid >= 0:
+            prev = self._frame_since.get(sid)
+            if prev is None or prev[0] != fid:
+                self._frame_since[sid] = (fid, sim_time)
+            else:
+                stuck = (sim_time - prev[1]) > self.config.stuck_frame_s
+        stuck_map[sid] = bool(stuck)
+        stale = (age is not None and age > self.config.stale_age_s)
+        return (not valid) or stale or stuck
+
     def _update_evidence(self, sim_time: float,
                          sensor_samples: dict[str, Any]) -> bool:
         samples = self._camera_samples(sensor_samples)
+        gps_samples = self._gps_samples(sensor_samples)
         self.camera_abnormal.clear()
         self.camera_ages.clear()
         self.camera_frame_stuck.clear()
-        if not samples:
-            return False
-        abnormal_n = 0
-        valid_n = 0
-        for sid, sample in samples.items():
-            valid = bool(self._sample_field(sample, 'valid', False))
-            raw_ts = self._sample_field(sample, 'timestamp', None)
-            try:
-                ts = float(raw_ts)
-            except (TypeError, ValueError):
-                ts = None
-            age = (sim_time - ts
-                   if ts is not None and ts > 0.0 else None)
-            self.camera_ages[sid] = (round(age, 3)
-                                     if age is not None else None)
-            try:
-                fid = int(self._sample_field(sample, 'frame_id', -1))
-            except (TypeError, ValueError):
-                fid = -1
-
-            stuck = False
-            if valid and fid >= 0:
-                prev = self._frame_since.get(sid)
-                if prev is None or prev[0] != fid:
-                    self._frame_since[sid] = (fid, sim_time)
-                else:
-                    stuck = (sim_time - prev[1]) > self.config.stuck_frame_s
-            self.camera_frame_stuck[sid] = bool(stuck)
-
-            stale = (age is not None
-                     and age > self.config.stale_age_s)
-            abnormal = (not valid) or stale or stuck
-            self.camera_abnormal[sid] = bool(abnormal)
-            if valid:
-                valid_n += 1
-            if abnormal:
-                abnormal_n += 1
-        if valid_n == 0:
-            return True
-        frac = abnormal_n / max(1, len(samples))
-        return frac >= float(self.config.abnormal_fraction)
+        self.gps_ages.clear()
+        self.gps_frame_stuck.clear()
+        self.localization_abnormal = False
+        camera_bad = False
+        if samples:
+            abnormal_n = 0
+            valid_n = 0
+            for sid, sample in samples.items():
+                abnormal = self._stream_abnormal(
+                    sid, sample, sim_time, self.camera_ages,
+                    self.camera_frame_stuck)
+                self.camera_abnormal[sid] = bool(abnormal)
+                if bool(self._sample_field(sample, 'valid', False)):
+                    valid_n += 1
+                if abnormal:
+                    abnormal_n += 1
+            if valid_n == 0:
+                camera_bad = True
+            else:
+                frac = abnormal_n / max(1, len(samples))
+                camera_bad = frac >= float(self.config.abnormal_fraction)
+        for sid, sample in gps_samples.items():
+            if self._stream_abnormal(sid, sample, sim_time,
+                                     self.gps_ages, self.gps_frame_stuck):
+                self.localization_abnormal = True
+        return bool(camera_bad or self.localization_abnormal)
 
     # ------------------------------------------------------------------
     # State machine
@@ -204,6 +229,9 @@ class PerceptionFreezeMonitor:
         self.camera_abnormal.clear()
         self.camera_ages.clear()
         self.camera_frame_stuck.clear()
+        self.localization_abnormal = False
+        self.gps_ages.clear()
+        self.gps_frame_stuck.clear()
 
     def telemetry(self) -> dict[str, Any]:
         return {
@@ -218,6 +246,9 @@ class PerceptionFreezeMonitor:
             'camera_abnormal': dict(self.camera_abnormal),
             'camera_ages': dict(self.camera_ages),
             'camera_frame_stuck': dict(self.camera_frame_stuck),
+            'localization_abnormal': bool(self.localization_abnormal),
+            'gps_ages': dict(self.gps_ages),
+            'gps_frame_stuck': dict(self.gps_frame_stuck),
         }
 
 

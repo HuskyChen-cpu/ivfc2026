@@ -80,5 +80,20 @@ class TestUKFIntegration(unittest.TestCase):
         self.assertGreater(abs(state.drift_debug['bias_xy'][1]), 0.1)
 
 
+
+    def test_raw_dead_reckoning_continues_without_gps(self):
+        route = RouteTracker(_navigation())
+        estimator = EgoStateEstimator(
+            SimpleNamespace(use_ukf=False, drift_mode='raw'), route)
+        obs = _obs(1, 0.0001, 2.0)
+        first = estimator.update(obs, route)
+        last_x = first.x
+        for frame in range(2, 12):
+            stale = _obs(frame, 0.0001, 2.0)
+            stale.gps_valid = False
+            state = estimator.update(stale, route)
+            self.assertGreater(state.x, last_x + 0.05)
+            last_x = state.x
+
 if __name__ == '__main__':
     unittest.main()

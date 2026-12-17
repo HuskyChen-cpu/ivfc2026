@@ -146,8 +146,10 @@ class EgoStateEstimator:
             route_index, route_s = proj.index, proj.s
             valid = True
             gps_array = obs.gps.copy()
-        elif self._state is not None and self._state.valid:
-            # 航位推算：一小段时间内保持位置连续。
+        elif self._state is not None:
+            # 航位推算：一小段时间内保持位置连续。注意 state.valid 表示
+            # 上一帧是否有 GPS，而不是状态是否可用；GPS 持续失效时必须在
+            # 上一帧推算位置的基础上继续积分，不能回退到路线起点。
             x = self._state.x + speed * math.cos(self._yaw) * dt
             y = self._state.y + speed * math.sin(self._yaw) * dt
             z = self._state.z

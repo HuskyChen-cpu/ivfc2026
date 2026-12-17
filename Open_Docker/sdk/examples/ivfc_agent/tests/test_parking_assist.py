@@ -124,18 +124,30 @@ class TestParkingAssist(unittest.TestCase):
         self.assertEqual(out['brake'], 1.0)
         self.assertEqual(out['throttle'], 0.0)
 
-    def test_route_follow_accepts_official_near_heading_window(self):
-        # Official S6 heading tolerance is 5 deg; r67 approached to 4.8 deg
-        # while still within the 0.68 m radius and stalled without stopping.
+    def test_route_follow_rejects_loose_radius_outside_bay(self):
+        # Official special metrics require the full footprint inside the
+        # slot: a 0.6 m offset / 4.8 deg yaw is no longer treated as parked.
         assist = ParkingAssist(ParkingConfig(enabled=True))
         yaw = 0.083  # ~4.76 deg
-        # Actor origin placed so the GNSS antenna (origin + 1.3936 m forward)
-        # sits 0.6 m from the instructed destination.
         x = 0.6 - 1.3936 * math.cos(yaw)
         y = -1.3936 * math.sin(yaw)
         out = assist.apply(_control(), _task(0.0, 0.0), (x, y, yaw),
                            0.0, 0.6, route_follow=True)
+        self.assertEqual(assist.last_telemetry.get('reason'), 'route_approach')
+        self.assertGreaterEqual(out.get('brake', 0.0), 0.0)
+
+    def test_route_follow_parks_inside_tight_bay_window(self):
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        yaw = 0.02
+        # Actor centre sits 0.08 m ahead / 0.04 m lateral from the bay centre.
+        ax, ay = 0.08, 0.04
+        x = ax - 1.3936 * math.cos(yaw)
+        y = ay - 1.3936 * math.sin(yaw)
+        out = assist.apply(_control(), _task(0.0, 0.0), (x, y, yaw),
+                           0.0, 0.0, route_follow=True, dt=0.05)
         self.assertEqual(assist.last_telemetry.get('reason'), 'parked')
+        self.assertEqual(out.get('brake'), 1.0)
+        self.assertEqual(out.get('throttle'), 0.0)
         self.assertEqual(out['brake'], 1.0)
         self.assertEqual(out['throttle'], 0.0)
 

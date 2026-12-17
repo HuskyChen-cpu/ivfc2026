@@ -283,9 +283,17 @@ class ParkingAssist:
                 # GNSS is mounted 1.3936 m behind the actor origin.
                 ax = x + 1.3936 * math.cos(yaw)
                 ay = y + 1.3936 * math.sin(yaw)
-                actor_distance = math.hypot(tx - ax, ty - ay)
-                inside = (actor_distance <= 0.68
-                          and abs(yaw_err) <= math.radians(cfg.stop_yaw_deg))
+                ex, ey = tx - ax, ty - ay
+                actor_distance = math.hypot(ex, ey)
+                # Express the remaining error in the instructed bay frame so
+                # the final stop keeps the whole footprint inside the slot
+                # (not merely inside the 0.8 m scenario radius).
+                tyaw = float(target_yaw)
+                along_bay = ex * math.cos(tyaw) + ey * math.sin(tyaw)
+                cross_bay = -ex * math.sin(tyaw) + ey * math.cos(tyaw)
+                inside = (abs(along_bay) <= 0.22
+                          and abs(cross_bay) <= 0.10
+                          and abs(yaw_err) <= math.radians(2.5))
                 if inside:
                     self.reset()
                     out['throttle'] = 0.0
@@ -295,7 +303,15 @@ class ParkingAssist:
                     out['hand_brake'] = False
                     reason = 'parked'
                 else:
-                    if (route_steer is not None
+                    if actor_distance <= 2.6:
+                        # Terminal parallel-bay alignment: aim directly at
+                        # the bay centre in the body frame and kill yaw error.
+                        by = (ex * math.cos(yaw) + ey * math.sin(yaw))
+                        bx = (-ex * math.sin(yaw) + ey * math.cos(yaw))
+                        bearing = math.atan2(bx, max(0.20, by))
+                        steer = 1.15 * bearing + 1.25 * yaw_err
+                        steer = max(-0.6, min(0.6, steer))
+                    elif (route_steer is not None
                             and math.isfinite(float(route_steer))):
                         steer = float(route_steer)
                     else:
@@ -312,8 +328,21 @@ class ParkingAssist:
                         lambda v, d: (0.14 + 0.055 * d
                                       + 0.15 * max(0.0, d - v)),
                         dt=dt, max_throttle=0.45, max_brake=0.42)
-                    out['throttle'] = max(0.0, min(0.45, thr))
-                    out['brake'] = max(0.0, min(1.0, brk))
+                    throttle = max(0.0, min(0.45, thr))
+                    brake = max(0.0, min(1.0, brk))
+                    # CARLA's MKZ has a low-throttle deadband (~0.18 keeps
+                    # it at 0.03 m/s), which triggers ParkingEscape after
+                    # 15 s and leaves the bay approach unaligned.  While the
+                    # bay centre is still ahead, keep enough torque to close
+                    # the last metres briskly; the tight inside condition
+                    # then applies full brake.
+                    if (brake <= 0.0 and throttle > 0.0
+                            and actor_distance < 3.2
+                            and along_bay > 0.25
+                            and actor_distance > 0.30):
+                        throttle = max(throttle, 0.32)
+                    out['throttle'] = throttle
+                    out['brake'] = brake
                     out['reverse'] = False
                     out['hand_brake'] = False
                     reason = 'route_approach'
@@ -324,6 +353,8 @@ class ParkingAssist:
                     'distance': round(distance, 2),
                     'along': round(along, 2),
                     'cross': round(cross, 2),
+                    'bay_along': round(along_bay, 2),
+                    'bay_cross': round(cross_bay, 2),
                     'yaw_err_deg': round(math.degrees(yaw_err), 1),
                 }
                 return out
