@@ -20,23 +20,25 @@
   | 代码轮次 | commit | 本地测试镜像 | 官方镜像/tag | 状态 |
   |---|---|---|---|---|
   | r57 | `dac2baf` | `myteam/ivfc-agent:r57`（原 `remote-v4-6ch-r57-comfort`） | `r53-6ch-v1`（历史过渡） | 本地 S3/S6/S9/S7/easy5 passed；S4 r56 interaction passed；已 push/archive；未提交官网 |
-  | r58 | `768bdb4` | `myteam/ivfc-agent:r58`（原 `remote-v4-6ch-r58-comfort2`） | `r58-6ch-v1` | 224 tests passed；S6/S9 passed，comfort 91.30%/94.48%；已 build/push/archive/selfcheck/check-only 全部完成；**最终提交候选** |
-  | r65 | `cab983c` | `myteam/ivfc-agent:r65`（本地镜像由 r64 串行回归；官方镜像 `submit-r65-6ch-v1`） | `r65-6ch-v1` | 235 tests passed；S4 evaluator 判据全 SUCCESS + 终点微脉冲 CARLA probe 验证；S7/S1/S3/S6/S9/S4 本地回归 passed，comfort 提升（S7 r66 80.0%、S1 98.0%、S3 84.21%）；已 build/push/archive/selfcheck/check-only 全部完成；**最新提交候选** |
+  | r58 | `768bdb4` | `myteam/ivfc-agent:r58`（原 `remote-v4-6ch-r58-comfort2`） | `r58-6ch-v1` | 224 tests passed；S6/S9 passed，comfort 91.30%/94.48%；已 build/push/archive/selfcheck/check-only 全部完成；历史候选（已官方评测） |
+  | r65 | `cab983c` | `myteam/ivfc-agent:r65`（本地镜像由 r64 串行回归；官方镜像 `submit-r65-6ch-v1`） | `r65-6ch-v1` | 235 tests passed；S4 evaluator 判据全 SUCCESS + 终点微脉冲 CARLA probe 验证；S7/S1/S3/S6/S9/S4 本地回归 passed，comfort 提升（S7 r66 80.0%、S1 98.0%、S3 84.21%）；已 build/push/archive/selfcheck/check-only 全部完成；历史候选（已被 r71 取代） |
+  | r71 | `cad3a9c`（含 r69 `cdefd5e`/`c758fb7` 与 r70 修复） | `myteam/ivfc-agent:r71-hardtest`（本地闭环测试镜像） | `submit-r71-6ch-v1` / `r71-6ch-v1` | 构建前全量单测 250 passed；r69/r70/r71 含 S3/S7/S9/S4/S5/S6 修复；已 build/push（digest 一致）；r71 未跑 selfcheck/check-only（r70 selfcheck 超时为 GPU OOM）；已向用户汇报地址/tag/digest，**等待用户决定是否提交官网/官方得分** |
 
 ## 0.1 版本一览
 
 | 版本 | 本地镜像 tag | 官方仓库地址 | 模型 | Agent 版本 | 结果 | 备注 |
 |---|---|---|---|---|---|---|
-| r65-6ch-v1 | `myteam/model:submit-r65-6ch-v1` (`sha256:1527869b563abc3af0675696e1d31be68844e23a81aa116bc24697f00a44fefa`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r65-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r65 (`cab983c`) | r65（S4 闭环脉冲/停止线与舒适控制 + S6/S9 低速舒适 + 后端容错） | 构建 03:33:36→04:00:20（26m44s）；push 04:03:44→04:37:14（33m30s，digest 与构建一致）；archive 04:03:44→04:21:28（17m44s）；selfcheck CHECK_RC=0（43s health + 10s，status=passed，max latency 3.325s）；官方 check-only CONTROLLER_RC=0（19s）；本地 S4 r63 evaluator 判据全 SUCCESS、r65 微脉冲 probe 通过，S7/S1 等回归 passed；**最新提交候选** | 离线 tar 15,159,315,456 B sha256 `ea0df2c43817ffe0d912782df9ba5628d7776e9f784ccb3f1c74a33bae286d6d`；load 后 ID 一致；registry manifest inspect 为 OCI image index；证据 WS `/media/root1/.../tmp/submit_release/r65-6ch-v1/`；表单四字段见 2.4 |
+| r71-6ch-v1 | `myteam/model:submit-r71-6ch-v1` (`sha256:822e320d9312d7541b503d206ca2281a55fdc3b1396b6dcb3e59fab3dcbb6f74`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r71-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r71（S6 `cad3a9c` + r69/r70 S3/S7/S9/S4/S5/S6 修复） | r71（基于 r70 `submit-r70-6ch-v1` overlay 复制 `ivfc_agent`） | 构建约 12:57；push `PUSH_RC=0`（13:06:43 +08:00），仅上传 `7f060f6794ae`/`027fa7d4aa33` 两个小层，registry digest 与本地一致（RepoDigests 已确认）；构建前全量单测 250 passed；**未跑 selfcheck/check-only**；不含 news8 `d88f21a`、S4 P0 修复、S5 hedge `4d805bb`；已向用户汇报，等待官网提交/官方得分 | Size `36,634,997,104` B；r70 selfcheck 健康等待超时根因为 GPU OOM（既有 `remote_model_service` PID 837765 占 12.49GB + selfcheck 容器 10.47GB 超出 23.55GB），非 r70 镜像损坏；未停止既有服务；详情见 2.6 |
+| r65-6ch-v1 | `myteam/model:submit-r65-6ch-v1` (`sha256:1527869b563abc3af0675696e1d31be68844e23a81aa116bc24697f00a44fefa`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r65-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r65 (`cab983c`) | r65（S4 闭环脉冲/停止线与舒适控制 + S6/S9 低速舒适 + 后端容错） | 构建 03:33:36→04:00:20（26m44s）；push 04:03:44→04:37:14（33m30s，digest 与构建一致）；archive 04:03:44→04:21:28（17m44s）；selfcheck CHECK_RC=0（43s health + 10s，status=passed，max latency 3.325s）；官方 check-only CONTROLLER_RC=0（19s）；本地 S4 r63 evaluator 判据全 SUCCESS、r65 微脉冲 probe 通过，S7/S1 等回归 passed；历史候选（已被 r71 取代） | 离线 tar 15,159,315,456 B sha256 `ea0df2c43817ffe0d912782df9ba5628d7776e9f784ccb3f1c74a33bae286d6d`；load 后 ID 一致；registry manifest inspect 为 OCI image index；证据 WS `/media/root1/.../tmp/submit_release/r65-6ch-v1/`；表单四字段见 2.4 |
 | r66-6ch-v1 | `myteam/model:submit-r66-6ch-v1` (`sha256:7829fe61b2a5095a55be3018a70226042b6dbb72ec1e4e6da33a3f91fd9b1cea`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r66-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r66 (`1ee1048`) | r66（S7 radar/LiDAR 静态确认 0.5m） | 构建 04:27:11→04:54:07；push 首次 `blob upload invalid`，重试 05:39:40→06:13:13 `PUSH_RC=0`；archive tar 15,159,314,944 B sha256 `90aa15294d90a4240ee926236a5b11f4828de8f2e6c6f4d8c0f4a308f5557e42`；selfcheck/check-only 通过 |
 | r67-6ch-v1 | `myteam/model:submit-r67-6ch-v1` (`sha256:593b899643f74104868120c249fac72c21e81cceb66d7a0c8fbdb09e29d81819`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r67-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r67 (`4d27719`) | r67（S6/S9 禁用 launch cap，S9 本地通过） | 构建 06:25:11→06:49:48；push 07:23:02 digest 一致；archive tar 15,159,316,480 B sha256 `8d56bb4d6b705a1e6fe1688549bc050c77c096f624d92a225e2362968ceb0c52`；被 r68 取代未跑 selfcheck/check-only |
-| r68-6ch-v1 | `myteam/model:submit-r68-6ch-v1` (`sha256:528ef5cf6622ca2fffc430abbe9af0455c3e092f2d9b31193cb87916918d969c`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r68-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r68 (`9cb0ec0`) | r68（S6 泊车终点 yaw 窗口 4.5→4.9°） | 构建 07:43:42→08:08:12（24m30s）；push 08:09:47→08:43:10（33m23s，digest 一致）；archive 08:09:47→08:25:19（15m32s，tar 15,159,316,992 B sha256 `47c8ae73813807715d0b6a5d75f575e3915f9c386764e9b7a3f4873225756cbc`）；selfcheck health 43s + check 15s（status=passed）与官方 check-only 18s（CONTROLLER_RC=0）通过；本地 S6-0003/S6-0169 passed；**最新提交候选** |
+| r68-6ch-v1 | `myteam/model:submit-r68-6ch-v1` (`sha256:528ef5cf6622ca2fffc430abbe9af0455c3e092f2d9b31193cb87916918d969c`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r68-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r68 (`9cb0ec0`) | r68（S6 泊车终点 yaw 窗口 4.5→4.9°） | 构建 07:43:42→08:08:12（24m30s）；push 08:09:47→08:43:10（33m23s，digest 一致）；archive 08:09:47→08:25:19（15m32s，tar 15,159,316,992 B sha256 `47c8ae73813807715d0b6a5d75f575e3915f9c386764e9b7a3f4873225756cbc`）；selfcheck health 43s + check 15s（status=passed）与官方 check-only 18s（CONTROLLER_RC=0）通过；本地 S6-0003/S6-0169 passed；历史候选（已被 r71 取代） |
 | r16-1ch-v1 | `myteam/model:submit-r16-1ch-v1-final` (`5bfd96ac9316`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r16-1ch-v1` | r16 1ch LoRA+heads | 2026-12-14 提交版 | 官方总分 **69.24**，Q 21.51 | 历史官方提交，仅前视 1ch |
 | r21-6ch-v1 | `myteam/model:submit-r21-6ch-v1` (`sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r21-6ch-v1` | r21 6ch LoRA+heads+BEV adapter | `fb2c90d`（r22） | 本地 easy5 5/5；**官方总分 75.95，能力边界 Q 33.67**（2026-12-16 06:33 更新）：S1 86.24 / S2 86.14 / S3 49.32 / S4 0.89 / S5 0.00 / S6 2.10 / S7 27.91 / S8 86.41 / S9 86.48 / S10 0.00 | 2026-12-15 20:40 push 成功，仓库 digest `sha256:34596d698f50b93aea16ee1f22f82abe2188d6962dfed69b5f7280bc5f99f64d`；官方评测摘要 zip 见 `/home/husky/下载/summary_31154f28-d715-44f0-94bd-5792b40b60ed.zip`（33 条 resolved：26 passed / 6 task_failed / 1 infra_error） |
 | r42-6ch-v1 | `myteam/model:submit-r42-6ch-v1` (`sha256:b9d1ac0217a1f2497ab37756e6d69aba7ef6a91fd831ac27048502ead7ef9b38`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r42-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r42 | r42（S6 pre_frac 修复） | easy5 5/5；S6 6/6；hard5 待官方评测 | 2026-12-16 04:27 push 成功，仓库 digest 同构建 digest；离线归档 sha256 `31f687440c1e67482b59bc81064369fb74ead7ff5630e5cb35f35317cd3d48d1` |
 | r52-6ch-v1 | `myteam/model:submit-r52-6ch-v1` (`sha256:e68f64e626993dbb3fe2527fb565c150560c41cc972ae54a3bc3f9a99e8ab6bf`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r52-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r52 | r52（S9 泊车 r49 PASS + S4 检测/倒车/A*/pure-pursuit） | S9 PASS；S4 outcome PASS 但 red-light/collision 待 r53；easy5/S6 继承 r42 | 2026-12-16 08:11 push 成功，仓库 digest 同构建 digest；离线归档 sha256 `a8ffe1081a12474be9d9b06982983ac8f5e557d3085836bcf27cee60bc8a2096` |
 | r53-6ch-v1 | `myteam/model:submit-r53-6ch-v1` (`sha256:7d08008556e30516efa9e8f115db4ba4e19e498690f14ba6009a8fb509366b41`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r53-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r57 (`dac2baf`) | r57（S4 lock/traffic + S9/S6/S4 舒适度 + 20次瞬态后端容错） | 12:26 构建完成 24m41s；push+archive 并行（12:33:24→13:06:39，33m15s）；本地 S6/S9/S3/S7/easy5(5/5) passed，S4 r56 interaction passed；未提交官网（保留 fallback） | 官方 push digest 与构建一致；离线归档 tar 15,159,299,584 B sha256 `8a182fbe0fb8147fd76f67123edd83b854e3ce480804dfa9d36d376e7061a6de`；load 后 ID 一致；证据 WS `/media/root1/.../tmp/submit_release/r53-6ch-v1/` |
-| r58-6ch-v1 | `myteam/model:submit-r58-6ch-v1` (`sha256:8fb017f842c7865250ce4d4a235b85435285f6669fbb67046502f486640a36c8`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r58-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r58 (`768bdb4`) | r58（S4 lock/traffic + S6/S9 二轮舒适度 + 20次瞬态后端容错） | 构建 14:16:19→14:41:05（24m46s）；push+archive 并行（14:50:44→push 15:23:57 33m13s，archive 15:08:28 17m44s）；selfcheck（CHECK_RC=0，status=passed）与官方 check-only（CONTROLLER_RC=0，20s）通过；本地 S6/S9 passed comfort 91.30%/94.48%；**最终提交候选** | 官方 digest 与构建一致（OCI index，amd64+attestation）；离线 tar 15,159,305,728 B sha256 `5cbc8413316bf35595cf737f7f37da0cdf0afc723bf2b65cf984cc6bc70b6526`；load 后 ID 一致；证据 WS `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r58-6ch-v1/` |
+| r58-6ch-v1 | `myteam/model:submit-r58-6ch-v1` (`sha256:8fb017f842c7865250ce4d4a235b85435285f6669fbb67046502f486640a36c8`) | `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r58-6ch-v1` | r21 6ch LoRA+heads+BEV adapter + agent r58 (`768bdb4`) | r58（S4 lock/traffic + S6/S9 二轮舒适度 + 20次瞬态后端容错） | 构建 14:16:19→14:41:05（24m46s）；push+archive 并行（14:50:44→push 15:23:57 33m13s，archive 15:08:28 17m44s）；selfcheck（CHECK_RC=0，status=passed）与官方 check-only（CONTROLLER_RC=0，20s）通过；本地 S6/S9 passed comfort 91.30%/94.48%；历史候选（已官方评测） | 官方 digest 与构建一致（OCI index，amd64+attestation）；离线 tar 15,159,305,728 B sha256 `5cbc8413316bf35595cf737f7f37da0cdf0afc723bf2b65cf984cc6bc70b6526`；load 后 ID 一致；证据 WS `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r58-6ch-v1/` |
 
 ---
 
@@ -577,7 +579,7 @@ r21-6ch-v1 推送后继续完成 hard5 本地修复与验证，当前本地候�
 
 ---
 
-### 2.4 r65-6ch-v1 最新候选（2026-12-17）
+### 2.4 r65-6ch-v1 历史候选（2026-12-17）
 
 - **代码**：commit `cab983c`（在 r58 基础上合入 r59–r65：S4 交通灯真实停止线/黄灯锁存、S4 follow/traffic/recovery 舒适控制、起步油门限幅、S7 雷达静态鬼影 LiDAR 距离确认、S4 终点后 25s 闭环微脉冲；全量单测 **235 passed**）。
 - **本地回归与证据**：
@@ -591,7 +593,7 @@ r21-6ch-v1 推送后继续完成 hard5 本地修复与验证，当前本地候�
 - **容器自检**：04:04:20 启动，04:05:06 health 就绪（`HEALTH_WAIT_S=43`），model loaded 38.4s，`weights_source=heads+lora+bev_adapter`（heads 16/0 missing、LoRA 288/288、BEV adapter 1146 tensors bf16）；`sdk.check_client` 10s，`CHECK_RC=0`，status=passed，2 episodes/12 steps，max latency 3.325s；容器已清理。
 - **官方 `--check-only`**：04:07:13→04:07:32（**19s**），`CONTROLLER_RC=0`，report status=completed、kind=synthetic_interface_only、cleanup_ok=true。
 - **registry manifest**：`docker manifest inspect` 返回 OCI image index（amd64 manifest `sha256:3d1e8d9c...` + attestation `sha256:3357dfea...`）。
-- **官网提交表单四字段（r65 最新候选）**：
+- **官网提交表单四字段（r65 历史候选）**：
   - 队伍：`从容应对`
   - 镜像完整名称：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r65-6ch-v1`
   - 镜像摘要（tag）：`r65-6ch-v1`
@@ -609,9 +611,25 @@ r21-6ch-v1 推送后继续完成 hard5 本地修复与验证，当前本地候�
 - **r68 archive**：08:09:47→08:25:19（15m32s），`ARCHIVE_RC=0`；`r68-6ch-v1.tar` 15,159,316,992 B，sha256 `47c8ae73813807715d0b6a5d75f575e3915f9c386764e9b7a3f4873225756cbc`；load 后 ID 与构建/推送一致。
 - **r68 selfcheck**：`HEALTH_OK=1`（`HEALTH_WAIT_S=43`），`sdk.check_client` 15s `CHECK_RC=0`，`status=passed`；`IVFC_PARKING_ASSIST=1` 生效。
 - **r68 官方 check-only**：08:10:51→08:11:09（18s），`CONTROLLER_RC=0`。
-- **官网提交表单四字段（r68 最新候选）**：
+- **官网提交表单四字段（r68 历史候选）**：
   - 队伍：`从容应对`
   - 镜像完整名称：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r68-6ch-v1`
   - 镜像摘要（tag）：`r68-6ch-v1`
   - 备注：`r68 6ch LoRA+heads+BEV adapter; agent r68 (S6 final parking yaw window 4.9deg, S6/S9 launch timing, S4 post-goal pulse and traffic stop-line fixes, S7 radar LiDAR confirm 0.5m); local S6-0003/S6-0169 passed; IVFC_PARKING_ASSIST=1`
+
+---
+
+### 2.6 r69/r70/r71 发布记录与 r71 提交表单（2026-12-17）
+
+- **r69/r70 基础**：r69 commit `cdefd5e`（S3 让行、S5 profile 车道、S6 车位内紧窗口泊车、S7 漂移 UKF、S9 定位冻结、S4 LiDAR 横排）+ `c758fb7`（S5 margin）等；随后 `cad3a9c`（S6 泊车接近收油/低速油门下限/过冲停止）叠加后全量单测 250 passed。r70 镜像 `myteam/model:submit-r70-6ch-v1` 构建成功（image id `sha256:e7bdb05d22b646b8179f7cd611ce0a5e3a577971641df8d1d238b036b62f40ad`，size 36,632,146,849 B），push+archive 成功（11:23:55，push digest `sha256:337d5b037404f688f5dc835a3269ac19d9abe1f0d8745e80ba926740296c0888`，archive loaded_id 一致）。
+- **r70 selfcheck 健康等待超时根因（已查明）**：不是 r70 镜像损坏；原因为 GPU OOM——WS 既有 `remote_model_service` 进程 PID 837765 占用 12.49GB 显存，r70 selfcheck 容器另占 10.47GB，超出 GPU 23.55GB 容量，`torch.OutOfMemoryError` 尝试再分配 48MiB 失败（栈见 `submit_release/r70-6ch-v1/model_service.log`）。既有服务未停止，r70 的 push/archive 成功记录保留；r70 `--check-only` 未跑，且已被 r71 取代。
+- **r71 镜像**：WS 本地 tag `myteam/model:submit-r71-6ch-v1`（构建约 2026-12-17 12:57，基于 `myteam/model:submit-r70-6ch-v1` overlay 复制 `ivfc_agent`）；镜像 ID/digest `sha256:822e320d9312d7541b503d206ca2281a55fdc3b1396b6dcb3e59fab3dcbb6f74`，Size `36,634,997,104` B。内容为 S6 修复 `cad3a9c` + 之前 r69/r70 的 S3/S7/S9/S4/S5/S6 修复；构建前全量单测 250 passed；**不包含** news8 修复 `d88f21a`、S4 P0 修复（进行中）、S5 hedge `4d805bb`。
+- **r71 push（最新提交候选）**：已推送 `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r71-6ch-v1`，`PUSH_RC=0`，`PUSH_END=2026-12-17 13:06:43 +08:00`；push 日志仅两个小层需上传（`7f060f6794ae`、`027fa7d4aa33`，其余层已存在）；registry digest 与本地一致，`RepoDigests` 已确认。
+- **r71 验证状态与提交状态**：r71 **未跑 selfcheck/check-only**；r71 已由主代理在 13:06 后向用户汇报完整地址/tag/digest，**等待用户决定是否提交官网/官方得分**（不写“已官方提交/已得分”）。
+- **官网提交表单四字段（r71，待用户决定）**：
+  - 队伍：`从容应对`
+  - 镜像完整名称：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r71-6ch-v1`
+  - 镜像摘要（tag）：`r71-6ch-v1`
+  - 备注：`r71 6ch LoRA+heads+BEV adapter; agent r71 (S6 bay approach taper/overshoot stop cad3a9c on r69/r70 S3/S7/S9/S4/S5/S6 fixes; 250 tests passed); IVFC_PARKING_ASSIST=1`
+- **WS 与发布流程状态**：WS SSH 约 13:06 恢复可用，但 cloudflared `banner timeout` 仍频发（每命令需多次重试）；r71 push 通过 WS 后台 `setsid` 成功。没有其它新镜像推送。用户新规：只在工作站打包、有突破打包但不自推、推送前用户决策、push 后发完整地址/tag/digest。`tools/ws_release_pipeline.sh` 健康等待/诊断及 `tools/task_watch.py waithttp` 修改已提交在 `7ffb13a`。
 

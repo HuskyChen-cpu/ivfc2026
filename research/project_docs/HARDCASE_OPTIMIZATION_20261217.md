@@ -39,7 +39,7 @@
   - 当前 `right_offset=0.917` 时理论净距 = **0.1117**，与 evaluator `actual=0.111` 一致；
   - 验收带允许的最大 `right_offset=0.8+0.25=1.05`，此时净距上限 = `1.05+0.7-1.0642-0.4411` = **0.2447 < 0.30**；
   - 要满足 `min_clearance>=0.30` 需 `right_offset >= 0.8053+0.30 = 1.1053`，超出验收带上限约 **0.055m**（约 0.06m）。
-- **结论**：**公开评分下 S5-0257 不可达**（与 S5-0004 弯道类似，属世界轴 AABB clearance 判定限制），不是 profile/lane assist 控制问题。**停止投入闭环时间，保留现有 profile/lane assist 逻辑**，不做破坏性特判。S5 全量审计尚未返回，此处不预填全量统计。
+- **结论**：**公开评分下 S5-0257 不可达**（与 S5-0004 弯道类似，属世界轴 AABB clearance 判定限制），不是 profile/lane assist 控制问题。**停止投入闭环时间，保留现有 profile/lane assist 逻辑**，不做破坏性特判。S5 全量审计结果见 §6。
 
 ### 2.3 S6-0249：hardtest5 人工中止，根因分析明确，修复已提交待闭环（`cad3a9c`）
 
@@ -48,7 +48,7 @@
 - **hardtest6 本地无 S6-0249 记录**：`...T105323` 仅有 S5-0257 与 S6-0169，`...T104808`/`...T104904` 仅有空 `logs/`；因此本地没有“r69+detour hardtest6 完整跑完 S6-0249”的证据。
 - **根因分析**：`parking_assist.py` 的 `route_follow` throttle floor 在 coast 残余 throttle 时把油门钉在约 0.32，车辆以约 1.23m/s 越过 P1 车位（`along_bay` 由正转负）；之后 terminal steering 的 `atan2(bx, max(0.20, by))` 把后方目标当正前方，并随 `actor_distance` 增大持续转向/加速绕圈，最终撞静态障碍并触发 safety `emergency_brake`。
 - **S6 修复（已提交 `cad3a9c`：`fix(agent): S6 bay approach taper, low-speed floor guard, overshoot stop`）**：仅改 `parking_assist.py` 与 `tests/test_parking_assist.py`（未改 `route.py`/`runtime.py`）。要点：低速油门下限仅 `speed<0.25` 生效；按 `along_bay` 提前降速（`0.65*sqrt` 曲线 + `yaw_allow` 限速）；`route_steer` 保留到 `actor_distance<=0.9` 再直接对准；`along_bay<=0` 直接刹车停止避免绕圈；新增 6 个离线单测，全量单测 **250 passed**。
-- **状态**：**代码已修复 + 单测通过，待 WS 恢复后闭环确认**（因 WS 不可达，未在 hardtest/r71 镜像跑 `S6-0169/S6-0003/S6-0249` 闭环，尚无修复后的 evaluator 判定）；该 commit 仅在本地，未推 GitHub。
+- **状态**：**代码已修复 + 单测通过；r71 已构建推送但未跑 selfcheck/check-only，修复后的 S6 闭环测试后台运行中（S6-0169→S6-0003→S6-0249，见 §8），尚无 evaluator 判定**；该 commit 仅在本地，未推 GitHub。
 
 ## 3. r69 代码与测试
 
@@ -57,13 +57,38 @@
 - 事件驱动工具：`tools/task_watch.py`（inotify `waitfile` / pidfd `waitpid` / HTTP `waithttp`，支持 `--command` 自动继续）；工作站发布使用 `tools/ws_release_pipeline.sh`，不再用 shell `sleep` 轮询检测。
 - 本地打包/串行队列脚本（仅本地/测试用途，不用于官方提交镜像；官方镜像只在 WS 打包）：`/tmp/opencode/package_local_backup.sh`、`/tmp/opencode/run_serial_suite.sh`。
 
-## 4. r70 发布状态（未最终通过）
+## 4. r70/r71 发布状态
 
-- **构建**：`myteam/model:submit-r70-6ch-v1` 已在 WS 构建成功；10:53:15 `BUILD_OK`，image id `sha256:e7bdb05d22b646b8179f7cd611ce0a5e3a577971641df8d1d238b036b62f40ad`（size 36632146849）。
-- **push + archive**：均成功（11:23:55）；push digest `sha256:337d5b037404f688f5dc835a3269ac19d9abe1f0d8745e80ba926740296c0888`，archive log `loaded_id=sha256:337d5b...` 一致。
-- **selfcheck 健康等待超时**：`health_status.txt` 为 `HEALTH_OK=0 / HEALTH_POLL_START=2026-12-17T11:23:58+08:00 / HEALTH_TIME=2026-12-17T11:29:35+08:00 / HEALTH_WAIT_S=337`。可能原因：300s waitfile 窗口内 `/tmp/model_service.log` 未出现 `listening on 0.0.0.0:50052`，或模型服务启动较慢/异常；`model_service.log`/`container.log` 尚未检查。因此 `--check-only` 尚未运行，**r70 还不能算校验通过**。
-- **WS 不可达（2026-12-17 12:03 后）**：本地互联网正常、Cloudflare edge `https://ssh.shicaizaizao.me` HTTP 200，但 `ssh -F tools/ssh_config ws-remote` 经 `cloudflared access ssh` 持续 `banner exchange timeout`/`Connection timed out`；本机有线 `enp5s0` DOWN，`192.168.50.2` 不可达。原因待查，可能与 r70 selfcheck `docker run --gpus all --name submit-r70-selfcheck` 未就绪/主机或 cloudflared 服务异常有关；watcher 自动重试中。
-- **因 WS 不可达的未完成项**：r70 `model_service.log`/`container.log` 未读、`--check-only` 未跑、r71 官方镜像未构建（**没有任何新 push**；遵守用户新规：只在工作站打包、有突破打包但不推送，等用户决策）。r70 已 push 信息保留：registry tag `r70-6ch-v1`、digest `sha256:337d5b...`。
-- **后续**：待 WS 恢复后检查 selfcheck 容器日志，并用加固后的流水线重跑健康等待与 `--check-only`。
-- **工具加固（本地修改，未提交）**：`tools/ws_release_pipeline.sh` 将 waitfile 健康等待由 300s 放宽到 900s；失败路径落盘 `container_state.txt`/`docker_logs.txt`/`model_service.log`（`docker cp`，失败回退 `tail`）；waitfile 之后增加容器内 Python 对 `http://127.0.0.1:50052/health` 的 120s 重试兜底（兼容 WS 上无 `waithttp` 的旧版 `task_watch.py`），仅 HTTP health 失败才致命。
-- r69 pipeline 初始 push 失败（网络不可达，`PUSH_RC=1`）已被 r70 取代。
+- **r70 构建/推送/归档**：`myteam/model:submit-r70-6ch-v1` 已在 WS 构建成功；10:53:15 `BUILD_OK`，image id `sha256:e7bdb05d22b646b8179f7cd611ce0a5e3a577971641df8d1d238b036b62f40ad`（size 36632146849）；push + archive 均成功（11:23:55）；push digest `sha256:337d5b037404f688f5dc835a3269ac19d9abe1f0d8745e80ba926740296c0888`，archive log `loaded_id=sha256:337d5b...` 一致。
+- **r70 selfcheck 健康等待超时根因（已查明）**：GPU OOM，非 r70 镜像损坏。WS 既有 `remote_model_service` 进程 PID 837765 占 12.49GB 显存，r70 selfcheck 容器另占 10.47GB，超出 GPU 23.55GB 容量，`torch.OutOfMemoryError` 尝试再分配 48MiB 失败（栈见 `submit_release/r70-6ch-v1/model_service.log`）。既有服务未停止；r70 `--check-only` 未跑；r70 的 push/archive 成功记录保留。
+- **r71（当前最新提交候选）**：WS 镜像 `myteam/model:submit-r71-6ch-v1`，构建约 2026-12-17 12:57（基于 `myteam/model:submit-r70-6ch-v1` overlay 复制 `ivfc_agent`）；镜像 ID/digest `sha256:822e320d9312d7541b503d206ca2281a55fdc3b1396b6dcb3e59fab3dcbb6f74`，Size `36,634,997,104` B；内容为 S6 修复 `cad3a9c` + 之前 r69/r70 的 S3/S7/S9/S4/S5/S6 修复；构建前全量单测 250 passed；**不含** news8 `d88f21a`、S4 P0 修复（进行中）、S5 hedge `4d805bb`。已推送 `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r71-6ch-v1`，`PUSH_RC=0`，`PUSH_END=2026-12-17 13:06:43 +08:00`；仅上传 `7f060f6794ae`/`027fa7d4aa33` 两个小层；registry digest 与本地一致（RepoDigests 已确认）。**r71 未跑 selfcheck/check-only**；已由主代理 13:06 后向用户汇报完整地址/tag/digest，等待用户决定是否提交官网/官方得分（不写“已官方提交/已得分”）。
+- **WS 与发布流程**：WS SSH 约 13:06 恢复可用，但 cloudflared `banner timeout` 仍频发（每命令需多次重试）；r71 push 经 WS 后台 `setsid` 成功；无其它新镜像推送。用户新规：只在工作站打包、有突破打包但不自推、推送前用户决策、push 后发完整地址/tag/digest。
+- **工具加固（已提交在 `7ffb13a`）**：`tools/ws_release_pipeline.sh` 健康等待/诊断与 `tools/task_watch.py waithttp` 修改已提交；waitfile 健康等待由 300s 放宽到 900s，失败路径落盘 `container_state.txt`/`docker_logs.txt`/`model_service.log`（`docker cp`，失败回退 `tail`），waitfile 后增加容器内 Python 对 `http://127.0.0.1:50052/health` 的 120s 重试兜底，仅 HTTP health 失败才致命。
+- r69 pipeline 初始 push 失败（网络不可达，`PUSH_RC=1`）已被 r70/r71 取代。
+
+## 5. news8/S10 审计与修复（commit `d88f21a`，未进 r71、未闭环）
+
+- **官方失败回溯**：r58 的 news8 5 条公开对应 Town04 site_012（`news8-0137/0139/0141/0143/0145`，route_points=111/108.3m）全部 summary passed，但官方 detail 显示 idx19（L5 对应，scene hash `de2e21621cef182b62282c23d8e13a76`）存在行人碰撞 `walker.pedestrian.0001` at (-119.026,-150.828) frame596；其余 4 条有 ttc_brake。另外两个 exit139 infra_error 实际是 idx14(S3) 与 idx25(S9)，不是 news8。
+- **场景注入与根因**：场景注入 camera/LiDAR/radar 延迟重放 + 丢帧重复旧包；L5 latency 0.783s / drop 44%。旧逻辑未正确处理 stale/age，重复/回退 `frame_id` 会把历史包当新观测；news8 gate 的 safety gap 未按 `speed*age` 补偿，LiDAR 扫描走廊不足。
+- **修复 `d88f21a`**：改动 `contracts.py`/`sensors.py`/`runtime.py`/`safety_layer.py` + tests：解析 stale/age；重复/回退 `frame_id` 跳过历史；news8 gate 的 safety gap 做 `speed*age` 补偿；扩展 LiDAR 扫描走廊。全量单测 **256 passed**。
+- **状态**：**尚未 CARLA 闭环验证，未进入 r71**。建议优先测 `news8-0145`（L5）、`news8-0143`、`news8-0137`，并回归 `news8-0006`；测试队列 `/tmp/opencode/l2_suite_news8.tsv` 已准备。
+
+## 6. S5 全量审计与 hedge（commit `4d805bb`，未进 r71）
+
+- **公开评分几何**：公开 `S5GuidanceCriterion` 验收带 ±0.25（所有 offset tolerance=0.25），要求 `min_clearance>=0.30`；内锥/护栏同排关系导致直线 L1 净距上限 0.2447<0.30，需超带 0.0553m；`S5-0257`/L1 全部 28/28 不可行。
+- **140 例全量审计**：103 不可行、37 理论可行（L1 0/28，L2 4/28，L3 5/28，L4 14/28，L5 14/28；因 L4/L5 锥间距 8/10m 大于 6.1316m 等）。但官方 r58/r16 的 S5 槽位都固定命中 `S5-0257` L1（route n=369/247.7m，撞 streetbarrier id=121 at 197.576,237.593），所以当前官方收益仍为 0。
+- **官方 detail special metrics 与公开字段差异**：detail 中 `temporary_clearance_m=0.15`、`center_band_half_width_m=0.3`、`minimum_obstacle_clearance_m=0.0` / `clearance_zeroed_by_collision=true`、`shift_coverage_ratio=0.0`、hard_gates entered/shift/clearance 等（**不足以确认官方硬门就是 0.15**）。
+- **低风险 hedge `4d805bb`**：`detour.py` S5 profile margin `0.12→0.18`（直道 `target=offset+0.18`；S5-0257 target=0.98，验收带上限 1.05，理论净距 ~0.175，公开 0.30 仍不可能；仅对官方 0.15 口径可能有益）；同步更新 `tests/test_detour.py` 期望 0.92→0.98，`test_detour.py` **15 passed**。**未进 r71**，待 r72/后续验证。
+
+## 7. S4 审计与修复（进行中，未提交）
+
+- **官方 r58 S4 失败细节**（hash `5274f5d5...`）：task_failed/agent_blocked 40s，blocked at (-88.367,-14.875)，`RunningStopTest=1`（stop id=42 at -88.509,-150.268）；special metrics `detected_closure=true`/`right_turn_entered=false`/`goal=false`/actual 183.6m vs legal 444.124m；agent 日志无任何 `s4_traffic/s4_recovery/s4_router/s4_follow` 决策 → 高置信推断官方 task_id/case_id 不带 `S4-` 前缀，`_case_s4` gate 未触发。
+- **r69 P0 缺口**：LiDAR 后备高度阈值 ground+2.4 太高造成误触发，且未做 route 一致性/连续帧确认；`OpenDriveGraph` 忽略 `<laneOffset>`（Town03 road3/4 laneOffset -3.5m），导致 `S4-0106` A* branch None；`_s4_closure_xy` 在 replan 失败后永久锁存，follower start 返回未检查；官方 `RunningStopTest=1` 未处理（Town03 stop sign/红绿灯）；相机 foggy_dawn 待验证。
+- **离线验证**：补 laneOffset 后 `S4-0106/S4-0107` graph nominal 与 route 一致、branch 成功、replan≈491m / legal 500.1m。
+- **进行中**：已开 S4 P0 fixer 子代理实现（laneOffset、LiDAR 高度/路线一致/连续 3 帧、失败重试锁存、task gate 放松 + 单测），**尚未返回/未 commit**；之后需本地串行跑 `S4-0106`（次选 `S4-0107`，回归 `S4-0002`，wall 约 35–50min 或最坏 3600s）。
+
+## 8. S6 闭环测试状态（r71-hardtest，后台运行中）
+
+- **本地测试镜像**：已建 `myteam/ivfc-agent:r71-hardtest`（`sha256:af7e3725...`，266.9MB，HEAD `cad3a9c` 干净源码）。
+- **首次 suite 失败与修复**：13:02 suite 因本机→WS 50053 tunnel 在 200s 内未建立（rc=4）退出；已把 `/tmp/opencode/r21_tunnel_guard.sh` `waithttp` 超时 180→25s、`r21_event_suite.sh` `start_tunnel` 等待 200→600s，约 13:07 重新启动后台串行 S6 suite（`S6-0169→S6-0003→S6-0249`），输出根目录为 `runs/closed_loop_runs/r21_6ch_10case_*`。**当前后台运行中，待结果**（尚无修复后 evaluator 判定）。期间清理了残留持锁 `waithttp` 进程（仅 kill 我们启动的 PID 646316/648422）。
+- **保留的既有结果**：`S9-0120` passed、`S7-0013` passed 记录保留；`S3-0244` 已 passed 但 `Duration/Timeout 57.3/37 FAILURE` 注记保留（官方评分是否受影响需留意）。
