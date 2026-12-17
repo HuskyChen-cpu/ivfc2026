@@ -9,10 +9,13 @@ conservative and configurable; the runtime only triggers a route replan after
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+
+from .geometry import project_point_to_polyline
 
 
 @dataclass
@@ -153,14 +156,15 @@ class S4ClosureDetector:
         return triggered, tel
 
 
-__all__ = ['S4EvidenceConfig', 'S4ClosureDetector']
-
-
 def lidar_closure_row_distance(lidar_ego: Any, *,
                                min_points: int = 16,
                                min_width_m: float = 3.2,
                                min_range_m: float = 5.0,
-                               max_range_m: float = 52.0) -> float | None:
+                               max_range_m: float = 52.0,
+                               min_height_m: float = 0.30,
+                               max_height_m: float = 1.3,
+                               center_half_width_m: float = 1.5,
+                               min_center_points: int = 2) -> float | None:
     """Return forward ego-x of a full-width static row in LiDAR points.
 
     S4 closures are rows of street barriers spanning the whole road.  The
@@ -182,7 +186,7 @@ def lidar_closure_row_distance(lidar_ego: Any, *,
     if not np.any(near):
         return None
     ground = float(np.percentile(z[near], 20))
-    hi = (near & (z > ground + 0.35) & (z < ground + 2.4)
+    hi = (near & (z > ground + min_height_m) & (z < ground + max_height_m)
           & (x > min_range_m) & (x <= max_range_m))
     if int(np.count_nonzero(hi)) < min_points:
         return None
@@ -199,6 +203,11 @@ def lidar_closure_row_distance(lidar_ego: Any, *,
         lo, hiq = np.percentile(sy, [10, 90])
         if lo > -1.0 or hiq < 1.0:
             continue
+        # Reject roadside clusters/sidewalk curbs that only pass on the
+        # extremes: a full-width barrier must cover the ego corridor too.
+        if int(np.count_nonzero(
+                np.abs(sy) <= center_half_width_m)) < min_center_points:
+            continue
         if float(np.std(xs[slab])) > 1.2:
             continue
         if best is None or n > best[0]:
@@ -206,5 +215,32 @@ def lidar_closure_row_distance(lidar_ego: Any, *,
     return None if best is None else best[1]
 
 
+def lidar_row_route_consistent(route: Any, ego: Any, row_x: float, *,
+                               max_lateral_m: float = 2.5,
+                               max_yaw_diff_rad: float = math.radians(25.0),
+                               ) -> bool:
+    """Check that an ego-frame LiDAR row point lies on the route ahead."""
+    try:
+        yaw = float(ego.yaw)
+        ex, ey = float(ego.x), float(ego.y)
+        world = np.asarray(route.world, dtype=np.float64)
+        if world.ndim != 2 or world.shape[0] < 2:
+            return False
+        eg, _, _, _ = project_point_to_polyline(
+            np.array([ex, ey], dtype=np.float64), world)
+        wx = ex + math.cos(yaw) * float(row_x)
+        wy = ey + math.sin(yaw) * float(row_x)
+        proj = route.project_world(wx, wy, hint_index=int(eg))
+        if proj is None:
+            return False
+        if float(proj.distance) > float(max_lateral_m):
+            return False
+        diff = (float(proj.tangent_yaw) - yaw + math.pi) % (
+            2.0 * math.pi) - math.pi
+        return abs(diff) <= float(max_yaw_diff_rad)
+    except Exception:
+        return False
+
+
 __all__ = ['S4EvidenceConfig', 'S4ClosureDetector',
-           'lidar_closure_row_distance']
+           'lidar_closure_row_distance', 'lidar_row_route_consistent']

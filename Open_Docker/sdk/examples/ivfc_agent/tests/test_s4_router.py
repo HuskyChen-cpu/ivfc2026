@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from ivfc_agent.route import RouteTracker
 from ivfc_agent.runtime import DrivingAgent
+from ivfc_agent.s4_follow import S4RouteFollower
 from ivfc_agent.s4_router import S4Router
 
 XODR = """<?xml version="1.0"?>
@@ -130,10 +131,12 @@ class TestS4Router(unittest.TestCase):
         agent.ego_feature_builder = SimpleNamespace(origin_xy=agent.route.start_xy)
         agent.ego_estimator = SimpleNamespace(route=agent.route)
         agent.policy = None
+        agent.s4_follower = S4RouteFollower()
         ego = SimpleNamespace(x=10.0, y=2.0, yaw=0.0, route_s=0.0, route_index=0)
         ok = agent._replan_s4({'frame_id': 1}, None, ego, (60.0, 2.0), radius_m=8.0)
         self.assertTrue(ok)
         self.assertTrue(agent._s4_replanned)
+        self.assertTrue(agent.s4_follower.active)
         self.assertIs(agent.ego_estimator.route, agent.route)
         self.assertGreater(agent.route.route_length, 80.0)
         # The replanned polyline starts at the current ego position.
@@ -141,6 +144,46 @@ class TestS4Router(unittest.TestCase):
         proj2 = agent.route.project_world(20.0, 2.0)
         self.assertIsNotNone(proj2)
         self.assertGreater(proj2.s, 5.0)
+
+    def test_runtime_replan_follower_start_failure_does_not_commit(self):
+        class _FailFollower:
+            def __init__(self):
+                self.reset_called = False
+
+            def start(self, route, ego):
+                return False
+
+            def reset(self):
+                self.reset_called = True
+
+        agent = object.__new__(DrivingAgent)
+        agent.logger = None
+        agent.step_index = 0
+        agent.frame_idx = 0
+        agent._map_xml = XODR
+        agent._s4_goal_xy = (110.0, 2.0)
+        agent._s4_gps_anchor = (120.0, 30.0)
+        agent._s4_gps_scale = 1e5
+        agent._s4_world_anchor = (0.0, 2.0)
+        agent._s4_replanned = False
+        agent._s4_router = None
+        agent.route = RouteTracker({'routes': {'dense': {'world': [
+            {'x': 0.0, 'y': 2.0, 'yaw': 0.0, 'command': 'LANEFOLLOW'},
+            {'x': 120.0, 'y': 2.0, 'yaw': 0.0, 'command': 'LANEFOLLOW'}]}}})
+        old_route = agent.route
+        agent.ego_feature_builder = SimpleNamespace(origin_xy=agent.route.start_xy)
+        agent.ego_estimator = SimpleNamespace(route=agent.route)
+        agent.policy = None
+        agent.s4_follower = _FailFollower()
+        ego = SimpleNamespace(x=10.0, y=2.0, yaw=0.0, route_s=0.0,
+                              route_index=0)
+        ok = agent._replan_s4({'frame_id': 1}, None, ego, (60.0, 2.0),
+                              radius_m=8.0)
+        self.assertFalse(ok)
+        self.assertFalse(agent._s4_replanned)
+        self.assertIs(agent.route, old_route)
+        self.assertIs(agent.ego_estimator.route, old_route)
+        self.assertTrue(agent.s4_follower.reset_called)
 
     def test_s4_post_goal_pulse_resets_blocked_timer(self):
         agent = object.__new__(DrivingAgent)

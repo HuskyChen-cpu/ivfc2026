@@ -12,6 +12,7 @@ import base64
 import json
 import math
 import os
+import re
 import time
 import traceback
 from typing import Any
@@ -37,7 +38,12 @@ from .route import RouteTracker
 from .safety_layer import SafetyLayer
 from .safety_trace import SafetyTraceLogger
 from .s9_controller import S9ControllerConfig, S9ParkingController
-from .s4_evidence import S4ClosureDetector, S4EvidenceConfig
+from .s4_evidence import (
+    S4ClosureDetector,
+    S4EvidenceConfig,
+    lidar_closure_row_distance,
+    lidar_row_route_consistent,
+)
 from .s4_recovery import S4RecoveryController
 from .s4_follow import S4RouteFollower
 from .s4_traffic import S4TrafficGovernor
@@ -245,8 +251,11 @@ class DrivingAgent:
         """
         snapshot = self._task_snapshot(request.get('task'))
         task_obj = request.get('task') if isinstance(request, dict) else None
-        if isinstance(task_obj, dict) and task_obj.get('task_id'):
-            self.task_id = str(task_obj.get('task_id'))
+        if isinstance(task_obj, dict):
+            if task_obj.get('task_id'):
+                self.task_id = str(task_obj.get('task_id'))
+            if task_obj.get('type'):
+                self._task_type = str(task_obj.get('type'))
         if self._last_task_snapshot is not None and snapshot != self._last_task_snapshot:
             # Step 的 navigation 可能缺失（官方固定 rig 不带该字段），此时
             # 退回 reset 时保存的基线导航，避免把路线替换成空折线。
@@ -353,6 +362,8 @@ class DrivingAgent:
         self.logger = None
         self._decision_states = {}
         self.task_id = ''
+        self._task_type = ''
+        self._map_town = ''
         self._end_hold_steps = 0
         self._end_hold_done = False
         self._parking_route_key = None
@@ -369,6 +380,8 @@ class DrivingAgent:
         self._s4_follow_prev_state = None
         self._s4_traffic_prev_state = None
         self._s4_closure_xy = None
+        self._s4_lidar_streak = []
+        self._s4_retry_cooldown = 0
         self._s4_rec_prev_state = None
         self._s4_goal_pulse_start_t = None
         self._s4_goal_pulse_next_t = None
@@ -434,6 +447,7 @@ class DrivingAgent:
             self._map_xml = str(raw_map.get('content') or '') if isinstance(raw_map, dict) else ''
         except Exception:
             self._map_xml = ''
+        self._map_town = self._detect_map_town(self._map_xml)
         try:
             self._s4_detector = S4ClosureDetector(S4EvidenceConfig())
         except Exception:
@@ -602,6 +616,8 @@ class DrivingAgent:
         task_obj = request.get('task') if isinstance(request, dict) else None
         if isinstance(task_obj, dict):
             self.task_id = str(task_obj.get('task_id') or '')
+            self._task_type = str(task_obj.get('type') or '')
+        s4_gate = self._s4_gate()
         self._configure_task_comfort()
         if self.safety_layer is not None:
             self.safety_layer.set_logger(self.logger)
@@ -622,6 +638,11 @@ class DrivingAgent:
             'route_length_m': float(self.route.route_length),
             'map_bytes': len(request.get('map', {}).get('content', '') or ''),
             'task': request.get('task'),
+            'task_id': self.task_id,
+            'case_id': self.case_id,
+            'map_town': self._map_town,
+            '_case_s4': bool(s4_gate.get('enabled')),
+            's4_gate': s4_gate,
             'backend': getattr(self.backend, 'name', type(self.backend).__name__),
             'bev_shape': [self.config.bev.channels,
                           self.config.bev.height,
@@ -629,10 +650,14 @@ class DrivingAgent:
             'bev_mode': ('6ch' if self.config.bev.use_ivfc_bev else '1ch'),
             'bev_pt_dir': self.config.bev.ivfc_bev_pt_dir,
         })
+        s4_mode = ('explicit' if s4_gate.get('explicit')
+                   else 'passive' if s4_gate.get('passive') else 'off')
         print(
-            'IVFC agent ready: backend=%s route_points=%d route_length=%.1fm cameras=%s'
+            'IVFC agent ready: backend=%s route_points=%d route_length=%.1fm '
+            'cameras=%s task_id=%s case_id=%s map_town=%s s4_gate=%s'
             % (getattr(self.backend, 'name', '?'), len(dense.get('world', [])),
-               self.route.route_length, list(self.registry.camera_ids)),
+               self.route.route_length, list(self.registry.camera_ids),
+               self.task_id, self.case_id, self._map_town, s4_mode),
             flush=True,
         )
 
@@ -1160,6 +1185,48 @@ class DrivingAgent:
                 return None
         return None
 
+    @staticmethod
+    def _detect_map_town(map_xml: str) -> str:
+        # CARLA Town03 / Town03_Opt nominal maps carry a unique OpenDRIVE
+        # header date; other towns differ (verified against public maps).
+        head = str(map_xml or '')[:4096]
+        return 'Town03' if '2020-07-31T16:15:37' in head else ''
+
+    @staticmethod
+    def _has_s4_boundary_token(text: Any) -> bool:
+        return re.search(r'(?<![a-z0-9])s4(?![a-z0-9])',
+                         str(text or '').lower()) is not None
+
+    @staticmethod
+    def _has_other_scene_token(text: Any) -> bool:
+        return re.search(r'(?<![a-z0-9])(?:s[12356789]|news8)(?![a-z0-9])',
+                         str(text or '').lower()) is not None
+
+    def _s4_gate(self) -> dict[str, Any]:
+        task_id = str(getattr(self, 'task_id', '') or '')
+        case_id = str(getattr(self, 'case_id', '') or '')
+        ids = task_id + ' ' + case_id
+        explicit = self._has_s4_boundary_token(ids)
+        other = self._has_other_scene_token(ids)
+        task_type = str(getattr(self, '_task_type', '') or '').lower()
+        nav_task = any(k in task_type
+                       for k in ('navigate', 'navigation', 'route'))
+        town = str(getattr(self, '_map_town', '') or '')
+        passive = bool(not explicit and not other and town == 'Town03'
+                       and nav_task)
+        return {
+            'task_id': task_id,
+            'case_id': case_id,
+            'task_type': task_type,
+            'map_town': town,
+            'explicit': bool(explicit),
+            'passive': passive,
+            'enabled': bool(explicit or passive),
+            # Traffic governor stays explicit-S4 only so other Town03
+            # navigation scenes are never affected.
+            'traffic': bool(explicit),
+        }
+
     def _detect_s4_closure(self, obs: Observation, ego: Any,
                            lidar_ego: np.ndarray | None) -> tuple[float, float] | None:
         """Return a world-space closure point once field evidence is seen."""
@@ -1172,17 +1239,33 @@ class DrivingAgent:
             traceback.print_exc()
             triggered = False
             tel = {}
+        tel = dict(tel or {})
         lidar_row_x = None
-        if not triggered:
-            try:
-                from .s4_evidence import lidar_closure_row_distance
-                lidar_row_x = lidar_closure_row_distance(lidar_ego)
-                if lidar_row_x is not None:
-                    triggered = True
-                    tel = dict(tel or {})
-                    tel['lidar_row_x'] = round(float(lidar_row_x), 2)
-            except Exception:
-                lidar_row_x = None
+        cand_x = None
+        try:
+            cand_x = lidar_closure_row_distance(lidar_ego)
+            if cand_x is not None and lidar_row_route_consistent(
+                    self.route, ego, cand_x):
+                streak = list(getattr(self, '_s4_lidar_streak', None) or [])
+                streak.append(float(cand_x))
+                self._s4_lidar_streak = streak[-3:]
+                tel['lidar_candidate_x'] = round(float(cand_x), 2)
+                tel['lidar_streak'] = len(self._s4_lidar_streak)
+                if len(self._s4_lidar_streak) >= 3:
+                    lidar_row_x = float(np.median(self._s4_lidar_streak))
+            else:
+                self._s4_lidar_streak = []
+                tel['lidar_streak'] = 0
+        except Exception:
+            traceback.print_exc()
+            self._s4_lidar_streak = []
+        if lidar_row_x is not None:
+            triggered = True
+            tel['lidar_row_x'] = round(float(lidar_row_x), 2)
+        try:
+            det.last_telemetry = tel
+        except Exception:
+            pass
         if not triggered:
             return None
         try:
@@ -1227,24 +1310,53 @@ class DrivingAgent:
             navigation = res.get('navigation') or {}
             new_route = RouteTracker(navigation)
             new_route.reset()
-            self.route = new_route
-            self.ego_estimator.route = new_route
-            if getattr(self, 'ego_feature_builder', None) is not None:
-                self.ego_feature_builder.origin_xy = self.route.start_xy
-            if getattr(self, 'policy', None) is not None:
-                self.policy._prediction = None
-            proj = new_route.project_world(float(ego.x), float(ego.y))
-            if proj is not None:
+            follower = getattr(self, 's4_follower', None)
+            follower_ok = False
+            if follower is not None:
                 try:
-                    ego.route_s = float(proj.s)
-                    ego.route_index = int(proj.index)
+                    follower_ok = bool(follower.start(new_route, ego))
                 except Exception:
-                    pass
-            self._s4_replanned = True
+                    traceback.print_exc()
+                    follower_ok = False
+                if not follower_ok:
+                    try:
+                        follower.reset()
+                    except Exception:
+                        pass
+            if not follower_ok:
+                fail_meta = dict(meta)
+                fail_meta['reason'] = 'follower_start_failed'
+                self._emit_decision(request, 's4_router', 's4_replan_failed',
+                                    obs=obs, meta=fail_meta)
+                return False
+            old_route = getattr(self, 'route', None)
+            old_est = getattr(self, 'ego_estimator', None)
+            old_est_route = getattr(old_est, 'route', None)
             try:
-                self.s4_follower.start(new_route, ego)
+                self.route = new_route
+                self.ego_estimator.route = new_route
+                if getattr(self, 'ego_feature_builder', None) is not None:
+                    self.ego_feature_builder.origin_xy = self.route.start_xy
+                if getattr(self, 'policy', None) is not None:
+                    self.policy._prediction = None
+                proj = new_route.project_world(float(ego.x), float(ego.y))
+                if proj is not None:
+                    try:
+                        ego.route_s = float(proj.s)
+                        ego.route_index = int(proj.index)
+                    except Exception:
+                        pass
+                self._s4_replanned = True
             except Exception:
                 traceback.print_exc()
+                self.route = old_route
+                if old_est is not None:
+                    old_est.route = old_est_route
+                try:
+                    follower.reset()
+                except Exception:
+                    pass
+                return False
             self._emit_decision(request, 's4_router', 's4_replan',
                                 obs=obs, meta=meta)
             if self.logger is not None:
@@ -1264,9 +1376,7 @@ class DrivingAgent:
         """Optional S4 field-evidence capture (IVFC_DETOUR_DUMP=1, S4 only)."""
         if os.environ.get('IVFC_DETOUR_DUMP') != '1':
             return
-        task_id = str(getattr(self, 'task_id', '') or '')
-        case_id = str(getattr(self, 'case_id', '') or '')
-        if not (task_id.startswith('S4-') or case_id.startswith('S4-')):
+        if not self._s4_gate().get('enabled'):
             return
         step = int(self.step_index)
         if step % 20 != 0:
@@ -1329,10 +1439,15 @@ class DrivingAgent:
                 request, obs, lidar_ego, lidar_bev)
             bev_ms = (time.perf_counter() - bev_started) * 1000.0
             self._capture_s4_debug(obs, ego, lidar_ego)
-            _case_s4 = (self.task_id.startswith('S4-')
-                        or str(getattr(self, 'case_id', '')).startswith('S4-'))
+            s4_gate = self._s4_gate()
+            _case_s4 = bool(s4_gate.get('enabled'))
+            _s4_traffic_case = bool(s4_gate.get('traffic'))
+            if _case_s4 and int(getattr(self, '_s4_retry_cooldown', 0)
+                                or 0) > 0:
+                self._s4_retry_cooldown = int(self._s4_retry_cooldown) - 1
             if (_case_s4 and not self._s4_replanned
                     and self._s4_closure_xy is None
+                    and int(getattr(self, '_s4_retry_cooldown', 0) or 0) <= 0
                     and not (self.s4_recovery is not None
                              and self.s4_recovery.active)):
                 closure_xy = self._detect_s4_closure(obs, ego, lidar_ego)
@@ -1374,6 +1489,12 @@ class DrivingAgent:
                     if not started:
                         if self._replan_s4(request, obs, ego, closure_xy):
                             self._s4_closure_xy = None
+                        else:
+                            # Do not latch an unconfirmed closure; retry after
+                            # a short cooldown instead of never detecting again.
+                            self._s4_closure_xy = None
+                            self._s4_retry_cooldown = 100
+                            self._s4_lidar_streak = []
 
             model_input = self._make_model_input(
                 request, obs, ego, lidar_bev, ivfc_bev_grid, bev_channel_names)
@@ -1718,6 +1839,10 @@ class DrivingAgent:
                     self.s4_recovery.stop()
                     if ok:
                         self._s4_closure_xy = None
+                    else:
+                        self._s4_closure_xy = None
+                        self._s4_retry_cooldown = 100
+                        self._s4_lidar_streak = []
                     self._emit_decision(
                         request, 's4_recovery',
                         's4_reverse_done' if ok else 's4_replan_failed',
@@ -1761,7 +1886,7 @@ class DrivingAgent:
             # S4 信号灯：Town01 交通灯按 45s 同步周期运行。接近本车道
             # 受控停止线时按周期相位（首次由前视相机红灯->绿灯跳变标定）
             # 停车等待绿灯，保证 RunningRedLightTest=0。
-            if _case_s4 and self.s4_traffic is not None:
+            if _s4_traffic_case and self.s4_traffic is not None:
                 try:
                     cam_front = (obs.cameras.get('front')
                                  if isinstance(getattr(obs, 'cameras', None), dict)

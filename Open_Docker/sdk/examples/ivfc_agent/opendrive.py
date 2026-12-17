@@ -107,16 +107,28 @@ class OpenDriveGraph:
             return -total
         return 0.0
 
+    @staticmethod
+    def _lane_offset_poly(road: dict, s: float) -> float:
+        recs = road.get('lane_offsets') or []
+        if not recs:
+            return 0.0
+        rec = recs[0]
+        for cand in recs:
+            if cand['s'] <= s + 1e-6:
+                rec = cand
+            else:
+                break
+        return _poly(rec, s - rec['s'])
+
     def _lane_point(self, road: dict, sec_idx: int, lane_id: int,
                     s: float) -> tuple[float, float, float]:
         x, y, h = self._ref_pose(road, s)
-        off = self._lane_offset(road, sec_idx, lane_id, s)
+        # Signed rightward offset; laneOffset is signed left-positive t in
+        # OpenDRIVE, so subtract it from the lane's own rightward offset.
+        off = (self._lane_offset(road, sec_idx, lane_id, s)
+               - self._lane_offset_poly(road, s))
         # OpenDRIVE right normal in XODR coords = (sin h, -cos h)
         rx, ry = math.sin(h), -math.cos(h)
-        if lane_id > 0:
-            off = -abs(off)
-        else:
-            off = abs(off)
         x2 = x + rx * off
         y2 = y + ry * off
         # Convert to CARLA world frame (y flip, yaw flip)
@@ -156,6 +168,13 @@ class OpenDriveGraph:
                     x=float(gg.get('x', 0.0)), y=float(gg.get('y', 0.0)),
                     hdg=float(gg.get('hdg', 0.0)), kind=kind, k=k))
             geoms.sort(key=lambda z: z.s)
+            lane_offsets = []
+            for lo in rd.findall('.//lanes/laneOffset'):
+                rec = {'s': float(lo.get('s', 0.0))}
+                for key in ('a', 'b', 'c', 'd'):
+                    rec[key] = float(lo.get(key, 0.0) or 0.0)
+                lane_offsets.append(rec)
+            lane_offsets.sort(key=lambda z: z['s'])
             sections = []
             for sec in rd.findall('.//laneSection'):
                 s_sec = float(sec.get('s', 0.0))
@@ -204,6 +223,7 @@ class OpenDriveGraph:
                 'id': rid, 'length': road_len,
                 'junction': rd.get('junction'),
                 'geoms': geoms, 'sections': sections,
+                'lane_offsets': lane_offsets,
                 'predecessor': pre, 'successor': suc,
             }
 
