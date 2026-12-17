@@ -182,7 +182,7 @@ class TestParkingAssist(unittest.TestCase):
         # Past the bay centre with aligned lateral but ~2 deg heading error:
         # reverse back toward the centre while steering yaw to zero.
         assist = ParkingAssist(ParkingConfig(enabled=True))
-        pose = _bay_pose(-0.30, 0.05, yaw_err=math.radians(-2.0))
+        pose = _bay_pose(-0.30, 0.05, yaw_err=math.radians(-5.0))
         out = assist.apply(_control(), _task(0.0, 0.0), pose,
                            0.0, 0.0, route_follow=True,
                            route_steer=0.0, dt=0.05)

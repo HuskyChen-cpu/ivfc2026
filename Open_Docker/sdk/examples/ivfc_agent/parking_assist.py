@@ -308,8 +308,8 @@ class ParkingAssist:
                 if (not inside and self._align_phase == 0
                         and abs(float(speed)) < 0.25
                         and along_bay <= -0.10
-                        and abs(cross_bay) <= 0.10
-                        and abs(yaw_err) <= math.radians(4.0)):
+                        and abs(cross_bay) <= 0.12
+                        and abs(yaw_err) <= math.radians(8.0)):
                     self._align_phase = 1
                     self._align_steps = 0
                 if not inside and self._align_phase == 1:
