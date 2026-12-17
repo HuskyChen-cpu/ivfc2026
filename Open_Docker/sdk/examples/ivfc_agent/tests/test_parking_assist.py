@@ -178,52 +178,22 @@ class TestParkingAssist(unittest.TestCase):
         self.assertEqual(out['brake'], 1.0)
         self.assertEqual(out['throttle'], 0.0)
 
-    def test_route_follow_reverse_aligns_yaw_when_stopped(self):
-        # S6-0169 stopped at bay centre with ~10 deg yaw error.  Reverse
-        # alignment must turn the wheel correctly instead of freezing.
+    def test_route_follow_reverse_back_steers_to_correct_yaw(self):
+        # Past the bay centre with aligned lateral but ~2 deg heading error:
+        # reverse back toward the centre while steering yaw to zero.
         assist = ParkingAssist(ParkingConfig(enabled=True))
-        yaw = math.radians(10.0)
-        ax, ay = 0.06, -0.05
-        pose = (ax - _GNSS_OFFSET_M * math.cos(yaw),
-                ay - _GNSS_OFFSET_M * math.sin(yaw), yaw)
+        pose = _bay_pose(-0.30, 0.05, yaw_err=math.radians(-2.0))
         out = assist.apply(_control(), _task(0.0, 0.0), pose,
-                           0.0, 0.0, route_follow=True, dt=0.05)
-        self.assertEqual(assist.last_telemetry.get('reason'), 'reverse_align')
+                           0.0, 0.0, route_follow=True,
+                           route_steer=0.0, dt=0.05)
+        self.assertEqual(assist.last_telemetry.get('reason'), 'reverse_back')
         self.assertTrue(out.get('reverse'))
         self.assertGreater(out.get('throttle', 0.0), 0.0)
-        self.assertGreater(out.get('steer', 0.0), 0.2)
+        self.assertGreater(out.get('steer', 0.0), 0.0)
 
-    def test_route_follow_reverse_maneuver_converges_into_window(self):
-        assist = ParkingAssist(ParkingConfig(enabled=True))
-        yaw = math.radians(10.0)
-        ax, ay = 0.06, -0.05
-        speed = 0.0  # signed around the bay axis: negative = reverse
-        dt = 0.05
-        reason = ''
-        for _ in range(600):
-            pose = (ax - _GNSS_OFFSET_M * math.cos(yaw),
-                    ay - _GNSS_OFFSET_M * math.sin(yaw), yaw)
-            out = assist.apply(_control(), _task(0.0, 0.0), pose,
-                               0.0, abs(speed), route_follow=True, dt=dt)
-            reason = str(assist.last_telemetry.get('reason') or '')
-            if reason == 'parked':
-                break
-            brake = float(out.get('brake', 0.0) or 0.0)
-            throttle = float(out.get('throttle', 0.0) or 0.0)
-            if brake > 0.0:
-                if abs(speed) > 1e-9:
-                    speed = math.copysign(
-                        max(0.0, abs(speed) - 2.5 * dt), speed)
-            elif throttle > 0.0:
-                target = -0.45 if out.get('reverse') else 0.45
-                delta = target - speed
-                speed += max(-0.8 * dt, min(0.8 * dt, delta))
-            else:
-                speed *= 0.96
-            steer = float(out.get('steer', 0.0) or 0.0)
-            yaw += speed / 2.85 * math.tan(steer) * dt
-            ax += speed * math.cos(yaw) * dt
-            ay += speed * math.sin(yaw) * dt
+    def test_route_follow_reverse_back_converges_into_window(self):
+        reason, ax, ay, yaw, _ = self._run_bay_sim(
+            0.50, -0.03, math.radians(1.0), 0.0, line_steer=False)
         self.assertEqual(reason, 'parked')
         self.assertLessEqual(abs(ax), 0.22 + 1e-6)
         self.assertLessEqual(abs(ay), 0.10 + 1e-6)
@@ -276,24 +246,33 @@ class TestParkingAssist(unittest.TestCase):
                 self.assertEqual(sample_out['throttle'], 0.0)
                 self.assertGreater(sample_out['brake'], 0.0)
 
-    def test_route_follow_close_approach_with_yaw_error_stops_centered(self):
-        # Even when yaw error keeps the car from parking, it must stop at
-        # the bay centre rather than driving past it and circling away.
+    @staticmethod
+    def _line_route_steer(ax, ay, yaw):
+        # Pure-pursuit along the straight bay axis for 2-D unit simulations.
+        dx, dy = 2.2, -ay
+        c, s = math.cos(yaw), math.sin(yaw)
+        fwd = dx * c + dy * s
+        lat = -dx * s + dy * c
+        bearing = math.atan2(lat, max(fwd, 0.2))
+        yaw_err = (0.0 - yaw + math.pi) % (2.0 * math.pi) - math.pi
+        return max(-0.55, min(0.55, 1.25 * bearing + 1.35 * yaw_err))
+
+    def _run_bay_sim(self, ax, ay, yaw, speed, *, steps=900,
+                     line_steer=True):
         assist = ParkingAssist(ParkingConfig(enabled=True))
         task = _task(0.0, 0.0)
-        speed = 1.2
         dt = 0.05
-        yaw = -math.radians(6.8)
-        ax, ay = -1.5, 0.0
-        min_along = 1.5
-        out = None
-        for _ in range(300):
+        reason = ''
+        for _ in range(steps):
             pose = (ax - _GNSS_OFFSET_M * math.cos(yaw),
                     ay - _GNSS_OFFSET_M * math.sin(yaw), yaw)
+            rs = (self._line_route_steer(ax, ay, yaw)
+                  if line_steer else 0.0)
             out = assist.apply(_control(), task, pose, 0.0, abs(speed),
-                               route_follow=True, route_steer=0.0, dt=dt)
-            along = -ax
-            min_along = min(min_along, along)
+                               route_follow=True, route_steer=rs, dt=dt)
+            reason = str(assist.last_telemetry.get('reason') or '')
+            if reason == 'parked':
+                break
             brake = float(out.get('brake', 0.0) or 0.0)
             throttle = float(out.get('throttle', 0.0) or 0.0)
             if brake > 0.0:
@@ -309,11 +288,25 @@ class TestParkingAssist(unittest.TestCase):
             yaw += speed / 2.85 * math.tan(steer) * dt
             ax += speed * math.cos(yaw) * dt
             ay += speed * math.sin(yaw) * dt
-        self.assertGreaterEqual(min_along, -0.08)
-        self.assertLessEqual(abs(-ax), 0.22)
-        self.assertLess(abs(speed), 0.02)
-        self.assertEqual(out['throttle'], 0.0)
-        self.assertGreater(out['brake'], 0.0)
+        return reason, ax, ay, yaw, speed
+
+    def test_route_follow_close_approach_with_yaw_error_parks(self):
+        reason, ax, ay, yaw, _ = self._run_bay_sim(
+            -1.5, 0.0, -math.radians(6.8), 1.2)
+        self.assertEqual(reason, 'parked')
+        self.assertLessEqual(abs(ax), 0.22 + 1e-6)
+        self.assertLessEqual(abs(ay), 0.10 + 1e-6)
+        self.assertLessEqual(abs(math.degrees(yaw)), 2.5 + 1e-3)
+
+    def test_route_follow_overshoot_align_then_reverse_parks(self):
+        # Mirrors S6-0169: stopped at bay centre with ~10 deg heading error
+        # and lateral offset; use straight route overshoot then reverse back.
+        reason, ax, ay, yaw, _ = self._run_bay_sim(
+            0.06, -0.05, math.radians(10.0), 0.0)
+        self.assertEqual(reason, 'parked')
+        self.assertLessEqual(abs(ax), 0.22 + 1e-6)
+        self.assertLessEqual(abs(ay), 0.10 + 1e-6)
+        self.assertLessEqual(abs(math.degrees(yaw)), 2.5 + 1e-3)
 
     def test_route_follow_overshoot_brakes_instead_of_driving_away(self):
         assist = ParkingAssist(ParkingConfig(enabled=True))
@@ -335,12 +328,17 @@ class TestParkingAssist(unittest.TestCase):
     def test_route_follow_keeps_route_steer_until_terminal_window(self):
         assist = ParkingAssist(ParkingConfig(enabled=True))
         task = _task(0.0, 0.0)
-        # ~1.55 m from the bay centre: still follow the rebuilt route.
+        # 1.5 m out: follow rebuilt route.
         out = assist.apply(_control(), task, _bay_pose(1.5, 0.4), 0.0, 0.5,
                            route_follow=True, route_steer=0.33, dt=0.05)
         self.assertAlmostEqual(out['steer'], 0.33)
-        # ~0.58 m out: terminal direct bay-centre alignment takes over.
+        # 0.58 m out with large lateral error: still route steering (direct
+        # bay-center pursuit would fight the heading correction).
         out = assist.apply(_control(), task, _bay_pose(0.5, 0.3), 0.0, 0.2,
+                           route_follow=True, route_steer=0.33, dt=0.05)
+        self.assertAlmostEqual(out['steer'], 0.33)
+        # 0.50 m out, laterally centered: terminal bay-centre aim takes over.
+        out = assist.apply(_control(), task, _bay_pose(0.5, 0.05), 0.0, 0.2,
                            route_follow=True, route_steer=0.33, dt=0.05)
         self.assertNotAlmostEqual(out['steer'], 0.33)
 

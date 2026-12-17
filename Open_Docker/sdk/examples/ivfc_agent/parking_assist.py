@@ -297,82 +297,48 @@ class ParkingAssist:
                 inside = (abs(along_bay) <= 0.22
                           and abs(cross_bay) <= 0.10
                           and abs(yaw_err) <= math.radians(2.5))
-                # If we stopped/slowed near the bay with the heading still
-                # misaligned, a short reverse arc restores yaw instead of
-                # freezing a 5-10 deg error at along_bay<=0.  Reverse moves
-                # the actor back toward the bay centre while turning.
-                if not inside and self._align_phase == 0:
-                    if (abs(float(speed)) < 0.15
-                            and abs(yaw_err) > math.radians(2.5)
-                            and -0.25 <= along_bay <= 0.15
-                            and abs(cross_bay) <= 0.20):
-                        self._align_phase = 1
-                        self._align_steps = 0
-                        self._align_start_along = float(along_bay)
-                if not inside and self._align_phase in (1, 2):
+                # If the bay centre is already behind us but heading/lateral
+                # error remain, use the route's straight 2.5 m overshoot to
+                # finish alignment; then reverse straight back into the bay.
+                misaligned = (abs(yaw_err) > math.radians(2.2)
+                              or abs(cross_bay) > 0.08)
+                route_valid = (
+                    route_steer is not None
+                    and math.isfinite(float(route_steer)))
+                if (not inside and self._align_phase == 0
+                        and abs(float(speed)) < 0.25
+                        and along_bay <= -0.10
+                        and abs(cross_bay) <= 0.10
+                        and abs(yaw_err) <= math.radians(4.0)):
+                    self._align_phase = 1
+                    self._align_steps = 0
+                if not inside and self._align_phase == 1:
                     step = int(self._align_steps) + 1
-                    if self._align_phase == 1:
-                        aligned = abs(yaw_err) <= math.radians(1.8)
-                        moved = (along_bay - self._align_start_along >= 0.85)
-                        if (aligned or moved or along_bay >= 0.42
-                                or step >= 120):
-                            self._align_phase = 2
-                            step = 1
-                        else:
-                            self._align_steps = step
-                            steer_mag = (
-                                0.55 if abs(yaw_err) > math.radians(2.0)
-                                else min(0.55, 6.0 * abs(yaw_err)))
-                            steer = -math.copysign(steer_mag, yaw_err)
-                            spd_mag = abs(float(speed))
-                            out['throttle'] = (
-                                0.32 if spd_mag < 0.45 else 0.0)
-                            out['brake'] = 0.0
-                            out['steer'] = steer
-                            out['reverse'] = True
-                            out['hand_brake'] = False
-                            self._engaged = True
-                            self.last_telemetry = {
-                                'enabled': True, 'active': True,
-                                'reason': 'reverse_align',
-                                'route_follow': True,
-                                'distance': round(distance, 2),
-                                'along': round(along, 2),
-                                'cross': round(cross, 2),
-                                'bay_along': round(along_bay, 2),
-                                'bay_cross': round(cross_bay, 2),
-                                'yaw_err_deg': round(
-                                    math.degrees(yaw_err), 1),
-                                'align_phase': 1,
-                            }
-                            return out
-                    if self._align_phase == 2:
+                    if along_bay > 0.28 or step > 240:
+                        self._align_phase = 0
+                    else:
+                        self._align_steps = step
+                        steer = max(-0.35, min(0.35, -1.2 * yaw_err))
                         spd_mag = abs(float(speed))
-                        if spd_mag < 0.08 or step >= 15:
-                            self._align_phase = 0
-                            self._align_steps = 0
-                        else:
-                            self._align_steps = step
-                            out['throttle'] = 0.0
-                            out['brake'] = 0.8
-                            out['steer'] = 0.0
-                            out['reverse'] = False
-                            out['hand_brake'] = False
-                            self._engaged = True
-                            self.last_telemetry = {
-                                'enabled': True, 'active': True,
-                                'reason': 'reverse_align_stop',
-                                'route_follow': True,
-                                'distance': round(distance, 2),
-                                'along': round(along, 2),
-                                'cross': round(cross, 2),
-                                'bay_along': round(along_bay, 2),
-                                'bay_cross': round(cross_bay, 2),
-                                'yaw_err_deg': round(
-                                    math.degrees(yaw_err), 1),
-                                'align_phase': 2,
-                            }
-                            return out
+                        out['throttle'] = (
+                            0.32 if spd_mag < 0.30 else 0.0)
+                        out['brake'] = 0.0
+                        out['steer'] = steer
+                        out['reverse'] = True
+                        out['hand_brake'] = False
+                        self._engaged = True
+                        self.last_telemetry = {
+                            'enabled': True, 'active': True,
+                            'reason': 'reverse_back',
+                            'route_follow': True,
+                            'distance': round(distance, 2),
+                            'along': round(along, 2),
+                            'cross': round(cross, 2),
+                            'bay_along': round(along_bay, 2),
+                            'bay_cross': round(cross_bay, 2),
+                            'yaw_err_deg': round(math.degrees(yaw_err), 1),
+                        }
+                        return out
                 if inside:
                     self.reset()
                     out['throttle'] = 0.0
@@ -382,38 +348,39 @@ class ParkingAssist:
                     out['hand_brake'] = False
                     reason = 'parked'
                 else:
-                    if along_bay <= 0.0:
-                        # Overshot the bay centre: stop instead of driving
-                        # away (a pursuit bearing would treat the target
-                        # behind as ahead and accelerate around the loop).
+                    overshoot_align = (
+                        along_bay <= 0.0 and along_bay >= -1.8
+                        and misaligned and route_valid)
+                    if along_bay <= 0.0 and not overshoot_align:
                         steer = 0.0
                         desired = 0.0
                     else:
-                        if actor_distance <= 0.9:
-                            # Final parallel-bay alignment near the centre:
-                            # aim directly at the bay centre and kill yaw.
+                        if (along_bay > 0.0 and actor_distance <= 0.9
+                                and abs(cross_bay) <= 0.08):
+                            # Very close and laterally centred: aim at bay
+                            # centre and kill yaw.
                             by = (ex * math.cos(yaw) + ey * math.sin(yaw))
                             bx = (-ex * math.sin(yaw) + ey * math.cos(yaw))
                             bearing = math.atan2(bx, max(0.20, by))
                             steer = 1.15 * bearing + 1.25 * yaw_err
                             steer = max(-0.6, min(0.6, steer))
-                        elif (route_steer is not None
-                              and math.isfinite(float(route_steer))):
-                            # Keep following the rebuilt route's straight
-                            # final section while merging; switching to
-                            # direct pursuit too early fights the heading.
+                        elif route_valid:
+                            # Follow the rebuilt route (including its 2.5 m
+                            # straight overshoot) until heading/cross settle.
                             steer = float(route_steer)
                         else:
                             steer = float(control.get('steer', 0.0) or 0.0)
-                        # Taper by remaining along-bay distance (earlier
-                        # than 2-D distance) and cap speed when yaw error is
-                        # large so heading can converge before the window.
-                        yaw_allow = (
-                            1.9 if abs(yaw_err) <= math.radians(2.5)
-                            else max(0.35, 1.9 - 3.0 * abs(yaw_err)))
-                        desired = min(
-                            1.9, yaw_allow,
-                            max(0.22, 0.65 * math.sqrt(along_bay)))
+                        if overshoot_align:
+                            desired = (
+                                0.30 if abs(yaw_err) > math.radians(8.0)
+                                else 0.45)
+                        else:
+                            yaw_allow = (
+                                1.9 if abs(yaw_err) <= math.radians(2.5)
+                                else max(0.35, 1.9 - 3.0 * abs(yaw_err)))
+                            desired = min(
+                                1.9, yaw_allow,
+                                max(0.22, 0.65 * math.sqrt(along_bay)))
                     out['steer'] = max(-0.8, min(0.8, steer))
                     thr, brk = self._smooth_speed(
                         speed, desired,
@@ -422,14 +389,13 @@ class ParkingAssist:
                         dt=dt, max_throttle=0.45, max_brake=0.42)
                     throttle = max(0.0, min(0.45, thr))
                     brake = max(0.0, min(1.0, brk))
-                    # CARLA's MKZ has a low-throttle deadband (~0.18 keeps
-                    # it at 0.03 m/s).  Only add torque above it at very low
-                    # speed while the bay is still ahead; applying this at
-                    # speed pins throttle and prevents slowing for the stop.
+                    # MKZ low-throttle deadband: only boost at very low
+                    # speed while the bay is still ahead or during overshoot
+                    # alignment, never during fast coasting.
                     if (brake <= 0.0 and throttle > 0.0
                             and speed < 0.25
                             and actor_distance < 3.2
-                            and along_bay > 0.25
+                            and (along_bay > 0.25 or overshoot_align)
                             and actor_distance > 0.30):
                         throttle = max(throttle, 0.32)
                     out['throttle'] = throttle
