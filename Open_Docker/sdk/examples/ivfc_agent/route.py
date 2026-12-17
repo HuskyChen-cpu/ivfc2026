@@ -311,8 +311,12 @@ class RouteTracker:
             pre_frac = min(0.12, alpha_stop * 0.5)
             if along <= 8.0:
                 pre_start = pre_end = 0.0
-                merge_start = merge_end = 0.0
                 pre_frac = 0.0
+                # Short redirect: keep a short straight lead-in then a
+                # continuous merge; the old zero-span branch jumped the
+                # full lateral offset on the first 0.5 m step.
+                merge_start = max(0.0, along * 0.15)
+                merge_end = max(merge_start + 0.5, along - 1.0)
             else:
                 pre_end = max(2.0, along - 14.5)
                 pre_start = max(0.0, pre_end - 6.0)

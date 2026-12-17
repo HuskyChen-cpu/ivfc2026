@@ -40,6 +40,26 @@ class TestParkingRouteExtension(unittest.TestCase):
         self.assertLess(min_dist, 0.8)
         self.assertGreater(len(new_route.gps), 2)
 
+    def test_short_redirect_merge_is_smooth(self):
+        route = _straight_route()
+        new_route = route.extended_to_parking_point(
+            70.0, 3.0, 0.0, 62.0, 0.0,
+            stop_margin_m=0.35, straight_overshoot_m=2.5,
+            gps_offset_m=1.3936, step_m=0.5)
+        self.assertIsNotNone(new_route)
+        import math
+        pts = new_route.world[-8:]
+        max_heading = max(
+            abs(math.degrees(math.atan2(float(b[1] - a[1]),
+                                        float(b[0] - a[0]))))
+            for a, b in zip(pts[:-1], pts[1:])
+            if abs(float(b[0] - a[0])) + abs(float(b[1] - a[1])) > 1e-6)
+        # The old zero-span branch put the full lateral offset into one
+        # 0.5 m step (~63 deg); smooth merge must stay well below that.
+        self.assertLess(max_heading, 45.0)
+        self.assertAlmostEqual(float(new_route.world[-1][1]), 3.0 - 0.35,
+                               places=2)
+
     def test_early_pre_shift_is_capped_for_boundary_clearance(self):
         # r42: early shift toward the parking strip is capped at
         # pre_frac=0.12 so a yaw-angled ego cannot clip a boundary vehicle
