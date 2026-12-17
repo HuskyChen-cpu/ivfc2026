@@ -382,3 +382,11 @@ ss -tnp | grep '127.0.0.1:22'
   - `ivfc-base:vad_toturial_v1103`（算法范本 carla-vad）
 - **代码路径**：本地工作树（不含 `.git`）同步到 `/media/lenovo/8TB/ivfc/ivfc2026`；建立软链 `/home/lenovo/ivfc2026` 和 `/home/lenovo/桌面/autocar/Open_Docker` 指向该目录。
 - **磁盘注意**：ws2 根分区仅约 9.6G 初始可用，安装 Docker/NVIDIA 工具后约剩 4.6G；所有镜像/容器/数据集/大文件必须放 `/media/lenovo/8TB`，禁止写满根分区。
+
+### 8.1 ws2 存储/网络修正与验证（2026-12-18 00:10）
+
+- **根分区风险已修复**：Docker 29 默认 containerd image store 把镜像层写到 `/var/lib/containerd`（根分区只有 ~9G），拉取 30GB 环境镜像时根分区从 9.3G 掉到 5.9G；已将 `/var/lib/containerd` 清空（ws2 之前无 Docker/containerd 数据）并重定向为软链 `/var/lib/containerd -> /media/lenovo/8TB/ivfc/containerd`，重启 containerd/docker 后根分区恢复 ~9.3G 可用。
+- **Docker DNS**：`/etc/docker/daemon.json` 增加 `"dns": ["223.5.5.5","119.29.29.29"]`，解决 ws2 `127.0.0.53 server misbehaving` 导致 pull 失败；注意重启 Docker 前确认 data-root 仍在 `/media/lenovo/8TB/ivfc/docker`。
+- **拉取镜像必须用 `lenovo` 身份**（不要用 sudo/root 启动 pull，root 没有 `/home/lenovo/.docker/config.json` 会 `pull access denied`）；`lenovo` 身份 manifest 已确认可访问 `ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-base:{environment-public-v20261027,vad_toturial_v1103}`。
+- **WS1 模型服务内网直连**：ws2 可直连 `http://192.168.110.144:50053/health`（ws1 `remote_model_service` 监听 0.0.0.0:50053），本地测试可直接用 `IVFC_MODEL_ENDPOINT=http://192.168.110.144:50053/infer`，不依赖 Cloudflare 模型隧道。
+- **代码同步**：ws2 `/media/lenovo/8TB/ivfc/ivfc2026` 已更新到最新 HEAD（含 `s4_traffic.py` 3ba8858f.../`tests` f89c74c3...）；本地→ws2 通过单连接 base64 小文件传输最优，ws1→ws2 内网跳转 `ssh ws-remote "ssh lenovo@192.168.110.252"` 可用。
