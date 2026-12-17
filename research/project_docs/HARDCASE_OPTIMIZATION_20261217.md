@@ -116,3 +116,8 @@
 ### 2.10 f04270a 三机并行验证进展（2026-12-18 01:33）
 
 - **news8-0145 L5 真实模型通过**（ws2 GPU0，`myteam/ivfc-agent:r84-ws2`，镜像 sha `196a56be...`，代码 `f04270a`，模型 `http://192.168.110.144:50053/infer`）：`manual` 输出 `/media/lenovo/8TB/ivfc/runs/ws2_news8-0145_20261217T172156_gpu0/`；evaluator `GLOBAL RESULT SUCCESS`、`RESULT status=passed`：RouteCompletion 100、Collision 0、RunningRedLight 0、RunningStop 0、AgentBlocked 0、S8OccludedCollisionEgo 0、Timeout 36.35/43s；r58 官方记录的 frame596 行人碰撞未再出现，验证 `d88f21a` 延迟场景修复在最终代码上有效。
+
+### 2.11 f04270a 本地 S4-0106 完整通过 + 真实模型回归（2026-12-18 02:20）
+
+- **本地 S4-0106（`myteam/ivfc-agent:r84-hardtest` = `f04270a`，`IVFC_MODEL_TIMEOUT=1` fallback）完整 evaluator 通过**：`manual_S4-0106_20261218T011839`；`GLOBAL RESULT SUCCESS`、`RESULT status=passed`：OutsideRouteLanes 0、Collision 0、RunningRedLight 0、RunningStop 0、MinSpeed 100、AgentBlocked 0、`S4RoadClosureOutcome SUCCESS actual=450.198`、Timeout 576.85/636s；`s4_follow completed=True`、`route_s=520.64`；交通灯决策：`1998` 26.4 hold→56.9 pass_cal、`1996` 75.5 hold→102.2 pass_cal、`2020` 184.0 hold→223.0 pass_cal、`stop:2272` 246.3 hold→261.4 pass_cal。外层 `summary.json` infrastructure_error 仍是 WALL_TIMEOUT 后环境 SIGTERM，evaluator 判据完整。
+- **ws2 S3-0244 真实模型通过**（`r84-ws2`，`f04270a`）：`GLOBAL RESULT SUCCESS`、`status=passed`，RouteCompletion 100、Collision 0；Town03 非 S4 场景回归正常（Timeout 57.3/37 只是展示行，与审计一致）。
