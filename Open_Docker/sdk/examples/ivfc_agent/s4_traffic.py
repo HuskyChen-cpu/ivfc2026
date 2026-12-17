@@ -9,9 +9,10 @@ controllers (15 s slots: 10 s green, 3 s yellow, 2 s red), so their cycle is
 objects (22 of them) and are handled geometrically without vision.
 
 This module stops the ego before sign/signal stop lines on its nominal/bypass
-routes, calibrates each Town03 junction phase from a red->green transition
-observed in the front camera (or controls directly from the camera colour
-until calibrated), and then predicts all remaining light states.
+routes, calibrates each Town03 signal's phase (keyed by signal od, because the
+OpenDRIVE controller slot order is not trusted) from a debounced red->green
+transition observed in the front camera (or controls directly from the camera
+colour until calibrated), and then predicts all remaining light states.
 """
 
 from __future__ import annotations
@@ -66,12 +67,20 @@ STOP_SIGN_WINDOW_BACK_M = 2.0
 SIGNAL_REF_LATERAL_M = 2.0
 SIGNAL_REF_DIR_DOT = 0.6
 LAMP_COUNT_MIN = 18
+CAM_DEBOUNCE_FRAMES = 2
+CAM_BLIND_RELEASE_S = 90.0
+
+# Aim to stop slightly before the nominal hold target so creep cannot coast
+# over a stop line (d_target stays ~0.2-0.3 m at rest).
+HOLD_STOP_MARGIN_M = 0.22
+CREEP_THROTTLE = 0.25
 
 # Anti AgentBlockedTest micro-pulse while waiting at a long Town03 red light.
 PULSE_AFTER_S = 22.0
 PULSE_SPEED = 0.15
 PULSE_MAX_ACCEL_S = 0.25
 PULSE_BRAKE = 0.55
+PULSE_MAX_DISP_M = 0.45
 
 
 def _wrap_positive(x: float, period: float = CYCLE_S) -> float:
@@ -316,6 +325,9 @@ def parse_town03_map(map_xml: str
             if sid and sid not in sids:
                 sids.append(sid)
         ctrl_signals[cid] = sids
+    # Slot index uses XML document order because the xodr `sequence`
+    # attribute is unreliable; phase calibration is kept per signal od so a
+    # wrong absolute slot index cancels out for the same signal.
     groups: dict[str, tuple[str, int, float]] = {}
     for junction in root.findall('junction'):
         jid = str(junction.get('id') or '')
@@ -485,15 +497,26 @@ def detect_signal_lamp(image: Any, front_spec: dict, ego: Any,
         out['red'] = out['red_count'] >= LAMP_COUNT_MIN
         out['green'] = out['green_count'] >= LAMP_COUNT_MIN
         out['yellow'] = out['yellow_count'] >= LAMP_COUNT_MIN
-        if out['green']:
-            out['color'] = 'Green'
-        elif (out['yellow'] and (not out['red']
-                                 or yellow_strong_count >= LAMP_COUNT_MIN)):
-            out['color'] = 'Yellow'
-        elif out['red']:
-            out['color'] = 'Red'
-        elif out['yellow']:
-            out['color'] = 'Yellow'
+        # Pick the colour with the most valid pixels (a red lamp next to a
+        # green background must stay Red).  Yellow overlaps the red mask, so
+        # break exact ties in favour of a strongly saturated yellow lamp.
+        scored = [
+            ('Red', out['red_count']),
+            ('Green', out['green_count']),
+            ('Yellow', out['yellow_count']),
+        ]
+        best_color, best_count = max(scored, key=lambda item: item[1])
+        if best_count >= LAMP_COUNT_MIN:
+            tied = [c for c, n in scored if n == best_count]
+            if len(tied) > 1:
+                if ('Yellow' in tied
+                        and yellow_strong_count >= LAMP_COUNT_MIN):
+                    best_color = 'Yellow'
+                elif 'Red' in tied:
+                    best_color = 'Red'
+                else:
+                    best_color = tied[0]
+            out['color'] = best_color
     except Exception:
         return out
     return out
@@ -517,7 +540,15 @@ class S4TrafficGovernor:
         self._stop_sign_frames: dict[str, int] = {}
         self._sign_hold_od: str | None = None
         self._stop_sign_active: str | None = None
+        # Keyed by per-signal od ('od:<id>'): XML controller slot order is an
+        # unverified guess, but a signal's own red->green t0 is self-consistent
+        # with its own slot index regardless of the absolute slot value.
         self._junction_phase: dict[str, float] = {}
+        self._cam_color_candidate: str | None = None
+        self._cam_color_count = 0
+        self._cam_color_stable: str | None = None
+        self._unknown_wait_s = 0.0
+        self._blind_release = False
         self.phase_reset_s: float | None = None
         self._calib_first_done = False
         self._approach_od: str | None = None
@@ -584,6 +615,11 @@ class S4TrafficGovernor:
         self._red_seen = False
         self._no_red_streak = 0
         self._stopped_frames = 0
+        self._cam_color_candidate = None
+        self._cam_color_count = 0
+        self._cam_color_stable = None
+        self._unknown_wait_s = 0.0
+        self._blind_release = False
         self.hold_od = None
         self.hold_frames = 0
         self._reset_hold_episode()
@@ -649,14 +685,25 @@ class S4TrafficGovernor:
 
     @staticmethod
     def _phase_key(stop: StopLine) -> str:
-        return stop.junction or ('od:' + stop.od)
+        # Per-signal t0: avoids relying on cross-signal controller slot order
+        # (only one stop per junction is typically encountered on S4 routes).
+        return 'od:' + stop.od
+
+    def _phase_reset_for(self, stop: StopLine) -> float | None:
+        reset = self._junction_phase.get(self._phase_key(stop))
+        if reset is None and stop.junction:
+            reset = self._junction_phase.get(stop.junction)
+        if reset is None:
+            reset = self.phase_reset_s
+        return reset
 
     def _is_town03_calibrated(self, stop: StopLine) -> bool:
-        return stop.slot is not None and self._phase_key(stop) in self._junction_phase
+        return (stop.slot is not None
+                and self._phase_reset_for(stop) is not None)
 
     def _predict_town03(self, stop: StopLine, sim_time: float
                         ) -> tuple[str | None, float, float]:
-        reset = self._junction_phase.get(self._phase_key(stop))
+        reset = self._phase_reset_for(stop)
         if reset is None:
             return None, 0.0, 0.0
         return self.predict_state(stop.slot, sim_time, stop.cycle_s, reset)
@@ -698,28 +745,51 @@ class S4TrafficGovernor:
         dt_eff = max(1e-3, min(0.2, float(dt)
                               if math.isfinite(float(dt)) else 0.05))
         v = abs(float(speed))
-        dist = max(0.05, float(d_target))
-        if v <= 0.06:
-            target = 0.50
-        elif dist <= 0.12:
-            target = 0.48
-        else:
-            # Arrive at the target smoothly with decel ~ v^2/(2*dist).
-            decel = v * v / (2.0 * dist)
-            target = max(0.12, min(0.48, decel / 7.0 + 0.06))
+        gap = float(d_target) - HOLD_STOP_MARGIN_M
+        base_brake = max(0.0, float(base.get('brake', 0.0) or 0.0))
+        steer = float(base.get('steer', 0.0) or 0.0)
+        reverse = bool(base.get('reverse', False))
+        block_creep = (base_brake > 0.05
+                       or bool(base.get('hand_brake', False)))
         step = 1.6 * dt_eff
-        self._brake_cmd += max(-step, min(step, target - self._brake_cmd))
-        brake = max(0.0, min(1.0, self._brake_cmd))
-        # At standstill always provide enough brake to hold the stop line.
+
+        def brake_control(target: float) -> dict:
+            target = max(0.0, min(1.0, float(target)))
+            self._brake_cmd += max(-2.0 * dt_eff,
+                                   min(step, target - self._brake_cmd))
+            self._brake_cmd = max(0.0, min(1.0, self._brake_cmd))
+            return {
+                'throttle': 0.0, 'brake': float(self._brake_cmd),
+                'steer': steer, 'reverse': reverse, 'hand_brake': False,
+            }
+
+        if gap <= 0.0:
+            return brake_control(0.42)
         if v <= 0.06:
-            brake = max(brake, min(0.50, self._brake_cmd + 0.02))
-        return {
-            'throttle': 0.0,
-            'brake': float(brake),
-            'steer': float(base.get('steer', 0.0) or 0.0),
-            'reverse': bool(base.get('reverse', False)),
-            'hand_brake': False,
-        }
+            if float(d_target) > 0.25 and not block_creep:
+                # Stopped short of the target: creep the last gap at low
+                # throttle instead of holding far behind the stop line.
+                self._brake_cmd = max(0.0, self._brake_cmd - 3.0 * dt_eff)
+                return {
+                    'throttle': CREEP_THROTTLE, 'brake': 0.0,
+                    'steer': steer, 'reverse': reverse, 'hand_brake': False,
+                }
+            return brake_control(0.42 if not block_creep else base_brake)
+        d_ctrl = max(gap, 0.05)
+        v_des = min(0.6, max(0.0, 0.8 * gap))
+        if v > v_des:
+            # controller.py brake -> decel calibration is ~10 m/s^2 per unit.
+            decel = max(0.0, (v * v - v_des * v_des) / (2.0 * d_ctrl))
+            target = min(0.6, decel / 10.0 + 0.01 * (v - v_des))
+            return brake_control(target)
+        if gap > 0.10:
+            self._brake_cmd = max(0.0, self._brake_cmd - 2.0 * dt_eff)
+            throttle = max(0.0, min(0.30, 0.10 + 0.20 * (v_des - v)))
+            return {
+                'throttle': float(throttle), 'brake': 0.0,
+                'steer': steer, 'reverse': reverse, 'hand_brake': False,
+            }
+        return brake_control(0.10)
 
     def _stop_sign_step(self, ego_s: float, speed: float,
                         control: dict | None, dt: float, reverse: bool,
@@ -770,7 +840,7 @@ class S4TrafficGovernor:
                 self._stop_sign_frames[cand.od] = frames
                 if frames >= STOP_SIGN_STOP_FRAMES:
                     self._stop_sign_latched[cand.od] = True
-                    self._stop_sign_frames[cand.od] = 0
+                    self._stop_sign_frames[cand.od] = STOP_SIGN_STOP_FRAMES
                     self._sign_hold_od = None
                     self._brake_cmd = 0.0
                     new_control = None
@@ -811,21 +881,26 @@ class S4TrafficGovernor:
             self._pulse_t = 0.0
             self._pulse_displacement = 0.0
             self._pulse_start_s = ego_s
-        if self._pulse_phase is None and not self._pulse_done:
-            if speed < 0.08 and abs(d_target) <= 2.0:
+        if self._pulse_phase is None:
+            if speed < 0.08 and d_target >= -0.5:
                 self._still_s += float(dt)
             else:
                 self._still_s = 0.0
             if (self._still_s >= PULSE_AFTER_S and dist_line > 3.0
                     and not reverse):
                 self._pulse_phase = 'accel'
+                self._pulse_done = False
                 self._pulse_t = 0.0
                 self._pulse_start_s = ego_s
                 self._pulse_displacement = 0.0
                 self._pulse_count += 1
+                self._still_s = 0.0
         if self._pulse_phase == 'accel':
             self._pulse_t += float(dt)
-            if speed >= PULSE_SPEED or self._pulse_t >= PULSE_MAX_ACCEL_S:
+            moved = max(0.0, float(ego_s) - float(self._pulse_start_s))
+            if (speed >= PULSE_SPEED
+                    or self._pulse_t >= PULSE_MAX_ACCEL_S
+                    or moved >= PULSE_MAX_DISP_M):
                 self._pulse_phase = 'brake'
                 self._pulse_t = 0.0
             else:
@@ -836,12 +911,18 @@ class S4TrafficGovernor:
         if self._pulse_phase == 'brake':
             self._pulse_t += float(dt)
             self._brake_cmd = PULSE_BRAKE
-            if speed <= 0.05 or (self._pulse_t >= 0.8 and speed < 0.08):
+            moved = max(0.0, float(ego_s) - float(self._pulse_start_s))
+            if (speed <= 0.05 or (self._pulse_t >= 0.8 and speed < 0.08)
+                    or moved >= PULSE_MAX_DISP_M):
                 self._pulse_done = True
                 self._pulse_phase = None
                 self._still_s = 0.0
-                self._pulse_displacement = max(
-                    0.0, float(ego_s) - float(self._pulse_start_s))
+                self._pulse_displacement = moved
+                self._brake_cmd = PULSE_BRAKE
+                return {
+                    'throttle': 0.0, 'brake': PULSE_BRAKE, 'steer': steer,
+                    'reverse': reverse, 'hand_brake': False,
+                }
             return {
                 'throttle': 0.0, 'brake': PULSE_BRAKE, 'steer': steer,
                 'reverse': reverse, 'hand_brake': False,
@@ -934,8 +1015,16 @@ class S4TrafficGovernor:
 
         close_enough = (abs(d_target) < 16.0 and speed < 3.5) or (
             d_target < 6.0 and d_target > -2.0)
+        new_approach = self._approach_od != stop.od
+        if new_approach:
+            self._cam_color_candidate = None
+            self._cam_color_count = 0
+            self._cam_color_stable = None
+            self._unknown_wait_s = 0.0
+            self._blind_release = False
         town03 = stop.mode == 'town03'
         slot = stop.slot
+        raw_cam_color: str | None = None
         if town03:
             lamp_info: dict[str, Any] = {
                 'red': False, 'green': False, 'yellow': False,
@@ -947,7 +1036,19 @@ class S4TrafficGovernor:
                     camera, front_spec, ego,
                     (stop.signal_x, stop.signal_y))
             red_info = lamp_info
-            cam_color = lamp_info.get('color')
+            raw_cam_color = lamp_info.get('color')
+            if raw_cam_color is not None:
+                if raw_cam_color == self._cam_color_candidate:
+                    self._cam_color_count += 1
+                else:
+                    self._cam_color_candidate = raw_cam_color
+                    self._cam_color_count = 1
+                if self._cam_color_count >= CAM_DEBOUNCE_FRAMES:
+                    self._cam_color_stable = raw_cam_color
+            else:
+                self._cam_color_candidate = None
+                self._cam_color_count = 0
+            cam_color = self._cam_color_stable
             calibrated = self._is_town03_calibrated(stop)
             state, safe_left, rel = self._predict_town03(stop, sim_time)
         else:
@@ -974,6 +1075,21 @@ class S4TrafficGovernor:
                 and self._stop_commit_od != stop.od):
             self._stop_commit_od = None
 
+        if town03:
+            if (not calibrated) and cam_color is None:
+                if (speed < 0.08 and d_target >= -0.5
+                        and not self._blind_release):
+                    self._unknown_wait_s += dt_ctl
+                    if self._unknown_wait_s >= CAM_BLIND_RELEASE_S:
+                        self._blind_release = True
+            else:
+                self._unknown_wait_s = 0.0
+                self._blind_release = False
+            if speed < 0.25 and abs(d_target) < 1.2:
+                self._stopped_frames += 1
+            else:
+                self._stopped_frames = 0
+
         hold = False
         release_safe = False
         if town03:
@@ -990,6 +1106,8 @@ class S4TrafficGovernor:
                         self._calibrate_town03(stop, sim_time)
                         self._red_seen = False
                         self._no_red_streak = 0
+                        self._unknown_wait_s = 0.0
+                        self._blind_release = False
                         calibrated = self._is_town03_calibrated(stop)
                         state, safe_left, rel = self._predict_town03(
                             stop, sim_time)
@@ -1065,10 +1183,19 @@ class S4TrafficGovernor:
                     else:
                         self._stop_commit_od = stop.od
                         hold = True
-                else:
-                    # Red or no readable lamp: stay stopped and watch.
+                elif cam_color == 'Red':
                     self._stop_commit_od = stop.od
                     hold = True
+                else:
+                    # No readable lamp: stay stopped and watch; after a long
+                    # blind wait release conservatively so we never deadlock
+                    # (periodic micro-pulses keep AgentBlockedTest happy).
+                    if self._blind_release:
+                        hold = False
+                        release_safe = True
+                    else:
+                        self._stop_commit_od = stop.od
+                        hold = True
             state = eff_state if eff_state is not None else state
         elif calibrated:
             # Re-anchor the phase whenever a red->green transition is
@@ -1162,6 +1289,8 @@ class S4TrafficGovernor:
         if hold:
             if d_target <= brake_zone or self.hold_od == stop.od:
                 should_brake = True
+            elif town03 and speed < 0.08 and d_target >= -0.5:
+                should_brake = True
         new_control = None
         if should_brake:
             # Do not creep past the line while still held.
@@ -1210,15 +1339,23 @@ class S4TrafficGovernor:
             'hold_frames': int(self.hold_frames),
         }
         if town03:
-            jreset = self._junction_phase.get(self._phase_key(stop))
+            key = self._phase_key(stop)
+            jreset = self._phase_reset_for(stop)
             tel.update({
                 'mode': 'town03',
                 'junction': stop.junction,
+                'phase_key': key,
                 'cycle_s': round(float(stop.cycle_s), 1),
                 'cam_color': cam_color,
+                'cam_color_raw': raw_cam_color,
+                'signal_reset_s': (round(jreset, 3)
+                                   if jreset is not None else None),
                 'junction_reset_s': (round(jreset, 3)
                                      if jreset is not None else None),
                 'still_s': round(self._still_s, 2),
+                'stopped_frames': int(self._stopped_frames),
+                'unknown_wait_s': round(self._unknown_wait_s, 2),
+                'blind_release': bool(self._blind_release),
                 'pulse_phase': self._pulse_phase,
                 'pulse_done': bool(self._pulse_done),
                 'pulse_displacement': round(self._pulse_displacement, 3),

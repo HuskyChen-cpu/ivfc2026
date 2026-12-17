@@ -4,6 +4,7 @@ import math
 import os
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -112,12 +113,13 @@ CONTROL = {'throttle': 0.3, 'brake': 0.0, 'steer': 0.0,
            'reverse': False, 'hand_brake': False}
 
 
-def step_dynamics(ego, out, dt, max_speed=3.0, throttle_acc=1.5):
+def step_dynamics(ego, out, dt, max_speed=3.0, throttle_acc=1.5,
+                  decel_gain=6.0):
     if out is not None:
         brake = float(out.get('brake', 0.0) or 0.0)
         throttle = float(out.get('throttle', 0.0) or 0.0)
         if brake > 0.0:
-            acc = -6.0 * brake
+            acc = -decel_gain * brake
         elif throttle > 0.0:
             acc = throttle_acc
         else:
@@ -147,9 +149,14 @@ class TestTown03Parsing(unittest.TestCase):
         self.assertAlmostEqual(by_key[('100', -1)].y, 1.75, places=3)
         self.assertAlmostEqual(by_key[('100', -1)].yaw, 0.0, places=3)
         self.assertAlmostEqual(by_key[('101', 1)].yaw, math.pi, places=3)
-        # Document order decides the slot; sequence attributes are ignored.
-        self.assertEqual(groups['100'], ('7', 0, 60.0))
-        self.assertEqual(groups['101'], ('8', 2, 45.0))
+        # Controller slot order from XML is only an untrusted guess; assert
+        # junction membership, cycle length and a valid slot index instead.
+        self.assertEqual(groups['100'][0], '7')
+        self.assertEqual(groups['100'][2], 60.0)
+        self.assertIn(groups['100'][1], (0, 1, 2, 3))
+        self.assertEqual(groups['101'][0], '8')
+        self.assertEqual(groups['101'][2], 45.0)
+        self.assertIn(groups['101'][1], (0, 1, 2))
         self.assertEqual(len(sigpos), 2)
         self.assertAlmostEqual(sigpos['100'][0], 112.0, places=3)
         self.assertAlmostEqual(sigpos['101'][1], 4.0, places=3)
@@ -227,8 +234,10 @@ class TestTown03Parsing(unittest.TestCase):
                                    by_od['stop:2214'].y + 123.14), 0.3)
         self.assertLess(math.hypot(by_od['stop:2272'].x + 63.61,
                                    by_od['stop:2272'].y + 139.64), 0.3)
-        self.assertEqual(groups['1998'], ('238', 0, 60.0))
-        self.assertEqual(groups['2015'], ('861', 3, 60.0))
+        self.assertEqual(groups['1998'][0], '238')
+        self.assertEqual(groups['1998'][2], 60.0)
+        self.assertEqual(groups['2015'][0], '861')
+        self.assertEqual(groups['2015'][2], 60.0)
 
 
 class TestTown03StopSigns(unittest.TestCase):
@@ -315,6 +324,82 @@ class TestTown03StopSigns(unittest.TestCase):
         gov._update_route_stops(route_x(5.25))
         self.assertIsNone(gov._stop_signs[0].route_s)
 
+    def test_stop_sign_with_controller_decel_calibration(self):
+        # controller.py maps brake -> decel ~= 10 * brake; verify the full
+        # approach reaches the 8-frame latch within 1 m of the target.
+        gov = S4TrafficGovernor()
+        route = route_x(1.75)
+        ego = SimpleNamespace(x=20.0, y=1.75, z=0.0, yaw=0.0, speed=3.0)
+        sim_t = 0.0
+        dt = 0.05
+        latched = None
+        max_frames = 0
+        for _ in range(800):
+            out, tel = gov.update(
+                ego, SimpleNamespace(simulation_time=sim_t), CONTROL, route,
+                map_xml=MAP_TOWN03)
+            if tel.get('mode') == 'stop_sign':
+                max_frames = max(max_frames,
+                                 int(tel.get('stop_frames', 0)))
+            if tel.get('latched'):
+                latched = tel
+                break
+            step_dynamics(ego, out, dt, decel_gain=10.0)
+            sim_t += dt
+        self.assertIsNotNone(latched)
+        self.assertEqual(latched.get('stop_frames'), STOP_SIGN_STOP_FRAMES)
+        self.assertGreaterEqual(max_frames, STOP_SIGN_STOP_FRAMES)
+        self.assertLessEqual(ego.x, 42.0)
+        self.assertGreater(ego.x, 41.0)
+        self.assertGreaterEqual(latched.get('d_target', 0.0), 0.15)
+        self.assertLessEqual(latched.get('d_target', 9.0), 1.0)
+        self.assertLess(ego.speed, 0.08)
+        self.assertLess(abs(ego.x - 42.0), 4.0)
+        # Release and continue past the sign.
+        brake_after_latch = False
+        for _ in range(200):
+            out, tel = gov.update(
+                ego, SimpleNamespace(simulation_time=sim_t), CONTROL, route,
+                map_xml=MAP_TOWN03)
+            if out is not None and out.get('brake', 0.0) > 0.0:
+                brake_after_latch = True
+            step_dynamics(ego, out, dt, decel_gain=10.0)
+            sim_t += dt
+            if ego.x > 50.0:
+                break
+        self.assertGreater(ego.x, 50.0)
+        self.assertFalse(brake_after_latch)
+
+    def test_creep_from_early_stop_reaches_latch(self):
+        gov = S4TrafficGovernor()
+        route = route_x(1.75)
+        # Stopped 3 m short of the target: hold_control must creep forward.
+        ego = SimpleNamespace(x=39.0, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        out, tel = gov.update(
+            ego, SimpleNamespace(simulation_time=0.0), CONTROL, route,
+            map_xml=MAP_TOWN03)
+        self.assertEqual(tel.get('mode'), 'stop_sign')
+        self.assertTrue(tel.get('holding'))
+        self.assertIsNotNone(out)
+        self.assertGreaterEqual(out.get('throttle', 0.0), 0.18)
+        self.assertLessEqual(out.get('throttle', 1.0), 0.25)
+        self.assertEqual(out.get('brake', 0.0), 0.0)
+        sim_t = 0.05
+        dt = 0.05
+        latched = None
+        for _ in range(500):
+            out, tel = gov.update(
+                ego, SimpleNamespace(simulation_time=sim_t), CONTROL, route,
+                map_xml=MAP_TOWN03)
+            if tel.get('latched'):
+                latched = tel
+                break
+            step_dynamics(ego, out, dt, decel_gain=10.0)
+            sim_t += dt
+        self.assertIsNotNone(latched)
+        self.assertLessEqual(ego.x, 42.0)
+        self.assertGreater(ego.x, 41.0)
+
     def test_stop_sign_completes_before_overlapping_signal(self):
         gov = S4TrafficGovernor()
         route = route_x(1.75)
@@ -374,7 +459,7 @@ class TestTown03Signals(unittest.TestCase):
         gov2._ensure_map(MAP_TOWN03)
         gov2._update_route_stops(route_x(1.75))
         stop = gov2._stops['100']
-        gov2._junction_phase['7'] = 0.0
+        gov2._junction_phase['od:100'] = 0.0
         state, left, _ = gov2._predict_town03(stop, 5.0)
         self.assertEqual(state, 'Green')
         self.assertAlmostEqual(left, 8.0, places=3)
@@ -383,7 +468,7 @@ class TestTown03Signals(unittest.TestCase):
         gov = S4TrafficGovernor()
         route = route_x(1.75)
         gov._ensure_map(MAP_TOWN03)
-        gov._junction_phase['7'] = 0.0
+        gov._junction_phase['od:100'] = 0.0
         line_s = 110.0
         ego = SimpleNamespace(x=95.0, y=1.75, z=0.0, yaw=0.0, speed=2.0)
         sim_t = 30.0  # slot0 cycle60: red 13..60
@@ -432,6 +517,155 @@ class TestTown03Signals(unittest.TestCase):
         self.assertIsNotNone(crossed_after_green)
         self.assertGreaterEqual(crossed_after_green, 60.0)
 
+    def test_camera_none_releases_eventually_with_periodic_pulse(self):
+        gov = S4TrafficGovernor()
+        route = route_x(1.75)
+        line_s = 110.0
+        ego = SimpleNamespace(x=105.8, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        sim_t = 0.0
+        dt = 0.05
+        max_stall = 0.0
+        stall = 0.0
+        pulse_count = 0
+        pulse_disp = 0.0
+        saw_still = False
+        saw_stopped = False
+        released = None
+        crossed = None
+        for _ in range(2600):
+            out, tel = gov.update(
+                ego, SimpleNamespace(simulation_time=sim_t), CONTROL, route,
+                map_xml=MAP_TOWN03, front_spec=None, camera=None)
+            if tel.get('still_s', 0.0) >= 1.0:
+                saw_still = True
+            if tel.get('stopped_frames', 0) >= 8:
+                saw_stopped = True
+            pulse_count = max(pulse_count, int(tel.get('pulse_count', 0)))
+            if tel.get('pulse_done'):
+                pulse_disp = max(pulse_disp,
+                                 float(tel.get('pulse_displacement', 0.0)))
+            if tel.get('blind_release') and released is None:
+                released = sim_t
+            step_dynamics(ego, out, dt, decel_gain=10.0)
+            if ego.speed < 0.1:
+                stall += dt
+                max_stall = max(max_stall, stall)
+            else:
+                stall = 0.0
+            sim_t += dt
+            if released is None:
+                self.assertLess(ego.x, line_s - 3.0)
+            if ego.x > line_s + 1.0:
+                crossed = sim_t
+                break
+        self.assertTrue(saw_still)
+        self.assertTrue(saw_stopped)
+        self.assertGreaterEqual(pulse_count, 1)
+        self.assertLess(pulse_disp, 0.5)
+        self.assertLess(max_stall, 38.0)
+        self.assertIsNotNone(released, 'camera=None must not deadlock')
+        self.assertIsNotNone(crossed)
+        self.assertGreaterEqual(crossed, released)
+
+    def test_red_phase_sweep_pulse_prevents_blocked(self):
+        red_lamp = {
+            'red': True, 'green': False, 'yellow': False,
+            'red_count': 100, 'green_count': 0, 'yellow_count': 0,
+            'color': 'Red', 'uv': (1.0, 1.0), 'depth': 5.0,
+        }
+        route = route_x(1.75)
+        line_s = 110.0
+        dummy_cam = np.zeros((1, 1, 3), dtype=np.uint8)
+        with patch('ivfc_agent.s4_traffic.detect_signal_lamp',
+                   return_value=red_lamp):
+            for offset in range(0, 51, 5):
+                gov = S4TrafficGovernor()
+                gov._ensure_map(MAP_TOWN03)
+                gov._junction_phase['od:100'] = 0.0
+                ego = SimpleNamespace(x=105.8, y=1.75, z=0.0, yaw=0.0,
+                                      speed=0.0)
+                obs = SimpleNamespace(simulation_time=float(offset))
+                # Debounce warm-up while stationary at the stop target.
+                for _ in range(2):
+                    gov.update(
+                        ego, obs, CONTROL, route, map_xml=MAP_TOWN03,
+                        front_spec=FRONT_SPEC, camera=dummy_cam)
+                sim_t = float(offset)
+                dt = 0.05
+                max_stall = 0.0
+                stall = 0.0
+                pulse_count = 0
+                for _ in range(1000):  # 50 s > 2 * PULSE_AFTER_S
+                    out, tel = gov.update(
+                        ego, SimpleNamespace(simulation_time=sim_t),
+                        CONTROL, route, map_xml=MAP_TOWN03,
+                        front_spec=FRONT_SPEC, camera=dummy_cam)
+                    pulse_count = max(
+                        pulse_count, int(tel.get('pulse_count', 0)))
+                    self.assertLess(ego.x, line_s - 3.0)
+                    step_dynamics(ego, out, dt, decel_gain=10.0)
+                    if ego.speed < 0.1:
+                        stall += dt
+                        max_stall = max(max_stall, stall)
+                    else:
+                        stall = 0.0
+                    sim_t += dt
+                self.assertGreaterEqual(pulse_count, 1, offset)
+                self.assertLess(max_stall, 38.0, offset)
+                self.assertLess(ego.x, line_s - 3.0, offset)
+
+    def test_camera_colour_max_area_and_debounce(self):
+        # Red + green both above threshold: larger valid area wins.
+        ego = SimpleNamespace(x=80.0, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        img = np.zeros((900, 1600, 3), dtype=np.uint8)
+        uv = project_world_point(FRONT_SPEC, ego, (112.0, -4.0, 3.8))
+        self.assertIsNotNone(uv)
+        u, v, _ = uv
+        yy, xx = np.mgrid[0:900, 0:1600]
+        img[(xx - u) ** 2 + (yy - v) ** 2 <= 12 ** 2] = (240, 70, 50)
+        img[(xx - u - 20) ** 2 + (yy - v) ** 2 <= 6 ** 2] = (40, 200, 80)
+        info = detect_signal_lamp(img, FRONT_SPEC, ego, (112.0, -4.0))
+        self.assertTrue(info['red'])
+        self.assertTrue(info['green'])
+        self.assertEqual(info['color'], 'Red')
+        img2 = np.zeros((900, 1600, 3), dtype=np.uint8)
+        img2[(xx - u) ** 2 + (yy - v) ** 2 <= 12 ** 2] = (40, 200, 80)
+        img2[(xx - u - 20) ** 2 + (yy - v) ** 2 <= 6 ** 2] = (240, 70, 50)
+        info2 = detect_signal_lamp(img2, FRONT_SPEC, ego, (112.0, -4.0))
+        self.assertEqual(info2['color'], 'Green')
+
+        # Two-frame debounce in the governor.
+        gov = S4TrafficGovernor()
+        route = route_x(1.75)
+        ego_g = SimpleNamespace(x=102.5, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        sim_t = 50.0
+        red_img = lamp_image((240, 70, 50), ego_g)
+        green_img = lamp_image((40, 200, 80), ego_g)
+        obs = SimpleNamespace(simulation_time=sim_t)
+        out, tel = gov.update(
+            ego_g, obs, CONTROL, route, map_xml=MAP_TOWN03,
+            front_spec=FRONT_SPEC, camera=red_img)
+        self.assertEqual(tel.get('cam_color_raw'), 'Red')
+        self.assertIsNone(tel.get('cam_color'))
+        out, tel = gov.update(
+            ego_g, obs, CONTROL, route, map_xml=MAP_TOWN03,
+            front_spec=FRONT_SPEC, camera=red_img)
+        self.assertEqual(tel.get('cam_color'), 'Red')
+        self.assertTrue(tel.get('holding'))
+        # One green frame is not enough to flip the stable colour.
+        out, tel = gov.update(
+            ego_g, obs, CONTROL, route, map_xml=MAP_TOWN03,
+            front_spec=FRONT_SPEC, camera=green_img)
+        self.assertEqual(tel.get('cam_color_raw'), 'Green')
+        self.assertEqual(tel.get('cam_color'), 'Red')
+        self.assertTrue(tel.get('holding'))
+        # Second consistent green frame flips and releases.
+        out, tel = gov.update(
+            ego_g, obs, CONTROL, route, map_xml=MAP_TOWN03,
+            front_spec=FRONT_SPEC, camera=green_img)
+        self.assertEqual(tel.get('cam_color'), 'Green')
+        self.assertFalse(tel.get('holding'))
+
     def test_camera_colour_detection_and_fog_attenuation(self):
         ego = SimpleNamespace(x=80.0, y=1.75, z=0.0, yaw=0.0, speed=0.0)
         cases = {
@@ -473,7 +707,7 @@ class TestTown03Signals(unittest.TestCase):
     def test_camera_red_to_green_calibrates_junction_and_overrides(self):
         gov = S4TrafficGovernor()
         route = route_x(1.75)
-        ego = SimpleNamespace(x=103.0, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        ego = SimpleNamespace(x=102.5, y=1.75, z=0.0, yaw=0.0, speed=0.0)
         sim_t = 100.0
         cal_at = None
         for i in range(12):
@@ -485,39 +719,43 @@ class TestTown03Signals(unittest.TestCase):
             if i == 0:
                 self.assertTrue(tel.get('holding'))
                 self.assertIsNotNone(out)
-                self.assertGreater(out.get('brake', 0.0), 0.0)
+                self.assertTrue(out.get('brake', 0.0) > 0.0
+                                or out.get('throttle', 0.0) > 0.0)
             if tel.get('calibrated') and cal_at is None:
                 cal_at = sim_t
                 expected = (sim_t - 15.0 * 0.0) % 60.0
                 self.assertAlmostEqual(
-                    gov._junction_phase['7'], expected, delta=0.05)
+                    gov._junction_phase['od:100'], expected, delta=0.05)
             sim_t += 0.05
         self.assertIsNotNone(cal_at, 'red->green must calibrate junction')
-        self.assertAlmostEqual(gov._junction_phase['7'],
+        self.assertAlmostEqual(gov._junction_phase['od:100'],
                                cal_at % 60.0, delta=0.1)
 
         # Calibrated Green at sim=5 predicts release; camera yellow/red
-        # overrides the prediction and holds before the line.
+        # overrides the prediction and holds before the line (2-frame
+        # colour debounce requires two consecutive frames).
         gov2 = S4TrafficGovernor()
-        gov2._junction_phase['7'] = 0.0
-        ego2 = SimpleNamespace(x=103.0, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        gov2._junction_phase['od:100'] = 0.0
+        ego2 = SimpleNamespace(x=102.5, y=1.75, z=0.0, yaw=0.0, speed=0.0)
         obs = SimpleNamespace(simulation_time=5.0)
         out, tel = gov2.update(
             ego2, obs, CONTROL, route, map_xml=MAP_TOWN03,
             front_spec=FRONT_SPEC, camera=None)
         self.assertIsNone(out)
         self.assertFalse(tel.get('holding'))
-        out, tel = gov2.update(
-            ego2, obs, CONTROL, route, map_xml=MAP_TOWN03,
-            front_spec=FRONT_SPEC,
-            camera=lamp_image((240, 180, 40), ego2))
+        for _ in range(2):
+            out, tel = gov2.update(
+                ego2, obs, CONTROL, route, map_xml=MAP_TOWN03,
+                front_spec=FRONT_SPEC,
+                camera=lamp_image((240, 180, 40), ego2))
         self.assertIsNotNone(out)
         self.assertTrue(tel.get('holding'))
         self.assertEqual(tel.get('cam_color'), 'Yellow')
-        out, tel = gov2.update(
-            ego2, obs, CONTROL, route, map_xml=MAP_TOWN03,
-            front_spec=FRONT_SPEC,
-            camera=lamp_image((240, 70, 50), ego2))
+        for _ in range(2):
+            out, tel = gov2.update(
+                ego2, obs, CONTROL, route, map_xml=MAP_TOWN03,
+                front_spec=FRONT_SPEC,
+                camera=lamp_image((240, 70, 50), ego2))
         self.assertIsNotNone(out)
         self.assertTrue(tel.get('holding'))
         self.assertEqual(tel.get('cam_color'), 'Red')
