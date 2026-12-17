@@ -88,6 +88,38 @@ ssh -o ProxyCommand="/path/to/cloudflared access ssh --hostname %h" \
 - 2号已授权本机公钥和 1号公钥；从 1号/本机都可以免密进入 2号
 - 两台同属 `192.168.110.0/24`，局域网直连延迟约 0.2ms
 
+### 1.4 有线路径别名（本机 ssh_config）
+
+本机不在实验室网段，走有线到 2号 需要经 1号 跳转：
+
+```bash
+# 有线路径：本机 → (隧道) 1号 → 有线局域网 → 2号
+ssh -F /home/husky/IdeaProjects/ivfc2026/tools/ssh_config ws2-wired
+
+# 直连备用：仅当本机接入 192.168.110.0/24 有线网络时可用
+ssh -F /home/husky/IdeaProjects/ivfc2026/tools/ssh_config ws2-lan
+```
+
+对应配置：
+
+```sshconfig
+Host ws2-wired
+  HostName 192.168.110.252
+  User lenovo
+  ProxyJump ws-remote
+  StrictHostKeyChecking accept-new
+  ServerAliveInterval 30
+  ConnectTimeout 30
+
+Host ws2-lan
+  HostName 192.168.110.252
+  User lenovo
+  StrictHostKeyChecking accept-new
+  ConnectTimeout 10
+```
+
+> `ws2-wired` 已实测可用（返回 `lenovo`）；它仍依赖 1号 的隧道，只是最后一跳走有线局域网。
+
 ---
 
 ## 2. 有线网络状态与配置
@@ -296,7 +328,7 @@ wlp4s0 → 192.168.2.1：50 包丢 5 包（约 10%），RTT avg 26ms / max 133ms
 | 文件 | 说明 |
 |---|---|
 | `/home/husky/IdeaProjects/ivfc2026/tools/cloudflared` | 本机代理二进制 |
-| `/home/husky/IdeaProjects/ivfc2026/tools/ssh_config` | 含 `ws-remote` / `ws2-remote` 两个别名 |
+| `/home/husky/IdeaProjects/ivfc2026/tools/ssh_config` | 含 `ws-remote` / `ws2-remote` / `ws2-wired` / `ws2-lan` 别名 |
 | `/home/husky/IdeaProjects/ivfc2026/docs/WORKSTATION_1_2_HANDOFF.md` | 本文档 |
 | `/home/husky/IdeaProjects/ivfc2026/docs/REMOTE_SSH_CLOUDFLARE.md` | 1号远程 SSH 详细说明（早期文档） |
 
@@ -401,3 +433,12 @@ ss -tnp | grep '127.0.0.1:22'
   - S4-0106：GPU0，`WALL_TIMEOUT=2400`，输出 `/media/lenovo/8TB/ivfc/runs/ws2_S4-0106_*`
   - S6-0169：GPU1，`WALL_TIMEOUT=1800`，输出 `/media/lenovo/8TB/ivfc/runs/ws2_S6-0169_*`
 - **VAD 镜像**：`ivfc-base:vad_toturial_v1103` 首轮 8 次重试均因 ws2 host DNS（127.0.0.53）临时失败未完成，待 DNS 稳定后再补拉。
+
+### 8.3 最终候选 f04270a 与三机并行验证（2026-12-18 01:30）
+
+- 在 `b9afc9b` 上按 S4 审查继续修了 `f04270a`：`_hold_control` 全分支保留上游安全层 brake/hand_brake、`_cam_color_muted` 阻止已超时的静态假灯色重新粘回且不因短暂漏检清零计时、黄灯恢复 `dist_line<=1.2` 近线通过门、已 hold 车辆越线时继续制动而非恢复油门；全量单测 **295 passed, 1 skipped**。
+- 测试镜像/环境：
+  - 本地 `myteam/ivfc-agent:r84-hardtest`（s4_traffic sha `cd03295e...`），本地 S4-0106 WALL_TIMEOUT=3600 实跑中。
+  - ws2 `myteam/ivfc-agent:r84-ws2`（image `sha256:196a56be...`，sha `cd03295e...`），GPU0 `news8-0145`（真实模型，WALL_TIMEOUT=1800）+ GPU1 `S4-0002`（真实模型，WALL_TIMEOUT=7200）并行中。
+  - ws1 测试镜像 `myteam/ivfc-agent:ws1-r84`（基于 r76 官方镜像 overlay 最新 `ivfc_agent`，entrypoint 改为纯 `sdk.server` 并使用本机模型服务 `192.168.110.144:50053`；sha 已确认 `cd03295e...`），runner 在 `/media/root1/.../tmp/ws1_runner/Open_Docker`，S4-0106 真实模型（WALL_TIMEOUT=7200）实跑中，速度约 6.7x realtime，与本地相当。
+- 官方 r77 候选尚未构建/推送；等上述闭环通过后基于 r76 做官方 overlay（保持原 entrypoint/ENV/start_submit.sh）并在 ws1 推送。
