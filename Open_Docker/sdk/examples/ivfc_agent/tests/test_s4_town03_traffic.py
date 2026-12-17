@@ -775,6 +775,36 @@ class TestTown03Signals(unittest.TestCase):
                                 camera=blank)
         self.assertIsNone(tel.get('cam_color'))
 
+    def test_camera_relative_height_on_elevated_road(self):
+        # Signals on elevated Town03 roads have world z ~14.7 m; height must
+        # be measured relative to local road/ego z (~8 m), not absolute z.
+        ego = SimpleNamespace(x=80.0, y=1.75, z=8.0, yaw=0.0, speed=0.0)
+        img = lamp_image((240, 70, 50), ego, z=14.7)
+        info = detect_signal_lamp(img, FRONT_SPEC, ego, (112.0, -4.0))
+        self.assertEqual(info['color'], 'Red')
+        self.assertTrue(info['red'])
+
+    def test_camera_static_yellow_times_out_to_unknown(self):
+        yellow = {'red': False, 'green': False, 'yellow': True,
+                  'red_count': 0, 'green_count': 0, 'yellow_count': 120,
+                  'color': 'Yellow', 'uv': (1.0, 1.0), 'depth': 20.0}
+        gov = S4TrafficGovernor()
+        route = route_x(1.75)
+        ego = SimpleNamespace(x=102.5, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        dummy = np.zeros((1, 1, 3), dtype=np.uint8)
+        sim_t = 50.0
+        with patch('ivfc_agent.s4_traffic.detect_signal_lamp',
+                   return_value=yellow):
+            for _ in range(130):
+                _, tel = gov.update(
+                    ego, SimpleNamespace(simulation_time=sim_t),
+                    CONTROL, route, map_xml=MAP_TOWN03,
+                    front_spec=FRONT_SPEC, camera=dummy)
+                sim_t += 0.05
+        # Static background must not stay Yellow forever; late frames clear.
+        self.assertEqual(tel.get('cam_color_raw'), 'Yellow')
+        self.assertIsNone(tel.get('cam_color'))
+
     def test_camera_red_to_green_calibrates_junction_and_overrides(self):
         gov = S4TrafficGovernor()
         route = route_x(1.75)
