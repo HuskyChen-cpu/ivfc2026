@@ -593,6 +593,7 @@ class S4TrafficGovernor:
         self._cam_none_count = 0
         self._cam_color_age = 0.0
         self._cam_color_age_key: str | None = None
+        self._cam_color_muted: str | None = None
         self._unknown_wait_s = 0.0
         self._blind_release = False
         self.phase_reset_s: float | None = None
@@ -667,6 +668,7 @@ class S4TrafficGovernor:
         self._cam_none_count = 0
         self._cam_color_age = 0.0
         self._cam_color_age_key = None
+        self._cam_color_muted = None
         self._unknown_wait_s = 0.0
         self._blind_release = False
         self.hold_od = None
@@ -799,8 +801,8 @@ class S4TrafficGovernor:
         base_brake = max(0.0, float(base.get('brake', 0.0) or 0.0))
         steer = float(base.get('steer', 0.0) or 0.0)
         reverse = bool(base.get('reverse', False))
-        block_creep = (base_brake > 0.05
-                       or bool(base.get('hand_brake', False)))
+        hand_brake = bool(base.get('hand_brake', False))
+        block_creep = (base_brake > 0.05 or hand_brake)
         step = 1.6 * dt_eff
 
         def brake_control(target: float) -> dict:
@@ -809,8 +811,9 @@ class S4TrafficGovernor:
                                    min(step, target - self._brake_cmd))
             self._brake_cmd = max(0.0, min(1.0, self._brake_cmd))
             return {
-                'throttle': 0.0, 'brake': float(self._brake_cmd),
-                'steer': steer, 'reverse': reverse, 'hand_brake': False,
+                'throttle': 0.0,
+                'brake': max(float(self._brake_cmd), base_brake),
+                'steer': steer, 'reverse': reverse, 'hand_brake': hand_brake,
             }
 
         if gap <= 0.0:
@@ -822,7 +825,8 @@ class S4TrafficGovernor:
                 self._brake_cmd = max(0.0, self._brake_cmd - 3.0 * dt_eff)
                 return {
                     'throttle': CREEP_THROTTLE, 'brake': 0.0,
-                    'steer': steer, 'reverse': reverse, 'hand_brake': False,
+                    'steer': steer, 'reverse': reverse,
+                    'hand_brake': hand_brake,
                 }
             return brake_control(0.42 if not block_creep else base_brake)
         d_ctrl = max(gap, 0.05)
@@ -833,11 +837,14 @@ class S4TrafficGovernor:
             target = min(0.6, decel / 10.0 + 0.01 * (v - v_des))
             return brake_control(target)
         if gap > 0.10:
+            if block_creep:
+                return brake_control(max(0.42, base_brake))
             self._brake_cmd = max(0.0, self._brake_cmd - 2.0 * dt_eff)
             throttle = max(0.0, min(0.30, 0.10 + 0.20 * (v_des - v)))
             return {
-                'throttle': float(throttle), 'brake': 0.0,
-                'steer': steer, 'reverse': reverse, 'hand_brake': False,
+                'throttle': float(throttle), 'brake': base_brake,
+                'steer': steer, 'reverse': reverse,
+                'hand_brake': hand_brake,
             }
         return brake_control(0.10)
 
@@ -924,8 +931,8 @@ class S4TrafficGovernor:
         steer = float(base.get('steer', 0.0) or 0.0)
         reverse = bool(base.get('reverse', False))
         base_brake = max(0.0, float(base.get('brake', 0.0) or 0.0))
-        block_creep = (base_brake > 0.05
-                       or bool(base.get('hand_brake', False)))
+        hand_brake = bool(base.get('hand_brake', False))
+        block_creep = (base_brake > 0.05 or hand_brake)
         if self._hold_episode_od != stop.od:
             self._hold_episode_od = stop.od
             self._still_s = 0.0
@@ -958,8 +965,8 @@ class S4TrafficGovernor:
                 self._pulse_t = 0.0
             else:
                 return {
-                    'throttle': 0.5, 'brake': 0.0, 'steer': steer,
-                    'reverse': reverse, 'hand_brake': False,
+                    'throttle': 0.5, 'brake': base_brake, 'steer': steer,
+                    'reverse': reverse, 'hand_brake': hand_brake,
                 }
         if self._pulse_phase == 'brake':
             self._pulse_t += float(dt)
@@ -974,11 +981,13 @@ class S4TrafficGovernor:
                 self._brake_cmd = PULSE_BRAKE
                 return {
                     'throttle': 0.0, 'brake': max(PULSE_BRAKE, base_brake),
-                    'steer': steer, 'reverse': reverse, 'hand_brake': False,
+                    'steer': steer, 'reverse': reverse,
+                    'hand_brake': hand_brake,
                 }
             return {
                 'throttle': 0.0, 'brake': max(PULSE_BRAKE, base_brake),
-                'steer': steer, 'reverse': reverse, 'hand_brake': False,
+                'steer': steer, 'reverse': reverse,
+                'hand_brake': hand_brake,
             }
         return self._hold_control(control, speed, d_target, dt)
 
@@ -1036,6 +1045,19 @@ class S4TrafficGovernor:
             self._stop_commit_od = None
             self._reset_hold_episode()
             self._sign_hold_od = None
+            self._approach_od = None
+            self._red_seen = False
+            self._no_red_streak = 0
+            self._stopped_frames = 0
+            self._unknown_wait_s = 0.0
+            self._blind_release = False
+            self._cam_color_candidate = None
+            self._cam_color_count = 0
+            self._cam_color_stable = None
+            self._cam_none_count = 0
+            self._cam_color_age = 0.0
+            self._cam_color_age_key = None
+            self._cam_color_muted = None
             calibrated_idle = (bool(self._junction_phase) if self._town03
                                else self.phase_reset_s is not None)
             self.last_telemetry = {
@@ -1076,6 +1098,7 @@ class S4TrafficGovernor:
             self._cam_none_count = 0
             self._cam_color_age = 0.0
             self._cam_color_age_key = None
+            self._cam_color_muted = None
             self._unknown_wait_s = 0.0
             self._blind_release = False
         town03 = stop.mode == 'town03'
@@ -1094,7 +1117,18 @@ class S4TrafficGovernor:
                     approach_yaw=stop.yaw)
             red_info = lamp_info
             raw_cam_color = lamp_info.get('color')
-            if raw_cam_color is not None:
+            if (self._cam_color_muted is not None
+                    and raw_cam_color is not None
+                    and raw_cam_color != self._cam_color_muted):
+                self._cam_color_muted = None
+            if (raw_cam_color is not None
+                    and raw_cam_color == self._cam_color_muted):
+                # Static bright background already rejected on this approach:
+                # keep ignoring it until a different colour appears.
+                self._cam_color_candidate = None
+                self._cam_color_count = 0
+                self._cam_color_stable = None
+            elif raw_cam_color is not None:
                 self._cam_none_count = 0
                 if raw_cam_color == self._cam_color_candidate:
                     self._cam_color_count += 1
@@ -1110,10 +1144,7 @@ class S4TrafficGovernor:
                 if self._cam_none_count >= 5:
                     self._cam_color_stable = None
             cam_color = self._cam_color_stable
-            if cam_color is None:
-                self._cam_color_age = 0.0
-                self._cam_color_age_key = None
-            else:
+            if cam_color is not None:
                 if cam_color != self._cam_color_age_key:
                     self._cam_color_age_key = cam_color
                     self._cam_color_age = 0.0
@@ -1121,12 +1152,19 @@ class S4TrafficGovernor:
                     self._cam_color_age += dt_ctl
                 # Real yellow lasts 3 s; real red is shorter than one cycle.
                 # Reject static bright yellow/red background after that.
-                if (cam_color == 'Yellow'
-                        and self._cam_color_age > YELLOW_S + 2.0):
-                    cam_color = None
-                elif (cam_color == 'Red'
+                timed_out = (
+                    (cam_color == 'Yellow'
+                     and self._cam_color_age > YELLOW_S + 2.0)
+                    or (cam_color == 'Red'
                         and self._cam_color_age
-                        > float(stop.cycle_s or CYCLE_S) + 3.0):
+                        > float(stop.cycle_s or CYCLE_S) + 3.0))
+                if timed_out:
+                    self._cam_color_muted = cam_color
+                    self._cam_color_candidate = None
+                    self._cam_color_count = 0
+                    self._cam_color_stable = None
+                    self._cam_color_age = 0.0
+                    self._cam_color_age_key = None
                     cam_color = None
             calibrated = self._is_town03_calibrated(stop)
             state, safe_left, rel = self._predict_town03(stop, sim_time)
@@ -1230,7 +1268,9 @@ class S4TrafficGovernor:
                         self._pass_od = stop.od
                         hold = False
                         release_safe = True
-                    elif speed >= 0.5 and dist_line <= 0.6 * speed:
+                    elif (dist_line <= 1.2
+                          or (speed >= 0.5
+                              and dist_line <= 0.6 * speed)):
                         self._pass_od = stop.od
                         hold = False
                         release_safe = True
@@ -1255,6 +1295,7 @@ class S4TrafficGovernor:
                     release_safe = True
                 elif cam_color == 'Yellow':
                     if (eff_safe >= t_need + 0.5
+                            or dist_line <= 1.2
                             or (speed >= 0.5
                                 and dist_line <= 0.6 * speed)):
                         self._pass_od = stop.od
@@ -1320,7 +1361,8 @@ class S4TrafficGovernor:
                     self._pass_od = stop.od
                     hold = False
                     release_safe = True
-                elif speed >= 0.5 and dist_line <= 0.6 * speed:
+                elif (dist_line <= 1.2
+                      or (speed >= 0.5 and dist_line <= 0.6 * speed)):
                     self._pass_od = stop.od
                     hold = False
                     release_safe = True
@@ -1365,11 +1407,16 @@ class S4TrafficGovernor:
 
         # Once the stop line is behind the vehicle, never newly hold inside
         # the junction (e.g. camera flips Red just after crossing on green).
+        # Keep braking only if a red/yellow hold was already active and the
+        # vehicle overshot the line; never switch back to throttle there.
         if not line_ahead:
-            if self._stop_commit_od == stop.od:
-                self._stop_commit_od = None
-            hold = False
-            release_safe = True
+            if self.hold_od == stop.od:
+                hold = True
+            else:
+                if self._stop_commit_od == stop.od:
+                    self._stop_commit_od = None
+                hold = False
+                release_safe = True
         # Decide whether we are close enough to brake / already holding.
         brake_zone = max(3.5, speed * speed / (2.0 * 1.5) + 2.5)
         should_brake = False

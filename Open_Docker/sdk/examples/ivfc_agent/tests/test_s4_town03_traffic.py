@@ -861,6 +861,108 @@ class TestTown03Signals(unittest.TestCase):
         self.assertTrue(tel.get('holding'))
         self.assertEqual(tel.get('cam_color'), 'Red')
 
+    def test_camera_timed_out_color_stays_muted_until_green(self):
+        yellow = {'red': False, 'green': False, 'yellow': True,
+                  'red_count': 0, 'green_count': 0, 'yellow_count': 120,
+                  'color': 'Yellow', 'uv': (1.0, 1.0), 'depth': 20.0}
+        green = {'red': False, 'green': True, 'yellow': False,
+                 'red_count': 0, 'green_count': 120, 'yellow_count': 0,
+                 'color': 'Green', 'uv': (1.0, 1.0), 'depth': 20.0}
+        gov = S4TrafficGovernor()
+        route = route_x(1.75)
+        ego = SimpleNamespace(x=102.5, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        dummy = np.zeros((1, 1, 3), dtype=np.uint8)
+        sim_t = 50.0
+        with patch('ivfc_agent.s4_traffic.detect_signal_lamp',
+                   return_value=yellow):
+            for _ in range(130):
+                _, tel = gov.update(
+                    ego, SimpleNamespace(simulation_time=sim_t),
+                    CONTROL, route, map_xml=MAP_TOWN03,
+                    front_spec=FRONT_SPEC, camera=dummy)
+                sim_t += 0.05
+            self.assertIsNone(tel.get('cam_color'))
+            for _ in range(5):
+                _, tel = gov.update(
+                    ego, SimpleNamespace(simulation_time=sim_t),
+                    CONTROL, route, map_xml=MAP_TOWN03,
+                    front_spec=FRONT_SPEC, camera=dummy)
+                sim_t += 0.05
+            self.assertIsNone(tel.get('cam_color'))
+        with patch('ivfc_agent.s4_traffic.detect_signal_lamp',
+                   return_value=green):
+            for _ in range(2):
+                _, tel = gov.update(
+                    ego, SimpleNamespace(simulation_time=sim_t),
+                    CONTROL, route, map_xml=MAP_TOWN03,
+                    front_spec=FRONT_SPEC, camera=dummy)
+                sim_t += 0.05
+        self.assertEqual(tel.get('cam_color'), 'Green')
+
+    def test_camera_intermittent_misses_still_time_out(self):
+        yellow = {'red': False, 'green': False, 'yellow': True,
+                  'red_count': 0, 'green_count': 0, 'yellow_count': 120,
+                  'color': 'Yellow', 'uv': (1.0, 1.0), 'depth': 20.0}
+        blank = {'red': False, 'green': False, 'yellow': False,
+                 'red_count': 0, 'green_count': 0, 'yellow_count': 0,
+                 'color': None, 'uv': None, 'depth': None}
+        seq = []
+        for i in range(190):
+            seq.append(blank if (i % 30) < 5 else yellow)
+        gov = S4TrafficGovernor()
+        route = route_x(1.75)
+        ego = SimpleNamespace(x=102.5, y=1.75, z=0.0, yaw=0.0, speed=0.0)
+        dummy = np.zeros((1, 1, 3), dtype=np.uint8)
+        sim_t = 50.0
+        with patch('ivfc_agent.s4_traffic.detect_signal_lamp',
+                   side_effect=seq):
+            for _ in range(len(seq)):
+                _, tel = gov.update(
+                    ego, SimpleNamespace(simulation_time=sim_t),
+                    CONTROL, route, map_xml=MAP_TOWN03,
+                    front_spec=FRONT_SPEC, camera=dummy)
+                sim_t += 0.05
+        self.assertIsNone(tel.get('cam_color'))
+
+    def test_hold_control_preserves_safety_brake_and_handbrake(self):
+        gov = S4TrafficGovernor()
+        out = gov._hold_control(
+            {'throttle': 0.2, 'brake': 0.9, 'steer': 0.1,
+             'reverse': False, 'hand_brake': False},
+            speed=0.1, d_target=5.0, dt=0.05)
+        self.assertGreaterEqual(out['brake'], 0.9)
+        self.assertEqual(out['throttle'], 0.0)
+        out2 = gov._hold_control(
+            {'throttle': 0.2, 'brake': 0.0, 'steer': 0.0,
+             'reverse': False, 'hand_brake': True},
+            speed=0.0, d_target=5.0, dt=0.05)
+        self.assertTrue(out2['hand_brake'])
+        self.assertEqual(out2['throttle'], 0.0)
+        out3 = gov._hold_control(
+            {'throttle': 0.2, 'brake': 0.8, 'steer': 0.0,
+             'reverse': False, 'hand_brake': False},
+            speed=1.0, d_target=5.0, dt=0.05)
+        self.assertGreaterEqual(out3['brake'], 0.8)
+        self.assertEqual(out3['throttle'], 0.0)
+
+    def test_low_speed_yellow_near_line_clears(self):
+        yellow = {'red': False, 'green': False, 'yellow': True,
+                  'red_count': 0, 'green_count': 0, 'yellow_count': 120,
+                  'color': 'Yellow', 'uv': (1.0, 1.0), 'depth': 20.0}
+        gov = S4TrafficGovernor()
+        route = route_x(1.75)
+        ego = SimpleNamespace(x=109.5, y=1.75, z=0.0, yaw=0.0, speed=0.3)
+        dummy = np.zeros((1, 1, 3), dtype=np.uint8)
+        with patch('ivfc_agent.s4_traffic.detect_signal_lamp',
+                   return_value=yellow):
+            for i in range(3):
+                _, tel = gov.update(
+                    ego, SimpleNamespace(simulation_time=50.0 + 0.05 * i),
+                    CONTROL, route, map_xml=MAP_TOWN03,
+                    front_spec=FRONT_SPEC, camera=dummy)
+        self.assertEqual(tel.get('cam_color'), 'Yellow')
+        self.assertFalse(tel.get('holding'))
+
 
 if __name__ == '__main__':
     unittest.main()
