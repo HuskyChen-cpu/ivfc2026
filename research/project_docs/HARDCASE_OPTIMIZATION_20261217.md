@@ -125,3 +125,13 @@
 - **ws2 S4-0002（Town01）真实模型**：已到达路线终点（`follow completed=True`，t≈253s，route_s≈473m，v=0），已通过 `362/383/395/363/369` 各信号，正在等待 evaluator 收尾。
 - **ws1 S4-0106 真实模型继续推进**：`stop:2272` 于 280.5s 放行（hold 264.1→280.5，与本地 246.3→261.4 相隔同为约 15–16s），随后行驶至 route_s≈504m，所有红灯与停牌均已通过；等待路线终点 `s4_follow completed=True`。
 - **ws1 S4-0106 真实模型到达路线终点**：`s4_follow completed=True` 首次出现在 sim t=296.6s，最终 route_s=520.7m、v=0；`1998/1996/2020` 三处红灯和 `stop:2272` 全部按 hold→pass_cal 通过，与本地完整 evaluator 通过轨迹一致（整体相位偏移 +17–19s）。现已进入 r77 官方镜像推送阶段。
+
+### 2.12 r77 官方候选已推送（2026-12-18 02:37）
+
+- **镜像**：`myteam/model:submit-r77-6ch-v1`（基于 `myteam/model:submit-r76-6ch-v1` overlay 最新 `ivfc_agent`，未改 entrypoint / ENV / agent.py / start_submit.sh；Env md5 与 r76 一致 `fb89e8cc...`）。
+- **代码**：`s4_traffic.py` sha256 `cd03295e205756b389b192f2c69a982f620e0deecaeeebdd29cbbbb5cff17249`（`f04270a`），与本地/ws1/ws2 测试镜像一致；`agent.py` sha256 `11175839...`（与 r76 相同）；`start_submit.sh` sha256 `1ec02376...`（与 r76 相同）。
+- **Registry 地址**：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r77-6ch-v1`
+- **Digest**：`sha256:1165d9b54cdca02cfbf5252386d44691dc1311fbeaf7cee502dfba9c6ed55a27`
+- **Size**：36,650,620,615 bytes（`docker push` 仅上传 `0b0db7d7bcca`/`d53c24af80f0` 两个小层；`PUSH_RC=0`，02:37:05→02:37:10）。
+- **证据目录（ws1）**：`/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r77-6ch-v1/`（`pipeline.log`、`push.log`、`manifest.json`、`repo_digests.txt`、`image_id.txt`、`s4_traffic.py`、`agent.py`）。
+- **验证状态**：全量单测 295 passed / 1 skipped；本地 `S4-0106` 最终代码完整 evaluator 通过（`status=passed`，所有判据 SUCCESS）；ws1 真实模型 `S4-0106` 到达路线终点且全部红灯/停牌通过；ws2 真实模型 `news8-0145` L5 通过、`S3-0244` 通过、`S4-0002` 到达路线终点；`S6-0169` 在 b9afc9b 通过且 f04270a 仅改 S4 信号逻辑。**r77 已推送但尚未提交官网**；r76 仍为已提交保底。
