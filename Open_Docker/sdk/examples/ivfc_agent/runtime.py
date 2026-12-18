@@ -2308,7 +2308,7 @@ class DrivingAgent:
                                     float(ego.x), float(ego.y))
                                 if proj is not None:
                                     remain = float(self.route.route_length) - float(proj.s)
-                                    if 0.0 <= remain <= 22.0:
+                                    if 0.0 <= remain <= 28.0:
                                         s6_lane_hold = True
                     if s6_searching:
                         telemetry['parking_assist'] = {
@@ -2356,19 +2356,29 @@ class DrivingAgent:
                                       else float(ego.yaw))
                         route_steer = (self._parking_route_steer(ego)
                                        if route_follow else None)
-                        control = self._parking_assist.apply(
-                            control, park_task,
-                            (float(ego.x), float(ego.y), float(ego.yaw)),
-                            target_yaw,
-                            float(getattr(ego, 'speed', 0.0) or 0.0),
-                            telemetry.get('safety_layer'),
-                            route_follow=route_follow,
-                            route_steer=route_steer, dt=float(self.dt))
-                        telemetry['parking_assist'] = \
-                            self._parking_assist.last_telemetry
-                        self._log_parking_assist_decision(
-                            request, obs, telemetry)
-                        if self._parking_assist.last_telemetry.get('active'):
+                        safety_applied = bool(
+                            self.safety_layer is not None
+                            and self.safety_layer.applied)
+                        if safety_applied:
+                            telemetry['parking_assist'] = {
+                                'enabled': bool(
+                                    self._parking_assist.config.enabled),
+                                'active': False, 'reason': 'yield_safety'}
+                        else:
+                            control = self._parking_assist.apply(
+                                control, park_task,
+                                (float(ego.x), float(ego.y), float(ego.yaw)),
+                                target_yaw,
+                                float(getattr(ego, 'speed', 0.0) or 0.0),
+                                telemetry.get('safety_layer'),
+                                route_follow=route_follow,
+                                route_steer=route_steer, dt=float(self.dt))
+                            telemetry['parking_assist'] = \
+                                self._parking_assist.last_telemetry
+                            self._log_parking_assist_decision(
+                                request, obs, telemetry)
+                        if (not safety_applied
+                                and self._parking_assist.last_telemetry.get('active')):
                             telemetry['safety_source'] = 'parking_assist'
                             if (os.environ.get('IVFC_PARKING_DUMP') == '1'
                                     and self.step_index % 50 == 0):
