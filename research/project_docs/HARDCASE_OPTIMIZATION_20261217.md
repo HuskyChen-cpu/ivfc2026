@@ -342,3 +342,9 @@
 - **修复 `9dbc22d`**：`parking_assist` reverse_back 触发阈值 `along_bay <= -0.10` → `<= -0.25`；新增 `small_overshoot_does_not_rearm_reverse` 单测；全量单测 **330 passed, 1 skipped**；S6-0041/S6-0015 的 reverse 起点均为 `-2m` 级大过冲，不受影响。
 - **r109 验证镜像**：local `myteam/ivfc-agent:r109-local` (b4520f5e...), ws2 `myteam/ivfc-agent:r109-ws2` (dfb7c042...); 正在本地跑 `S6-0005`（20261218T201602, WALL=1800）、ws2 跑 `S6-0015`（T121632_gpu0, WALL=1800）。
 - **explorer 补充残余**：variant1 6 个 patrol-paired anchor 在双簇可见时已被现有 next-cluster/overlap 守卫覆盖（最紧 S6-0106 +0.55m 误差）；S6-0031/0066 无 mini 无解；variant1 L4 存在 P2 被占、假 normal gap 风险（隐藏固定集不含 L4/L5，不改 normal gap band）。
+
+## 23. r109 S6-0005 修复后通过（2026-12-18 20:30）
+
+- **本地 r109-local `S6-0005`（variant0 L3，含 `9dbc22d` 阈值 -0.25）passed**：RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion SUCCESS **0.346**、Timeout **76.9/300**、GLOBAL SUCCESS、summary status=passed。证明 `route_approach ↔ reverse_back` 极限环已消除，r108 的 0.374 FAILURE 不再复现。
+- 证据：`/home/husky/IdeaProjects/ivfc2026_data/runs/closed_loop_runs/20261218T201602-S6-0005`。
+- 待 ws2 r109-ws2 `S6-0015` evaluator；两例通过后重建 WS1 `submit-r80-6ch-v1` 并 push（r79 暂勿提交官网）。
