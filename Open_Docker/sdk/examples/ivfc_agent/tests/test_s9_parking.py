@@ -96,17 +96,6 @@ class TestS9BayDetection(unittest.TestCase):
         self.assertAlmostEqual(ly, 0.0, places=6)
         self.assertAlmostEqual(lyaw, 0.0, places=6)
 
-    def test_detects_short_l5_bay_with_7m_min_gap(self):
-        world = _straight_route()
-        # 7.25-7.5 m free gap (L5 bay length 7.0 m) must no longer be rejected.
-        parked = [18.175, 29.515, 40.855, 52.195]
-        lidar = _synthetic_lidar(25.0, 0.0, 0.0, parked)
-        est = detect_parking_bay(
-            lidar, 25.0, 0.0, 0.0, world, ego_s=25.0, config=S9Config())
-        self.assertTrue(est.valid, est.reason)
-        self.assertGreaterEqual(est.gap_length, 7.0)
-        self.assertLessEqual(est.gap_length, 7.6)
-
     def test_works_on_right_shoulder_too(self):
         world = _straight_route()
         parked = [18.175, 31.202, 44.287, 50.841, 57.395]

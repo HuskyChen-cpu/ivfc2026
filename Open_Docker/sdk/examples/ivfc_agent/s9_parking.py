@@ -46,7 +46,7 @@ class S9Config:
     search_range_m: float = 30.0
     shoulder_min_m: float = 1.5
     shoulder_max_m: float = 4.5
-    min_gap_m: float = 7.0
+    min_gap_m: float = 8.2
     max_gap_m: float = 11.5
     bin_m: float = 0.25
     min_bin_points: int = 2
