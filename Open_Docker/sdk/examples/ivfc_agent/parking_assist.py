@@ -305,11 +305,14 @@ class ParkingAssist:
                 route_valid = (
                     route_steer is not None
                     and math.isfinite(float(route_steer)))
+                deep_overshoot = along_bay <= -1.0
+                reverse_yaw_limit = math.radians(
+                    16.0 if deep_overshoot else 12.0)
                 if (not inside and self._align_phase == 0
                         and abs(float(speed)) < 0.25
                         and along_bay <= -0.10
                         and abs(cross_bay) <= 0.16
-                        and abs(yaw_err) <= math.radians(12.0)):
+                        and abs(yaw_err) <= reverse_yaw_limit):
                     self._align_phase = 1
                     self._align_steps = 0
                 if not inside and self._align_phase == 1:

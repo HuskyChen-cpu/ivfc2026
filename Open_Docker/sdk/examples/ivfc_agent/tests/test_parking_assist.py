@@ -191,6 +191,17 @@ class TestParkingAssist(unittest.TestCase):
         self.assertGreater(out.get('throttle', 0.0), 0.0)
         self.assertGreater(out.get('steer', 0.0), 0.0)
 
+    def test_route_follow_deep_overshoot_arms_with_larger_yaw(self):
+        # S6-0041 r111 old-yaw fallback stuck at along=-2.41, cross=0,
+        # yaw error -13.2 deg: deep overshoot must still arm reverse.
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        pose = _bay_pose(-2.41, 0.0, yaw_err=math.radians(-13.2))
+        out = assist.apply(_control(), _task(0.0, 0.0), pose,
+                           0.0, 0.0, route_follow=True,
+                           route_steer=0.0, dt=0.05)
+        self.assertEqual(assist.last_telemetry.get('reason'), 'reverse_back')
+        self.assertTrue(out.get('reverse'))
+
     def test_route_follow_reverse_back_converges_into_window(self):
         reason, ax, ay, yaw, _ = self._run_bay_sim(
             0.50, -0.03, math.radians(1.0), 0.0, line_steer=False)
