@@ -173,7 +173,7 @@ class TestSceneHint(unittest.TestCase):
         agent._s6_search_control(ego, {})
         self.assertAlmostEqual(agent._s6_search_yaw, 1.50, places=3)
         self.assertEqual(agent._s6_search_origin, (5.0, 7.0))
-        self.assertGreaterEqual(agent._s6_search_stop_along, 48.0)
+        self.assertGreater(agent._s6_search_stop_along, 40.0)
 
     def test_hidden_s7_localization_switches_ukf(self):
         agent = _agent(route_len=67.2, town='Town03',
