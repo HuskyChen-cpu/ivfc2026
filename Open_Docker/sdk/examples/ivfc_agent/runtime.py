@@ -2288,7 +2288,9 @@ class DrivingAgent:
                             except (TypeError, ValueError):
                                 dx = dy = None
                             p0 = str(dest.get('id') or '') == 'P0'
-                            if not p0 and dx is not None and dy is not None:
+                            if (not p0 and dx is not None and dy is not None
+                                    and getattr(self, '_parking_route_key', None) is None
+                                    and getattr(self, '_auto_parking_dest', None) is None):
                                 w = np.asarray(self.route.world, dtype=np.float64)
                                 if w.shape[0] >= 1:
                                     p0 = math.hypot(dx - float(w[-1, 0]),
