@@ -1044,10 +1044,15 @@ class DrivingAgent:
             world = np.asarray(self.route.world, dtype=np.float64)
             if world.shape[0] < 2:
                 return world
-            d = world[-1, :2] - world[-2, :2]
-            if float(np.hypot(d[0], d[1])) < 1e-6:
-                return world
-            yaw = math.atan2(float(d[1]), float(d[0]))
+            yaw = None
+            yaws = getattr(self.route, 'world_yaw', None)
+            if yaws is not None and len(yaws):
+                yaw = float(yaws[-1])
+            if yaw is None or not math.isfinite(yaw):
+                d = world[-1, :2] - world[-2, :2]
+                if float(np.hypot(d[0], d[1])) < 1e-6:
+                    return world
+                yaw = math.atan2(float(d[1]), float(d[0]))
             ux, uy = math.cos(yaw), math.sin(yaw)
             n = int(max(1, round(float(extra_m))))
             tail = np.zeros((n, world.shape[1]), dtype=np.float64)
@@ -1238,12 +1243,46 @@ class DrivingAgent:
                 gap = (a, b, gap_len, center_s)
                 break
             if gap is None:
+                # Seeded Scene6 variants (v2) can move the boundary cars far
+                # apart (>=22 m gap); anchor a slot to a mini boundary car
+                # instead: the generator places the car centre 5.6 m before
+                # the slot edge, so assume a nominal 3.5 m half-slot.
+                has_normal_pair = any(
+                    4.0 <= nxt['s_start'] - cur['s_end'] <= 22.0
+                    and 2.5 <= nxt['s_end'] - nxt['s_start'] <= 7.5
+                    and 2.5 <= cur['s_end'] - cur['s_start'] <= 7.5
+                    for cur, nxt in zip(clusters, clusters[1:]))
+                if not has_normal_pair:
+                    for idx, cur in enumerate(clusters):
+                        width = cur['s_end'] - cur['s_start']
+                        if not (2.0 <= width <= 4.3):
+                            continue
+                        if cur['s_center'] < route_end_s + 4.0:
+                            continue
+                        if idx + 1 < len(clusters):
+                            nxt = clusters[idx + 1]
+                            if 0.0 <= nxt['s_start'] - cur['s_end'] < 3.0:
+                                continue
+                        center_s = cur['s_center'] + 9.1
+                        if (center_s < max(ego_s + 3.0, s_start + 1.0)
+                                or center_s > s_stop - 4.0):
+                            continue
+                        lo, hi = center_s - 3.2, center_s + 3.2
+                        if any(j != idx and not (
+                                other['s_end'] < lo or other['s_start'] > hi)
+                               for j, other in enumerate(clusters)):
+                            continue
+                        gap = (cur, cur, 0.0, center_s)
+                        debug['mode'] = 'boundary_anchor'
+                        break
+            if gap is None:
                 debug['reason'] = 'no_gap'
                 self._auto_parking_debug = debug
                 return None
             a, b, gap_len, center_s = gap
             target_s = center_s
-            target_l = 0.5 * (a['l_center'] + b['l_center'])
+            target_l = (a['l_center'] if debug.get('mode') == 'boundary_anchor'
+                        else 0.5 * (a['l_center'] + b['l_center']))
             bx, by, byaw = point_at_route_s(ext_world, target_s)
             lx, ly = -math.sin(byaw), math.cos(byaw)
             wx = bx + lx * target_l

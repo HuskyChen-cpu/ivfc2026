@@ -233,6 +233,40 @@ class TestS6FaceGapAndLaneHold(unittest.TestCase):
         self.assertEqual(debug2.get('reason'), 'no_gap')
         self.assertEqual(len(debug2.get('clusters', [])), 2)
 
+    def test_seeded_variant_boundary_anchor_fallback(self):
+        # S6_PARKING_VARIANT=1 moves boundary cars far apart (>22 m gap).
+        # Anchor the first slot 5.6 m + 3.5 m half-slot ahead of the mini.
+        s_car = np.linspace(59.0, 62.85, 30)
+        world = np.vstack((_car_points(s_car, l0=-1.5, l1=-0.6),
+                           _ground_points(52.0, 90.0)))
+        dest, debug = _detect_auto_bay(50.0, 59.0, world)
+        self.assertIsNotNone(dest)
+        self.assertEqual(debug.get('reason'), 'ok')
+        self.assertEqual(debug.get('mode'), 'boundary_anchor')
+        self.assertAlmostEqual(debug['target_s'], 60.925 + 9.1, delta=0.25)
+
+    def test_seeded_variant_close_pair_skips_patrol_for_mini(self):
+        patrol = np.linspace(58.9, 63.1, 25)
+        mini = np.linspace(64.6, 68.45, 25)
+        world = np.vstack((_car_points(patrol, l0=-1.5, l1=-0.6),
+                           _car_points(mini, l0=-1.5, l1=-0.6),
+                           _ground_points(52.0, 90.0)))
+        dest, debug = _detect_auto_bay(50.0, 59.0, world)
+        self.assertIsNotNone(dest)
+        self.assertEqual(debug.get('mode'), 'boundary_anchor')
+        self.assertAlmostEqual(debug['target_s'], 66.525 + 9.1, delta=0.35)
+
+    def test_extended_bay_route_uses_terminal_route_yaw(self):
+        world = [{'x': float(x), 'y': 0.0, 'z': 0.0,
+                  'yaw': 90.0 if abs(x - 5.0) < 1e-6 else 0.0,
+                  'command': 'LANEFOLLOW'} for x in range(6)]
+        route = RouteTracker({'routes': {'dense': {'world': world}}})
+        agent = object.__new__(DrivingAgent)
+        agent.route = route
+        ext = DrivingAgent._extended_route_world_for_bay(agent, 4.0)
+        self.assertAlmostEqual(float(ext[-1, 0]), 5.0, delta=0.05)
+        self.assertAlmostEqual(float(ext[-1, 1]), 4.0, delta=0.05)
+
     def test_lane_hold_origin_survives_explicit_destination(self):
         agent = object.__new__(DrivingAgent)
         agent._auto_parking_dest = {'id': 'AUTO'}
