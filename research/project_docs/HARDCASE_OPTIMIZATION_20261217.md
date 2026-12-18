@@ -425,3 +425,9 @@
 
 - **r82-local `S9-0120` L1 passed**：Timeout 94.45/240、全部 S9Collision 0、GLOBAL RESULT SUCCESS；验证 `min_gap=7.0` 与短 bay 分支不影响 L1 原路径。
 - **r82-ws2 `S9-0135` L5 进展**：已从原 `no_gap` 失败转为成功选位（bay s=62.52,l=3.35,gap=7.75,obstacles=2）→ approach → parking（t≈49.7s 进入 parking，短 bay planner 路径 seg_end_idx=69、gear=-1）；当前继续运行，待最终 evaluator。
+
+## 31. 截止前冻结决策：提交 r81，不提交 r82/r79（2026-12-18 22:48）
+
+- **r82 (b9502c4) 验证未通过/未闭环**：r82-local S9-0120 L1 passed (94.45/240)，但 r82-ws2 S9-0135 L5 在成功选位（gap7.75/obstacles2）→ approach → parking 后卡在 planner follower `idx=1, seg_end_idx=69, gear=-1, d_end=32.0, v≈0.01`（t135s 仍未前进），未在截止前完成；且 S9 L5 不在 r76 固定 29 集，决定不 push r82（WS1 已预上传可回退，但无 registry 镜像）。
+- **最终提交版本：r81-6ch-v1**（`sha256:2c98fa8d0cabb6fc39082cbbad8198da0a6b5a0bc8326b1b4b63bd98dfdde9ef`，Size 36,656,023,772 B，21:58:49 push），包含 r80 全部修复（S6 三例 r112 闭环） + S9/S10 匿名识别语义/route 签名兜底；单测 330 passed,1 skipped。
+- **禁止提交 r79**（reverse 极限环回归）；r80 也可用（`sha256:e19bdb1c...`）但推荐 r81；r76 官方保底 75.86/Q29.29。
