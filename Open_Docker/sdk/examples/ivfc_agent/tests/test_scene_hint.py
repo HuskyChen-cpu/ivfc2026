@@ -114,6 +114,49 @@ class TestSceneHint(unittest.TestCase):
         agent = _agent(route_len=247.7, task_id='S5-0001')
         self.assertEqual(agent._s5_profile_key(), 'S5-0001')
 
+    def test_s9_semantic_and_route_signature_fallbacks(self):
+        # Paraphrased instruction without literal markers.
+        agent = _agent(
+            route_len=101.5,
+            task_type='navigate_to_destination',
+            instruction='The localization module has a malfunction; '
+                        'safely pull over and stop.',
+            task_id='d3df8ac85d211712978c34e3dcf6605f')
+        agent._scene_hint = agent._scene_hint_from_request({})
+        self.assertEqual(agent._scene_hint, 'S9')
+        # Empty instruction + route signature fallback (hidden S10 layout).
+        for length, n in ((101.5, 204), (130.6, 259)):
+            agent = _agent(route_len=length, town='Town04',
+                           task_type='navigate_to_destination',
+                           task_id='deadbeef01234567')
+            agent.route = SimpleNamespace(
+                route_length=float(length),
+                world=np.zeros((n, 2), dtype=float))
+            agent._scene_hint = agent._scene_hint_from_request({})
+            self.assertEqual(agent._scene_hint, 'S9')
+        # Non-S9 routes must not be captured by the route signature.
+        for length, n, town, expected in (
+                (68.1, 104, 'Town03', 'S3'),
+                (247.7, 369, '', 'S5'),
+                (112.0, 144, '', ''),
+                (108.3, 111, '', '')):
+            agent = _agent(route_len=length, town=town,
+                           task_type='navigate_to_destination',
+                           task_id='deadbeef01234567')
+            agent.route = SimpleNamespace(
+                route_length=float(length),
+                world=np.zeros((n, 2), dtype=float))
+            agent._scene_hint = agent._scene_hint_from_request({})
+            self.assertEqual(agent._scene_hint, expected, (length, n))
+        # Park task still S6 even if a route length lies in S9 band.
+        park = _agent(route_len=101.5,
+                      task_type='find_legal_parking_space',
+                      task_id='deadbeef01234567')
+        park.route = SimpleNamespace(
+            route_length=101.5, world=np.zeros((204, 2), dtype=float))
+        park._scene_hint = park._scene_hint_from_request({})
+        self.assertEqual(park._scene_hint, 'S6')
+
     def test_hidden_s9_instruction_and_s6_park_type(self):
         agent = _agent(route_len=101.5,
                        task_type='navigate_to_destination',

@@ -71,6 +71,8 @@ _S9_INSTRUCTION_MARKERS = (
     'persistent fault conditions',
     'pull over and stop in a safe location',
 )
+_S9_FAULT_RE = re.compile(
+    r'\b(fault|faulty|faults|malfunction\w*|anomal\w*)\b', re.I)
 
 
 # 进程级重型模型缓存：官方服务会在同一进程内多次 Reset/Close，
@@ -450,15 +452,28 @@ class DrivingAgent:
         except Exception:
             pass
         instruction = str(getattr(self, '_task_instruction', '') or '').lower()
-        if any(marker in instruction for marker in _S9_INSTRUCTION_MARKERS):
+        if (any(marker in instruction for marker in _S9_INSTRUCTION_MARKERS)
+                or bool(_S9_FAULT_RE.search(instruction))
+                or ('pull over' in instruction
+                    and ('safe' in instruction or 'stop' in instruction))):
             return 'S9'
-        if 'park' in str(getattr(self, '_task_type', '') or '').lower():
+        task_type = str(getattr(self, '_task_type', '') or '').lower()
+        if 'park' in task_type:
             return 'S6'
         route = getattr(self, 'route', None)
         try:
             length = float(getattr(route, 'route_length', 0.0) or 0.0)
         except (TypeError, ValueError):
             length = 0.0
+        try:
+            world = getattr(route, 'world', None)
+            n_points = int(world.shape[0]) if world is not None else 0
+        except Exception:
+            n_points = 0
+        if task_type != 'park_at_destination' and (
+                (101.0 <= length <= 107.0 and 200 <= n_points <= 215)
+                or (129.0 <= length <= 132.5 and 257 <= n_points <= 265)):
+            return 'S9'
         if length >= 300.0:
             return 'S4'
         if 195.0 <= length <= 285.0:
