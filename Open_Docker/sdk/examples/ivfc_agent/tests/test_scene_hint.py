@@ -144,6 +144,20 @@ class TestSceneHint(unittest.TestCase):
             {'face_s': front_a}, {'face_s': rear_b})
         self.assertAlmostEqual(center, 73.638, delta=0.08)
 
+    def test_s6_lane_hold_origin_reused_when_destination_arrives(self):
+        agent = object.__new__(DrivingAgent)
+        agent._auto_parking_dest = None
+        agent._auto_parking_debug = None
+        agent._s6_search_origin = (1.0, 2.0)
+        agent._s6_search_yaw = 1.57
+        agent._s6_search_stop_along = 50.0
+        task = {'type': 'park_at_destination',
+                'destination': {'id': 'P1', 'x': 4.0, 'y': 5.0}}
+        out = DrivingAgent._auto_s6_parking_task(
+            agent, task, None, None, {}, None)
+        self.assertEqual(agent._s6_search_origin, (1.0, 2.0))
+        self.assertIs(out, task)
+
     def test_s6_search_uses_straight_route_prefix_yaw(self):
         import numpy as np
         agent = object.__new__(DrivingAgent)

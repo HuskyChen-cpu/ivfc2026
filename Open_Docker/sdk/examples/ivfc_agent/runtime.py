@@ -1266,9 +1266,6 @@ class DrivingAgent:
                 if getattr(self, '_auto_parking_dest', None) is not None:
                     self._auto_parking_dest = None
                     self._auto_parking_debug = None
-                self._s6_search_origin = None
-                self._s6_search_yaw = None
-                self._s6_search_stop_along = None
                 return park_task
             if not (getattr(self, '_scene_hint', '') == 'S6'
                     or self._explicit_scene_for_agent() == 'S6'):
@@ -2266,13 +2263,38 @@ class DrivingAgent:
                     park_task = obs.task or request.get('task')
                     park_task = self._auto_s6_parking_task(
                         park_task, ego, lidar_ego, request, obs)
+                    s6_scene = bool(
+                        getattr(self, '_scene_hint', '') == 'S6'
+                        or self._explicit_scene_for_agent() == 'S6')
                     s6_searching = bool(
                         isinstance(park_task, dict)
                         and not isinstance(park_task.get('destination'), dict)
                         and 'park' in str(
                             park_task.get('type') or '').lower()
-                        and (getattr(self, '_scene_hint', '') == 'S6'
-                             or self._explicit_scene_for_agent() == 'S6'))
+                        and s6_scene)
+                    s6_lane_hold = False
+                    if s6_scene and not s6_searching and isinstance(
+                            park_task, dict):
+                        dest = park_task.get('destination')
+                        if isinstance(dest, dict):
+                            try:
+                                dx = float(dest.get('x'))
+                                dy = float(dest.get('y'))
+                            except (TypeError, ValueError):
+                                dx = dy = None
+                            p0 = str(dest.get('id') or '') == 'P0'
+                            if not p0 and dx is not None and dy is not None:
+                                w = np.asarray(self.route.world, dtype=np.float64)
+                                if w.shape[0] >= 1:
+                                    p0 = math.hypot(dx - float(w[-1, 0]),
+                                                    dy - float(w[-1, 1])) <= 1.5
+                            if p0:
+                                proj = self.route.project_world(
+                                    float(ego.x), float(ego.y))
+                                if proj is not None:
+                                    remain = float(self.route.route_length) - float(proj.s)
+                                    if 0.0 <= remain <= 22.0:
+                                        s6_lane_hold = True
                     if s6_searching:
                         telemetry['parking_assist'] = {
                             'enabled': bool(self._parking_assist.config.enabled),
@@ -2287,6 +2309,14 @@ class DrivingAgent:
                                 and self.safety_layer.applied):
                             control = self._s6_search_control(ego, control)
                             telemetry['safety_source'] = 's6_search'
+                    elif s6_lane_hold:
+                        telemetry['parking_assist'] = {
+                            'enabled': bool(self._parking_assist.config.enabled),
+                            'active': False, 'reason': 'lane_hold'}
+                        telemetry['s6_lane_hold'] = True
+                        if not self._s4_hard_safety_active(telemetry):
+                            control = self._s6_search_control(ego, control)
+                            telemetry['safety_source'] = 's6_hold'
                     else:
                         if self._s6_search_prev_state == 'searching':
                             self._s6_search_prev_state = None
