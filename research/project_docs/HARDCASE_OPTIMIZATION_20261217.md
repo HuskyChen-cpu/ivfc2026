@@ -420,3 +420,8 @@
   - 本地 S9-0120 L1 回归 `20261218T221116-S9-0120`
   - ws2 S9-0135 L5 `ws2_S9-0135_20261218T141116_gpu0`
 - 待两例通过后 WS1 重建 `submit-r82-6ch-v1` 并 push；r81 仍可用，r79 不可提交。
+
+### 30.1 r82 S9-0120 L1 回归通过；S9-0135 L5 已成功选位进入 parking（2026-12-18 22:30）
+
+- **r82-local `S9-0120` L1 passed**：Timeout 94.45/240、全部 S9Collision 0、GLOBAL RESULT SUCCESS；验证 `min_gap=7.0` 与短 bay 分支不影响 L1 原路径。
+- **r82-ws2 `S9-0135` L5 进展**：已从原 `no_gap` 失败转为成功选位（bay s=62.52,l=3.35,gap=7.75,obstacles=2）→ approach → parking（t≈49.7s 进入 parking，短 bay planner 路径 seg_end_idx=69、gear=-1）；当前继续运行，待最终 evaluator。
