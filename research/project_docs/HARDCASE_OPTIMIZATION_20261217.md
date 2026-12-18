@@ -293,3 +293,12 @@
 - `S6-0294` L2 explicit（本机 r106-local，含 `67b061c` remain≤28 lane hold + parking_assist safety 让位）：**passed**，RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion 0.359、Timeout 43.25≤300、GLOBAL SUCCESS。
 - 至此最新 HEAD 代码的 S6 回归全部通过：L2 explicit（S6-0294 r106）、L3（S6-0005 r106）、L4（S6-0007/S6-0017 r101，67b 前已过且 67b 仅更保守）；S5-0257 r102、S3 L1-L3、S7-0013、S9 L1-L4 均 passed。
 - Oracle 条件 GO 已满足：保留当前 HEAD（代码 `67b061c` 之后仅测试/文档），不再改代码；最终候选镜像从 HEAD 构建并核对 sha256/Env/Entrypoint，不 push 除非用户指令。S4-0106 r98-ws2 长回归继续作为额外观察证据。
+
+## 18. 最终候选 `submit-r79-6ch-v1` 已在 WS1 构建（未 push）
+
+- 基于 `myteam/model:submit-r78-6ch-v1` overlay 当前 HEAD `ivfc_agent`（84 文件，runtime `aa6bc12d...`、detour `f7ed0efa...`、route `5f2648ab...`）。
+- 构建前发现 base 的 `/app/ivfc_agent` 有旧残留文件（expert_avoidance.py/factory.py 等），已改用 `RUN rm -rf /app/ivfc_agent` 后 `COPY` 并同步 `/app/sdk/examples/ivfc_agent` 重建；重建后镜像内 84 文件 sha256 与本地 manifest 逐项完全一致（`comm -3` 0 差异）。
+- Image id / sha256：`sha256:90961cf83b924ae21436f049fa0a409ca20a248a685bc9664b15a7c8b40f4e02`，Size `36,655,958,907` B。
+- Config.Env md5 `fb89e8cc8cc8396340a39dfb20d3c70c`，Entrypoint/User/Workdir md5 `7b33e1a7a5ec325a51c7aaa1a8e34a14`，均与 r78/r76 一致；未 push registry、未提交官网。
+- 证据：WS1 `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r79-6ch-v1/`（`image_id.txt`、`image_manifest.txt`、`manifest_diff.txt`、`build.log`）。
+- 已在 WS1 本地 tag `myteam/model:submit-r79-6ch-v1`；等用户明确指示再 push 到 registry。
