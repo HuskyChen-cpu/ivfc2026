@@ -170,3 +170,18 @@
 - `_configure_task_comfort`、S3 guard/end-hold、S5 lane assist/route lateral shift、S9 controller、`news8` age 补偿、S6/S9 launch 覆盖全部改用 scene hint / 非 ID 判定；`detour.apply` 在 S5 scene hint 下用由 route length 推导出的 profile key。
 - **S6 自主泊车**：新增 LiDAR 前向停车带聚类（沿路线末端延伸 85m），取两辆边界车中心 s 中点 +0.434m、横向取两车中心均值，生成临时 `park_at_destination` destination 交给既有 `extended_to_parking_point` + `parking_assist`。
 - 全量单测：**302 passed, 1 skipped**（新增 `test_scene_hint.py` 7 项）。
+
+## 8. 匿名场景修复验证与 r78 候选（2026-12-18 13:21 CST）
+
+### 8.1 ws2 真实模型闭环验证（r88/r92-ws2）
+- **S3-0242（L2，匿名 S3 近似）**：`status=passed`，RouteCompletion 100、Collision 0、S3BatchNegotiationInteraction SUCCESS（minimum distance 6.063）、GLOBAL SUCCESS；`Timeout` 表项显示 43.95/26 FAILURE 但 wrapper 仍判 passed（GLOBAL SUCCESS/All scenario tests passed）。r88 已修正 r86 的 11s 等待不足（对手停在 progress 4.36m），60–75m L2 路线改为 21s 终点等待后对手通过。证据 `/media/lenovo/8TB/ivfc/runs/ws2_S3-0242_20261218T040717_gpu1/`。
+- **S6-0005（L3，P0 unavailable → find_legal_parking_space 无 destination）**：`status=passed`，RouteCompletion 100、Collision 0、Scene6ParkingCompletion SUCCESS 0.361、Timeout 40.9≤300、GLOBAL SUCCESS。关键调试：任务切换时 P0/停车排遮挡导致前向走廊仅 27–43 个 LiDAR 点，且 `parking_assist` 因 no_destination 把 throttle 压 0；新增 S6 search 先沿当前车道直行，ego_s≥route_end+9 后再用点云聚类找空隙，gap 前/后边界用 gap-facing edges 估中心（+0.75m），横向按 ego 侧可见侧面百分位+0.95m 半宽修正，选中 P1 `[-91.329,-45.347]`（真值 `[-91.339,-45.567]`，横向差 0.01m、纵向差 0.22m），最终停稳在车位内。证据 `/media/lenovo/8TB/ivfc/runs/ws2_S6-0005_*`（r92-ws2，最新时间戳目录）。
+- **S9-0120（L1，site_27 Town04_Opt 多车位故障 twin）**：`status=passed`，GLOBAL SUCCESS，Timeout 94.45≤240，冻结局确认→bay_search→approach→parking→aligning→holding(3.4s)→exiting→resume_lane→goal；所有碰撞判据 SUCCESS。证据 `/media/lenovo/8TB/ivfc/runs/ws2_S9-0120_*`（r92-ws2）。
+- **S5-0257（L1 offset 0.8）**：修复后 detour 正常激活（t11.3，profile S5-0257，target 0.98，t51 deactivate），RouteCompletion 100、Collision 0、Timeout 63.55≤98；唯一 FAILURE 为公开 `S5TemporaryGuidanceCompliance=0.171<0.30`，与 docs §2.2/§6 已证明的公开世界轴 AABB clearance 几何上限（0.2447<0.30）一致；对官方 detail `temporary_clearance_m=0.15` 口径，target 0.98 理论净距≈0.175 仍应通过，且已避免隐藏 r76 的 streetbarrier 碰撞。证据 `/media/lenovo/8TB/ivfc/runs/ws2_S5-0257_20261218T043121_gpu1/`。
+- **S6-0169（显式 alternative 回归）**：r92-ws2 运行中（route_approach，P1 接近中）；中间 1s 的 P0-unavailable 任务切换会短暂触发 search 但到点后被显式 destination 清理。最终结果见 §8.2 追加。
+- **S4-0106 回归（部分）**：r92-ws2 启动后 `s4_follow_active`、首个信号灯 `s4_traffic` 停车正常（t55 route_s48.7 v0）；因公开 S4-0106 全长约 10 分钟级仿真（wall 约 2h）已主动终止，未完整重跑（既有 r84 本地/ws1 完整 passed 证据仍有效）。
+
+### 8.2 r78-6ch-v1 候选镜像
+- 本地全量单测：**303 passed, 1 skipped**；commit `0c8b991`（runtime/route/tests；含 `test_scene_hint.py` 与 `test_route_extension.py` 新测试）。
+- WS overlay 构建：`submit_build_r78_overlay`（FROM `myteam/model:submit-r77-6ch-v1` + 最新 `ivfc_agent`），image id/sha256 `eeed4b20bfc06d4e07ed38b05203a7404b706b27fb3a18c6b8085d11961e8b54`，Size `36,653,911,947` B。镜像内全部 83 个本地 agent 文件 sha256 与本地一致（runtime `bf58191a...`、route `5f2648ab...`、s4_traffic `cd03295e...`、test_scene_hint `8f7e6057...`）；Config.Env md5 `fb89e8cc8cc8396340a39dfb20d3c70c`、Entrypoint/User/Workdir md5 `7b33e1a7a5ec325a51c7aaa1a8e34a14` 均与 r77 一致；未改 entrypoint/ENV。
+- Registry 推送：`PUSH_RC=0`，2026-12-18 13:21:12 CST；`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r78-6ch-v1`，digest `sha256:eeed4b20bfc06d4e07ed38b05203a7404b706b27fb3a18c6b8085d11961e8b54`，Size 36,653,911,947 B；推送仅上传新 agent 小层（`b80acfd28e6b`、`8d088835eebc`）。WS 证据目录 `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r78-6ch-v1/`（`build.log`、`image_id.txt`、`manifest_diff.txt`、`push.log`、`repo_digests.txt`、`manifest.json`）。未跑 selfcheck/check-only（避免 WS 既有 GPU 服务 OOM）；保留 r76 已提交保底与 r77 回退。
