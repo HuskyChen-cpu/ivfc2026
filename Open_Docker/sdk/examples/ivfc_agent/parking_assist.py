@@ -307,7 +307,7 @@ class ParkingAssist:
                     and math.isfinite(float(route_steer)))
                 if (not inside and self._align_phase == 0
                         and abs(float(speed)) < 0.25
-                        and along_bay <= -0.10
+                        and along_bay <= -0.25
                         and abs(cross_bay) <= 0.16
                         and abs(yaw_err) <= math.radians(12.0)):
                     self._align_phase = 1

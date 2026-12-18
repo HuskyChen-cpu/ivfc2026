@@ -191,6 +191,20 @@ class TestParkingAssist(unittest.TestCase):
         self.assertGreater(out.get('throttle', 0.0), 0.0)
         self.assertGreater(out.get('steer', 0.0), 0.0)
 
+    def test_route_follow_small_overshoot_does_not_rearm_reverse(self):
+        # A small -0.16 m overshoot with residual lateral error previously
+        # re-armed reverse_back repeatedly, causing a speed/position limit
+        # cycle that prevented the 1 s parking hold.  Only larger overshoots
+        # (<= -0.25 m) should start reverse alignment.
+        assist = ParkingAssist(ParkingConfig(enabled=True))
+        pose = _bay_pose(-0.16, 0.16, yaw_err=math.radians(2.3))
+        out = assist.apply(_control(), _task(0.0, 0.0), pose,
+                           0.0, 0.13, route_follow=True,
+                           route_steer=0.0, dt=0.05)
+        self.assertNotEqual(assist.last_telemetry.get('reason'),
+                            'reverse_back')
+        self.assertFalse(out.get('reverse'))
+
     def test_route_follow_reverse_back_converges_into_window(self):
         reason, ax, ay, yaw, _ = self._run_bay_sim(
             0.50, -0.03, math.radians(1.0), 0.0, line_steer=False)
