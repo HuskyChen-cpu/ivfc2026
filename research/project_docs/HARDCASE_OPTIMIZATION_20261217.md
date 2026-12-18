@@ -302,3 +302,8 @@
 - Config.Env md5 `fb89e8cc8cc8396340a39dfb20d3c70c`，Entrypoint/User/Workdir md5 `7b33e1a7a5ec325a51c7aaa1a8e34a14`，均与 r78/r76 一致；未 push registry、未提交官网。
 - 证据：WS1 `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r79-6ch-v1/`（`image_id.txt`、`image_manifest.txt`、`manifest_diff.txt`、`build.log`）。
 - 已在 WS1 本地 tag `myteam/model:submit-r79-6ch-v1`；等用户明确指示再 push 到 registry。
+
+## 19. S4-0106 r98 长回归完整通过；S9-0135 L5 泛化失败（2026-12-18 17:20）
+
+- **S4-0106 r98-ws2 完整 evaluator 通过**：GLOBAL RESULT **SUCCESS**，Timeout `395.05/636`；`S4RoadClosureOutcome`、`S4BatchInteraction`、RouteCompletion、Collision、S4BatchClosureCollision_0..123 全部 SUCCESS（0 碰撞）。r76 S4 隐藏碰撞根因（safety 制动被 s4_follower 覆盖）对应修复在真实模型完整长回归闭环得到确认；`2b3be19` 仅更保守 helper 扫描，无代码回退。
+- **S9-0135 L5（Town04 site27，130.6m，sensor_only）失败**：`S9MultiBayParking FAILURE 0.0`、status=task_failed；RouteCompletion/Collision/Timeout(101.1/240) 正常。该 L5 为 sensor_only（无 task_update，P1 锥桶关闭，P2 边界模型不同），当前 S9 固定 P1/P2 检测不适用；r76 隐藏固定 S9 场景已验证通过，按 oracle 决策不在截止前扩展 L5 多车位逻辑，记为残余风险。
