@@ -1330,7 +1330,12 @@ class DrivingAgent:
                           + (float(ego.y) - origin[1]) * fy0)
                 self._s6_search_origin = origin
                 self._s6_search_yaw = yaw0
-                self._s6_search_stop_along = along0 + 48.0
+                try:
+                    s6_len = float(getattr(self.route, 'route_length', 0.0) or 0.0)
+                except (TypeError, ValueError):
+                    s6_len = 0.0
+                self._s6_search_stop_along = max(
+                    along0 + 48.0, s6_len + 35.0)
             x0, y0 = self._s6_search_origin
             yaw0 = float(self._s6_search_yaw)
             fx, fy = math.cos(yaw0), math.sin(yaw0)
