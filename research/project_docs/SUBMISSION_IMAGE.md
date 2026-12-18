@@ -656,3 +656,10 @@ r21-6ch-v1 推送后继续完成 hard5 本地修复与验证，当前本地候�
 - Registry：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r79-6ch-v1`；`PUSH_RC=0 20:00:45`，RepoDigests 一致；基于 r78 的 46 个 rootfs 层，仅新增 3 层（push 日志 46 层 already exists + 4 Pushed 小层）。
 - **警告**：oracle 复核发现 r79 在 S6-0005 variant0 存在 `parking_assist` `route_approach ↔ reverse_back` 极限环（`along_bay<=-0.10` 小过冲重武装）；r79 暂不提交官网，修复 `9dbc22d` 后构建 r80-6ch-v1。
 - **r80 修复**：`parking_assist` reverse_back 触发阈值 `-0.10 → -0.25`；新增单测，全量 330 passed, 1 skipped；r109-local/ws2 验证中。
+
+## r80 已 push（2026-12-18 21:27:39）
+
+- 代码 `a929df7`（r106 泊车基线 + 旧 normal-gap yaw + variant1 fallback/face_high 守卫 + 深过冲 reverse yaw 16°）。
+- 镜像：WS1 `myteam/model:submit-r80-6ch-v1`，image id/digest `sha256:e19bdb1cc75c7d73299244066a1c844df015e2afdb197c31e52797a95b71f19f`，Size `36,656,022,633` B；84 文件 MANIFEST_MATCH，Env/Entrypoint 与 r76/r78 一致，IMPORT_OK。
+- Registry：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r80-6ch-v1`，`PUSH_RC=0 21:27:39`；RepoDigests 与本地一致。
+- 验证：r112-local `S6-0005` passed（0.368/58.8s）；r112-ws2 `S6-0041` passed（0.321/67.0s）；r112-ws2 `S6-0015` 运行中；r79 不可提交官网。

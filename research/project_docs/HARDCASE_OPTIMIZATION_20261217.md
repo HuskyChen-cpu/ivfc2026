@@ -388,3 +388,11 @@
 - 证据：本地 `20261218T210102-S6-0005`；ws2 `ws2_S6-0041_20261218T130122_gpu0`。
 - 最新代码 `a929df7`：r106 泊车基线 + 旧 normal-gap yaw + variant1 boundary_anchor/face_high 守卫 + 深过冲(≤-1.0m) reverse yaw limit 16°；单测 **329 passed, 1 skipped**。
 - 额外启动 ws2 `S6-0015` r112-ws2 回归；WS1 重建 `submit-r80-6ch-v1` 并 push。
+
+## 28. r80-6ch-v1 已构建校验并 push（2026-12-18 21:27）
+
+- **WS1 镜像**：`myteam/model:submit-r80-6ch-v1`（基于 `submit-r78-6ch-v1` overlay 当前代码 `a929df7` 的 84 个 ivfc_agent 文件），image id/digest `sha256:e19bdb1cc75c7d73299244066a1c844df015e2afdb197c31e52797a95b71f19f`，Size `36,656,022,633` B。
+- **校验**：镜像内 84 文件 sha256 与本地 HEAD 排序比对 **MANIFEST_MATCH（0 差异）**；`runtime.py=3aef5950...`、`parking_assist.py=77767913...`、`route.py=5f2648ab...`、`detour.py=f7ed0efa...`；`IMPORT_OK`；Config.Env md5 `fb89e8cc...`、Entrypoint/User/Workdir md5 `7b33e1a7...` 与 r78/r76 一致。
+- **Registry**：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r80-6ch-v1`；`PUSH_RC=0 PUSH_END=2026-12-18 21:27:39`，RepoDigests 与本地一致；证据 `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r80-6ch-v1/`。
+- **验证依据**：r112-local `S6-0005` passed（0.368/58.8s）；r112-ws2 `S6-0041` passed（0.321/67.0s，旧 yaw fallback + 深过冲 yaw16°）；单测 329 passed, 1 skipped；r112-ws2 `S6-0015` 回归运行中（启动 21:22:04 CST，历史同基线 r96-ws2 已 passed）。
+- **提交建议**：官网提交 `r80-6ch-v1`；**不要提交 r79**（含 r108 reverse 极限环）。r76 仍为官方保底。
