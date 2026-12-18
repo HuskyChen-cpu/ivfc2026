@@ -1254,6 +1254,8 @@ class DrivingAgent:
                     for cur, nxt in zip(clusters, clusters[1:]))
                 if not has_normal_pair:
                     for idx, cur in enumerate(clusters):
+                        if cur.get('face_high') is not True:
+                            continue
                         width = cur['s_end'] - cur['s_start']
                         if not (2.0 <= width <= 4.3):
                             continue

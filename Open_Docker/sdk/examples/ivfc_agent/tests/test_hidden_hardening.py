@@ -239,11 +239,26 @@ class TestS6FaceGapAndLaneHold(unittest.TestCase):
         s_car = np.linspace(59.0, 62.85, 30)
         world = np.vstack((_car_points(s_car, l0=-1.5, l1=-0.6),
                            _ground_points(52.0, 90.0)))
-        dest, debug = _detect_auto_bay(50.0, 59.0, world)
+        # Ego must have passed the mini (face_high) before anchoring.
+        dest, debug = _detect_auto_bay(50.0, 63.0, world)
         self.assertIsNotNone(dest)
         self.assertEqual(debug.get('reason'), 'ok')
         self.assertEqual(debug.get('mode'), 'boundary_anchor')
         self.assertAlmostEqual(debug['target_s'], 60.925 + 9.1, delta=0.25)
+
+    def test_variant0_dense_row_does_not_anchor_before_pass(self):
+        # S6-0005 early tick (ego_s 48.81): dense parked row right after
+        # route end. Fallback must not anchor to a car still ahead.
+        spans = [(43.98, 48.44), (49.76, 53.52),
+                 (55.30, 59.52), (61.59, 65.43)]
+        world = np.vstack(
+            [_car_points(np.linspace(a, b, 20), l0=-1.5, l1=-0.6)
+             for a, b in spans]
+            + [_ground_points(41.0, 90.0)])
+        dest, debug = _detect_auto_bay(39.81, 48.81, world)
+        self.assertIsNone(dest)
+        self.assertEqual(debug.get('reason'), 'no_gap')
+        self.assertNotEqual(debug.get('mode'), 'boundary_anchor')
 
     def test_seeded_variant_close_pair_skips_patrol_for_mini(self):
         patrol = np.linspace(58.9, 63.1, 25)
@@ -251,7 +266,8 @@ class TestS6FaceGapAndLaneHold(unittest.TestCase):
         world = np.vstack((_car_points(patrol, l0=-1.5, l1=-0.6),
                            _car_points(mini, l0=-1.5, l1=-0.6),
                            _ground_points(52.0, 90.0)))
-        dest, debug = _detect_auto_bay(50.0, 59.0, world)
+        # Ego must have passed the mini (face_high) before anchoring.
+        dest, debug = _detect_auto_bay(50.0, 68.5, world)
         self.assertIsNotNone(dest)
         self.assertEqual(debug.get('mode'), 'boundary_anchor')
         self.assertAlmostEqual(debug['target_s'], 66.525 + 9.1, delta=0.35)
