@@ -1275,9 +1275,20 @@ class DrivingAgent:
                 yaw0 = float(ego.yaw)
                 route = getattr(self, 'route', None)
                 if route is not None and getattr(route, 'world', None) is not None:
-                    proj = route.project_world(float(ego.x), float(ego.y))
-                    if proj is not None and float(proj.distance) <= 3.0:
-                        yaw0 = float(proj.tangent_yaw)
+                    # Prefer the straight road prefix heading; the terminal
+                    # route curve into P0 must not yaw the search lane into
+                    # the parked row when task_change fires slightly late.
+                    yaws = getattr(route, 'world_yaw', None)
+                    if yaws is not None and len(yaws):
+                        prefix_yaw = float(yaws[0])
+                        diff = (prefix_yaw - yaw0 + math.pi) % (
+                            2.0 * math.pi) - math.pi
+                        if abs(diff) <= math.radians(25.0):
+                            yaw0 = prefix_yaw
+                    else:
+                        proj = route.project_world(float(ego.x), float(ego.y))
+                        if proj is not None and float(proj.distance) <= 3.0:
+                            yaw0 = float(proj.tangent_yaw)
                 self._s6_search_origin = (float(ego.x), float(ego.y))
                 self._s6_search_yaw = yaw0
             x0, y0 = self._s6_search_origin

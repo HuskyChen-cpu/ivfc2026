@@ -142,6 +142,20 @@ class TestSceneHint(unittest.TestCase):
         # True P1 s center for the standard pair: 73.638.
         self.assertAlmostEqual(center, 73.638, delta=0.08)
 
+    def test_s6_search_uses_straight_route_prefix_yaw(self):
+        import numpy as np
+        agent = object.__new__(DrivingAgent)
+        agent._s6_search_origin = None
+        agent._s6_search_yaw = None
+        agent.route = SimpleNamespace(
+            world=np.zeros((2, 2), dtype=float),
+            world_yaw=np.array([1.50, 1.70]),
+            project_world=lambda x, y: SimpleNamespace(
+                distance=0.0, tangent_yaw=1.70))
+        ego = SimpleNamespace(x=0.0, y=0.0, yaw=1.60, speed=1.0)
+        agent._s6_search_control(ego, {})
+        self.assertAlmostEqual(agent._s6_search_yaw, 1.50, places=3)
+
     def test_hidden_s7_localization_switches_ukf(self):
         agent = _agent(route_len=67.2, town='Town03',
                        task_type='navigate_to_destination',
