@@ -2229,7 +2229,7 @@ class DrivingAgent:
                         float(getattr(ego, 'speed', 0.0) or 0.0),
                         telemetry.get('safety_layer'), detour_episode,
                         points_filtered=detour_filtered,
-                        task_id=(self._s5_profile_key()
+                        task_id=((self._s5_profile_key() or 'S5-AUTO')
                                  if self._is_s5_task() else self.task_id),
                         right_offset=right_offset,
                         route_yaw=route_yaw,

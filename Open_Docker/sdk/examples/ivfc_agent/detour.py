@@ -123,6 +123,11 @@ class ConstructionDetour:
         self._s5_done = False
         self._s5_prev_err: float | None = None
         self._s5_last_steer = 0.0
+        self._s5_detect_start: float | None = None
+        self._s5_clear_start: float | None = None
+        self._s5_percep_target = 0.0
+        self._s5_barrier_y: float | None = None
+        self._s5_probe_n = 0
         self.last_telemetry: dict = {'enabled': self.config.enabled}
 
     # ------------------------------------------------------------------
@@ -139,6 +144,11 @@ class ConstructionDetour:
         self._s5_done = False
         self._s5_prev_err = None
         self._s5_last_steer = 0.0
+        self._s5_detect_start = None
+        self._s5_clear_start = None
+        self._s5_percep_target = 0.0
+        self._s5_barrier_y = None
+        self._s5_probe_n = 0
 
     @staticmethod
     def _clip(value: float, low: float, high: float) -> float:
@@ -387,6 +397,91 @@ class ConstructionDetour:
             self._mode = 's5_lane'
             self._s5_target = float(target)
             self._s5_active_steps += 1
+        elif profile is None and not self._s5_done:
+            # Unknown S5 instance: navigation does not announce the temporary
+            # lane.  Sense the construction wall in the forward lane and move
+            # to the free lateral side, then return after it clears.
+            probe_y = np.zeros((0,), dtype=np.float64)
+            if xy.size:
+                probe_fwd = ((xy[:, 0] >= cfg.min_forward)
+                             & (xy[:, 0] <= 35.0))
+                probe_nom = right + xy[:, 0] * sy + xy[:, 1] * cy
+                probe_y = probe_nom[
+                    probe_fwd & (np.abs(probe_nom) <= 1.6)]
+            self._s5_probe_n = int(probe_y.size)
+            obstacle = False
+            if probe_y.size >= max(8, cfg.min_points // 2):
+                spread = float(np.percentile(probe_y, 90)
+                               - np.percentile(probe_y, 10))
+                obstacle = spread <= 2.2
+            if obstacle:
+                med = float(np.median(probe_y))
+                if med <= 0.0:
+                    barrier = float(np.percentile(probe_y, 10))
+                    self._s5_percep_target = barrier + 1.5 + 0.21
+                else:
+                    barrier = float(np.percentile(probe_y, 90))
+                    self._s5_percep_target = barrier - (1.5 + 0.21)
+                self._s5_barrier_y = barrier
+                self._s5_clear_start = None
+                if not self._active:
+                    self._s5_detect_start = (route_s_val
+                                             if route_s_val is not None else None)
+                    self._s5_active_steps = 0
+                    self._active = True
+                    self._mode = 's5_lane'
+                if route_s_val is not None and self._s5_detect_start is not None:
+                    ramp_frac = self._clip(
+                        (route_s_val - self._s5_detect_start) / 12.0,
+                        0.0, 1.0)
+                    ramp_frac = ramp_frac * ramp_frac * (3.0 - 2.0 * ramp_frac)
+                    target = self._s5_percep_target * ramp_frac
+                else:
+                    target = self._s5_percep_target
+                self._s5_target = float(target)
+                self._s5_active_steps += 1
+            elif self._active:
+                if route_s_val is not None:
+                    if self._s5_clear_start is None:
+                        self._s5_clear_start = route_s_val
+                    span = 40.0
+                    frac = self._clip(
+                        (route_s_val - self._s5_clear_start) / span,
+                        0.0, 1.0)
+                    frac = frac * frac * (3.0 - 2.0 * frac)
+                    target = self._s5_percep_target * (1.0 - frac)
+                    if frac >= 1.0:
+                        self._active = False
+                        self._s5_done = True
+                        self._s5_target = 0.0
+                        self.last_telemetry = {
+                            'enabled': True, 'active': False,
+                            'reason': 's5_work_zone_clear', 'offset': None,
+                            'target_offset': 0.0, 'mode': 's5_lane',
+                            'route_s': round(route_s_val, 2),
+                            'right_offset': round(right, 3),
+                            'perception_obstacle': False,
+                            'probe_n': int(probe_y.size),
+                            'barrier_y': (None if self._s5_barrier_y is None
+                                          else round(self._s5_barrier_y, 3)),
+                        }
+                        return control
+                    self._s5_target = float(target)
+                    self._s5_active_steps += 1
+                else:
+                    self._s5_active_steps += 1
+            else:
+                self.last_telemetry = {
+                    'enabled': True, 'active': False,
+                    'reason': 'lane_clear', 'offset': None,
+                    'target_offset': 0.0, 'mode': 's5_lane',
+                    'right_offset': round(right, 3),
+                    'perception_obstacle': False,
+                    'probe_n': int(probe_y.size),
+                    'barrier_y': (None if self._s5_barrier_y is None
+                                  else round(self._s5_barrier_y, 3)),
+                }
+                return control
         elif not self._active:
             if self._s5_done:
                 self.last_telemetry = {
@@ -520,6 +615,10 @@ class ConstructionDetour:
             'nom_y_q': nom_q,
             'lane_y_q': lane_q,
             'gap': dict(self._gap_debug),
+            'perception_obstacle': bool(profile_progress is False and profile is None and self._s5_probe_n >= max(8, cfg.min_points // 2)),
+            'probe_n': int(self._s5_probe_n),
+            'barrier_y': (None if self._s5_barrier_y is None
+                          else round(self._s5_barrier_y, 3)),
         }
         return out
 

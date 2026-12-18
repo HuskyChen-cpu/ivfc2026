@@ -226,5 +226,63 @@ class TestConstructionDetour(unittest.TestCase):
         self.assertEqual(detour.last_telemetry.get('reason'),
                          's5_work_zone_clear')
 
+
+    def test_s5_unknown_instance_detects_wall_and_changes_lane(self):
+        detour = ConstructionDetour(DetourConfig(enabled=False))
+        # Barrier row in the forward lane at nominal lateral -0.7 m.
+        pts = _grid(8.0, 30.0, -1.0, -0.4, step=0.35)
+        out = detour.apply(
+            _control(), pts, 4.0, {'obstacle_kind': 'static'}, 'ep-s5-unknown',
+            task_id='S5-AUTO', right_offset=0.0, route_yaw=0.0,
+            ego_yaw=0.0, route_s=10.0)
+        tele = detour.last_telemetry
+        self.assertTrue(tele.get('active'))
+        self.assertEqual(tele.get('mode'), 's5_lane')
+        self.assertTrue(tele.get('perception_obstacle'))
+        # Ramp completes before the work zone; ego shifted right by ~1 m so
+        # the wall appears ~1.7 m left in the ego frame.
+        pts_shifted = _grid(8.0, 30.0, -1.7, -1.1, step=0.35)
+        for s_val in (15.0, 22.0):
+            detour.apply(
+                _control(), pts_shifted, 3.0, {'obstacle_kind': 'static'},
+                'ep-s5-unknown', task_id='S5-AUTO', right_offset=1.0,
+                route_yaw=0.0, ego_yaw=0.0, route_s=s_val)
+        self.assertAlmostEqual(
+            detour.last_telemetry.get('target_offset'), 1.01, delta=0.08)
+        # Keep shifting while wall remains ahead.
+        detour.apply(
+            _control(), pts_shifted, 3.0, {'obstacle_kind': 'static'},
+            'ep-s5-unknown', task_id='S5-AUTO', right_offset=1.01,
+            route_yaw=0.0, ego_yaw=0.0, route_s=60.0)
+        self.assertTrue(detour.last_telemetry.get('active'))
+        # After the wall is behind, return over 40 m.
+        empty = np.zeros((0, 3))
+        detour.apply(
+            _control(), empty, 3.0, {'obstacle_kind': 'static'},
+            'ep-s5-unknown', task_id='S5-AUTO', right_offset=1.01,
+            route_yaw=0.0, ego_yaw=0.0, route_s=90.0)
+        detour.apply(
+            _control(), empty, 3.0, {'obstacle_kind': 'static'},
+            'ep-s5-unknown', task_id='S5-AUTO', right_offset=1.01,
+            route_yaw=0.0, ego_yaw=0.0, route_s=110.0)
+        self.assertTrue(detour.last_telemetry.get('active'))
+        self.assertLess(detour.last_telemetry.get('target_offset'), 1.01)
+        detour.apply(
+            _control(), empty, 3.0, {'obstacle_kind': 'static'},
+            'ep-s5-unknown', task_id='S5-AUTO', right_offset=0.05,
+            route_yaw=0.0, ego_yaw=0.0, route_s=131.0)
+        self.assertFalse(detour.last_telemetry.get('active'))
+        self.assertEqual(detour.last_telemetry.get('reason'),
+                         's5_work_zone_clear')
+
+    def test_s5_unknown_instance_does_not_shift_without_obstacle(self):
+        detour = ConstructionDetour(DetourConfig(enabled=False))
+        empty = np.zeros((0, 3))
+        detour.apply(
+            _control(), empty, 4.0, {'obstacle_kind': 'static'}, 'ep-s5-clear',
+            task_id='S5-AUTO', right_offset=0.0, route_yaw=0.0,
+            ego_yaw=0.0, route_s=10.0)
+        self.assertFalse(detour.last_telemetry.get('active'))
+
 if __name__ == '__main__':
     unittest.main()
