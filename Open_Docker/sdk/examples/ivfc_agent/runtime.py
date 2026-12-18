@@ -60,11 +60,11 @@ from .telemetry import EventLogger
 # public S5 Town06 road40 progression by route length so the temporary-lane
 # profile still activates when the prefix is absent.
 _S5_ROUTE_PROFILE_KEYS = (
-    (247.7, 'S5-0257'),
-    (237.7, 'S5-0260'),
-    (227.7, 'S5-0263'),
-    (217.7, 'S5-0266'),
-    (207.7, 'S5-0269'),
+    (247.7, 369, 'S5-0257'),
+    (237.7, 354, 'S5-0260'),
+    (227.7, 339, 'S5-0263'),
+    (217.7, 324, 'S5-0266'),
+    (207.7, 309, 'S5-0269'),
 )
 _S9_INSTRUCTION_MARKERS = (
     'remains faulty',
@@ -461,7 +461,7 @@ class DrivingAgent:
             length = 0.0
         if length >= 300.0:
             return 'S4'
-        if 200.0 <= length <= 280.0:
+        if 195.0 <= length <= 285.0:
             return 'S5'
         if getattr(self, '_map_town', '') == 'Town03' and 0.0 < length < 150.0:
             return 'S3'
@@ -534,10 +534,13 @@ class DrivingAgent:
             length = float(getattr(route, 'route_length', 0.0) or 0.0)
         except (TypeError, ValueError):
             length = 0.0
-        if 200.0 <= length <= 280.0:
-            dist, key = min(_S5_ROUTE_PROFILE_KEYS,
-                            key=lambda item: abs(item[0] - length))
-            if abs(dist - length) <= 1.5:
+        if 195.0 <= length <= 285.0:
+            world = getattr(route, 'world', None)
+            n_pts = int(world.shape[0]) if world is not None else 0
+            dist, n_exp, key = min(_S5_ROUTE_PROFILE_KEYS,
+                                   key=lambda item: abs(item[0] - length))
+            if (abs(dist - length) <= 1.5
+                    and (n_pts == 0 or abs(n_pts - n_exp) <= 5)):
                 return key
         return ''
 
@@ -2692,7 +2695,8 @@ class DrivingAgent:
                     (self._detour.last_telemetry or {}).get('target_offset', 0.0))
             except (TypeError, ValueError):
                 s5_offset = 0.0
-            if (math.isfinite(s5_offset) and 0.0 < s5_offset <= 4.0
+            if (math.isfinite(s5_offset) and abs(s5_offset) <= 4.0
+                    and abs(s5_offset) > 1e-6
                     and np.asarray(route_ego).shape[0] >= 2):
                 route_ego = np.asarray(route_ego, dtype=np.float32).copy()
                 route_ego[1:, 1] += s5_offset

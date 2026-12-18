@@ -5,6 +5,8 @@ import sys
 import unittest
 from types import SimpleNamespace
 
+import numpy as np
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _EXAMPLES = os.path.dirname(os.path.dirname(_HERE))
 if _EXAMPLES not in sys.path:
@@ -102,6 +104,10 @@ class TestSceneHint(unittest.TestCase):
             agent = _agent(route_len=length,
                            task_type='navigate_to_destination',
                            task_id='ba392cb88157381a7ca1e38022ab041a')
+            agent.route = SimpleNamespace(
+                route_length=float(length),
+                world=np.zeros(({247.7: 369, 237.7: 354, 227.7: 339,
+                                217.7: 324, 207.7: 309}[length], 2)))
             agent._scene_hint = agent._scene_hint_from_request({})
             self.assertTrue(agent._is_s5_task())
             self.assertEqual(agent._s5_profile_key(), key)

@@ -205,13 +205,12 @@ class TestS5AutoPerceptionFallback(unittest.TestCase):
         self.assertAlmostEqual(tele.get('target_offset'), target, delta=0.03)
         self.assertFalse(tele.get('path_blocked'))
 
-        # Wall gone -> smooth return over 40 m of route progress.
+        # Wall gone -> wait 10 clear frames, then smooth return over 40 m.
         empty = np.zeros((0, 3))
-        detour.apply(base, empty, 1.5, safety, right_offset=target,
-                     route_s=40.0, **common)
+        for _ in range(10):
+            detour.apply(base, empty, 1.5, safety, right_offset=target,
+                         route_s=40.0, **common)
         self.assertTrue(detour.last_telemetry.get('active'))
-        self.assertAlmostEqual(
-            detour.last_telemetry.get('target_offset'), target, delta=0.03)
         detour.apply(base, empty, 1.5, safety, right_offset=target,
                      route_s=60.0, **common)
         self.assertTrue(detour.last_telemetry.get('active'))

@@ -248,19 +248,21 @@ class TestConstructionDetour(unittest.TestCase):
                 'ep-s5-unknown', task_id='S5-AUTO', right_offset=1.0,
                 route_yaw=0.0, ego_yaw=0.0, route_s=s_val)
         self.assertAlmostEqual(
-            detour.last_telemetry.get('target_offset'), 1.01, delta=0.08)
+            detour.last_telemetry.get('target_offset'), 1.185, delta=0.08)
         # Keep shifting while wall remains ahead.
         detour.apply(
             _control(), pts_shifted, 3.0, {'obstacle_kind': 'static'},
             'ep-s5-unknown', task_id='S5-AUTO', right_offset=1.01,
             route_yaw=0.0, ego_yaw=0.0, route_s=60.0)
         self.assertTrue(detour.last_telemetry.get('active'))
-        # After the wall is behind, return over 40 m.
+        # After the wall is behind, require 10 clear frames before returning.
         empty = np.zeros((0, 3))
-        detour.apply(
-            _control(), empty, 3.0, {'obstacle_kind': 'static'},
-            'ep-s5-unknown', task_id='S5-AUTO', right_offset=1.01,
-            route_yaw=0.0, ego_yaw=0.0, route_s=90.0)
+        for _ in range(10):
+            detour.apply(
+                _control(), empty, 3.0, {'obstacle_kind': 'static'},
+                'ep-s5-unknown', task_id='S5-AUTO', right_offset=1.01,
+                route_yaw=0.0, ego_yaw=0.0, route_s=90.0)
+        self.assertTrue(detour.last_telemetry.get('active'))
         detour.apply(
             _control(), empty, 3.0, {'obstacle_kind': 'static'},
             'ep-s5-unknown', task_id='S5-AUTO', right_offset=1.01,

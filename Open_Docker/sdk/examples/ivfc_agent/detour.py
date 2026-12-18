@@ -128,6 +128,8 @@ class ConstructionDetour:
         self._s5_percep_target = 0.0
         self._s5_barrier_y: float | None = None
         self._s5_probe_n = 0
+        self._s5_clear_frames = 0
+        self._s5_percep_obs = False
         self.last_telemetry: dict = {'enabled': self.config.enabled}
 
     # ------------------------------------------------------------------
@@ -149,6 +151,8 @@ class ConstructionDetour:
         self._s5_percep_target = 0.0
         self._s5_barrier_y = None
         self._s5_probe_n = 0
+        self._s5_clear_frames = 0
+        self._s5_percep_obs = False
 
     @staticmethod
     def _clip(value: float, low: float, high: float) -> float:
@@ -283,6 +287,18 @@ class ConstructionDetour:
     # ------------------------------------------------------------------
     # main
     # ------------------------------------------------------------------
+    @staticmethod
+    def _hard_safety(safety: dict) -> bool:
+        if not isinstance(safety, dict):
+            return False
+        hard = ('ttc_brake', 'aeb_brake', 'emergency_brake')
+        if safety.get('applied') and str(safety.get('reason') or '') in hard:
+            return True
+        reasons = safety.get('reasons') or []
+        if isinstance(reasons, (list, tuple)):
+            return any(str(r) in hard for r in reasons)
+        return False
+
     def _apply_s5_lane_assist(
         self,
         control: dict,
@@ -312,6 +328,15 @@ class ConstructionDetour:
                 'right_offset': round(float(right_offset), 3),
             }
             return control
+        if self._hard_safety(safety):
+            self.last_telemetry = {
+                'enabled': True, 'active': bool(self._active),
+                'reason': 's5_safety_hard', 'mode': 's5_lane',
+                'offset': round(self._s5_target, 3) if self._active else None,
+                'target_offset': round(self._s5_target, 3) if self._active else 0.0,
+                'right_offset': round(float(right_offset), 3),
+            }
+            return control
         xy = self._points(points, already_filtered=points_filtered)
         speed_f = float(speed) if math.isfinite(float(speed)) else 0.0
         right = float(right_offset)
@@ -320,12 +345,12 @@ class ConstructionDetour:
         # Express ground points in nominal-route lateral coordinates.  The
         # S5 closed corridor always lies to the left of the temporary lane;
         # its right edge is the barrier row we must stay 1.5 m away from.
+        dyaw = ego_yaw - route_yaw
+        cy, sy = math.cos(dyaw), math.sin(dyaw)
         if xy.size:
             # Rotate ego-frame points onto the nominal route heading before
             # computing lateral coordinates (omitting x*sin(dyaw) caused a
             # 0.3-0.8 m bias during steering/corrections).
-            dyaw = ego_yaw - route_yaw
-            cy, sy = math.cos(dyaw), math.sin(dyaw)
             nominal_y = (right + xy[:, 0] * sy + xy[:, 1] * cy)
             forward = ((xy[:, 0] >= cfg.min_forward)
                        & (xy[:, 0] <= cfg.trigger_distance + 2.0))
@@ -414,16 +439,19 @@ class ConstructionDetour:
                 spread = float(np.percentile(probe_y, 90)
                                - np.percentile(probe_y, 10))
                 obstacle = spread <= 2.2
+            self._s5_percep_obs = bool(obstacle)
             if obstacle:
                 med = float(np.median(probe_y))
+                barrier = med
                 if med <= 0.0:
-                    barrier = float(np.percentile(probe_y, 10))
-                    self._s5_percep_target = barrier + 1.5 + 0.21
+                    self._s5_percep_target = med + 1.5 + 0.21
                 else:
-                    barrier = float(np.percentile(probe_y, 90))
-                    self._s5_percep_target = barrier - (1.5 + 0.21)
+                    self._s5_percep_target = med - (1.5 + 0.21)
+                self._s5_percep_target = self._clip(
+                    self._s5_percep_target, -4.0, 4.0)
                 self._s5_barrier_y = barrier
                 self._s5_clear_start = None
+                self._s5_clear_frames = 0
                 if not self._active:
                     self._s5_detect_start = (route_s_val
                                              if route_s_val is not None else None)
@@ -442,13 +470,18 @@ class ConstructionDetour:
                 self._s5_active_steps += 1
             elif self._active:
                 if route_s_val is not None:
-                    if self._s5_clear_start is None:
+                    self._s5_clear_frames += 1
+                    if (self._s5_clear_start is None
+                            and self._s5_clear_frames >= 10):
                         self._s5_clear_start = route_s_val
-                    span = 40.0
-                    frac = self._clip(
-                        (route_s_val - self._s5_clear_start) / span,
-                        0.0, 1.0)
-                    frac = frac * frac * (3.0 - 2.0 * frac)
+                    if self._s5_clear_start is not None:
+                        span = 40.0
+                        frac = self._clip(
+                            (route_s_val - self._s5_clear_start) / span,
+                            0.0, 1.0)
+                        frac = frac * frac * (3.0 - 2.0 * frac)
+                    else:
+                        frac = 0.0
                     target = self._s5_percep_target * (1.0 - frac)
                     if frac >= 1.0:
                         self._active = False
@@ -615,7 +648,7 @@ class ConstructionDetour:
             'nom_y_q': nom_q,
             'lane_y_q': lane_q,
             'gap': dict(self._gap_debug),
-            'perception_obstacle': bool(profile_progress is False and profile is None and self._s5_probe_n >= max(8, cfg.min_points // 2)),
+            'perception_obstacle': bool(self._s5_percep_obs),
             'probe_n': int(self._s5_probe_n),
             'barrier_y': (None if self._s5_barrier_y is None
                           else round(self._s5_barrier_y, 3)),
