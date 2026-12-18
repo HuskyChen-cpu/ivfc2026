@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Offline regression tests for hidden-evaluation hardening paths.
 
-Covers S6 face-visible gap centering and lane-hold origin retention,
-S5-AUTO perception lane-shift fallback, S4 hard safety precedence, and
-nonzero-heading parking route origin override.
+Covers S5 profile-key route-shape matching, S5 hard-safety priority and
+perception fallback, S6 face-visible gap centering and lane-hold origin
+retention, S4 hard safety precedence, and nonzero-heading parking route
+origin override.
 """
 import math
 import os
@@ -84,6 +85,98 @@ def _grid(x0, x1, y0, y1, z=-0.8, step=0.35):
 def _control():
     return {'throttle': 0.0, 'brake': 1.0, 'steer': 0.27,
             'reverse': False, 'hand_brake': False}
+
+
+def _model_input_with_s5_offset(s5_offset):
+    """Build a minimal fake agent so _make_model_input exercises route_ego."""
+    agent = object.__new__(DrivingAgent)
+    base_route = np.array([[0., 0.], [5., 0.], [10., 0.], [15., 0.]],
+                          dtype=np.float32)
+
+    class _Route:
+        world = np.zeros((4, 2), dtype=np.float32)
+
+        def ego_route(self, ego, horizon_m=35.0, step_m=1.0,
+                      pose_alpha=0.0):
+            return base_route.copy()
+
+        def target_points(self, ego, near_m=10.0, far_m=20.0,
+                          pose_alpha=0.0):
+            return (np.array([10., 0., 0.], dtype=np.float32),
+                    np.array([20., 0., 0.], dtype=np.float32))
+
+        def command_at(self, s):
+            return 'LANEFOLLOW'
+
+        def remaining_distance(self, s):
+            return 100.0 - float(s)
+
+    agent.route = _Route()
+    agent.config = SimpleNamespace(
+        control=SimpleNamespace(target_pose_alpha=0.0, target_near_m=10.0,
+                                target_far_m=20.0,
+                                target_lateral_clamp_m=0.0),
+        sensors=SimpleNamespace(history_frames=1, history_stride=1))
+    agent._detour = SimpleNamespace(last_telemetry={
+        'active': True, 'mode': 's5_lane', 'target_offset': s5_offset})
+    agent._is_s5_lane_assist_active = lambda: True
+    agent._avoid_static_targets = lambda tp, ntp: (tp, ntp)
+    agent.buffer = SimpleNamespace(
+        rgb_sequence=lambda **kw: [], last_history_degraded=False,
+        last_history_indices=())
+    agent.ego_feature_builder = SimpleNamespace(
+        build=lambda ego, prev, ctrl: np.zeros((8,), dtype=np.float32))
+    agent.step_index = 1
+    agent.prev_ego = None
+    agent.last_control = None
+    ego = SimpleNamespace(x=0.0, y=0.0, yaw=0.0, speed=1.0, route_s=0.0)
+    obs = SimpleNamespace(simulation_time=0.1, cameras={}, task={})
+    return DrivingAgent._make_model_input(
+        agent, {'simulation_time': 0.1}, obs, ego, None)
+
+
+class TestS5ProfileKeyMatching(unittest.TestCase):
+    @staticmethod
+    def _agent(length, n_pts=None, task_id=''):
+        agent = object.__new__(DrivingAgent)
+        agent.task_id = task_id
+        if n_pts is None:
+            route = SimpleNamespace(route_length=float(length))
+        else:
+            route = SimpleNamespace(
+                route_length=float(length),
+                world=np.zeros((n_pts, 2), dtype=np.float32))
+        agent.route = route
+        return agent
+
+    def test_profile_key_requires_matching_world_point_count(self):
+        expected = {
+            247.7: (369, 'S5-0257'),
+            237.7: (354, 'S5-0260'),
+            227.7: (339, 'S5-0263'),
+            217.7: (324, 'S5-0266'),
+            207.7: (309, 'S5-0269'),
+        }
+        for length, (n_pts, key) in expected.items():
+            self.assertEqual(self._agent(length, n_pts)._s5_profile_key(), key)
+            self.assertEqual(
+                self._agent(length, n_pts + 5)._s5_profile_key(), key)
+            self.assertEqual(
+                self._agent(length, n_pts - 5)._s5_profile_key(), key)
+            self.assertEqual(
+                self._agent(length, n_pts + 6)._s5_profile_key(), '')
+            self.assertEqual(
+                self._agent(length, n_pts - 6)._s5_profile_key(), '')
+
+    def test_profile_key_rejects_obvious_point_count_mismatch(self):
+        # Length matches S5-0257 but point count belongs to another profile.
+        self.assertEqual(self._agent(247.7, 339)._s5_profile_key(), '')
+        self.assertEqual(self._agent(237.7, 369)._s5_profile_key(), '')
+
+    def test_profile_key_allows_zero_or_missing_world_by_length(self):
+        self.assertEqual(self._agent(247.7, 0)._s5_profile_key(), 'S5-0257')
+        self.assertEqual(self._agent(247.7, None)._s5_profile_key(), 'S5-0257')
+        self.assertEqual(self._agent(250.0, 0)._s5_profile_key(), '')
 
 
 class TestS6FaceGapAndLaneHold(unittest.TestCase):
@@ -205,12 +298,24 @@ class TestS5AutoPerceptionFallback(unittest.TestCase):
         self.assertAlmostEqual(tele.get('target_offset'), target, delta=0.03)
         self.assertFalse(tele.get('path_blocked'))
 
-        # Wall gone -> wait 10 clear frames, then smooth return over 40 m.
+        # Wall gone: first 9 clear frames hold target and do not start return.
         empty = np.zeros((0, 3))
-        for _ in range(10):
+        for _ in range(9):
             detour.apply(base, empty, 1.5, safety, right_offset=target,
                          route_s=40.0, **common)
+            self.assertIsNone(detour._s5_clear_start)
+            self.assertTrue(detour.last_telemetry.get('active'))
+            self.assertAlmostEqual(
+                detour.last_telemetry.get('target_offset'), target, delta=0.03)
+        self.assertEqual(detour._s5_clear_frames, 9)
+        # The 10th clear frame latches clear_start, then returns over 40 m.
+        detour.apply(base, empty, 1.5, safety, right_offset=target,
+                     route_s=40.0, **common)
+        self.assertEqual(detour._s5_clear_start, 40.0)
+        self.assertEqual(detour._s5_clear_frames, 10)
         self.assertTrue(detour.last_telemetry.get('active'))
+        self.assertAlmostEqual(
+            detour.last_telemetry.get('target_offset'), target, delta=0.03)
         detour.apply(base, empty, 1.5, safety, right_offset=target,
                      route_s=60.0, **common)
         self.assertTrue(detour.last_telemetry.get('active'))
@@ -244,6 +349,104 @@ class TestS5AutoPerceptionFallback(unittest.TestCase):
             self.assertTrue(tele.get('active'))
             self.assertEqual(tele.get('mode'), 's5_lane')
             self.assertGreater(sign * tele.get('target_offset'), 0.5)
+
+    def test_right_side_wall_targets_negative_and_stays_clamped(self):
+        wall = _grid(8.0, 30.0, 0.4, 1.0)
+        med = float(np.median(wall[:, 1]))
+        detour = ConstructionDetour(DetourConfig(enabled=False))
+        base = _control()
+        common = dict(episode_id='ep-right', task_id='S5-AUTO',
+                      route_yaw=0.0, ego_yaw=0.0, right_offset=0.0,
+                      safety={'obstacle_kind': 'static'})
+        detour.apply(base, wall, 1.5, route_s=10.0, **common)
+        detour.apply(base, wall, 1.5, route_s=22.0, **common)
+        tele = detour.last_telemetry
+        self.assertTrue(tele.get('active'))
+        self.assertTrue(tele.get('perception_obstacle'))
+        target = tele.get('target_offset')
+        self.assertAlmostEqual(target, med - 1.5 - 0.21, places=3)
+        self.assertLess(target, -0.5)
+        self.assertGreaterEqual(target, -4.0)
+        self.assertLessEqual(target, 4.0)
+        self.assertAlmostEqual(detour._s5_percep_target,
+                               med - 1.5 - 0.21, places=3)
+
+    def test_hard_safety_helper(self):
+        for safety in (
+            {'obstacle_kind': 'static', 'applied': True,
+             'reason': 'ttc_brake'},
+            {'obstacle_kind': 'static', 'applied': True,
+             'reason': 'aeb_brake'},
+            {'obstacle_kind': 'static', 'applied': True,
+             'reason': 'emergency_brake'},
+            {'obstacle_kind': 'static', 'applied': False,
+             'reason': 'already_braking',
+             'reasons': ['already_braking', 'ttc_brake']},
+        ):
+            self.assertTrue(ConstructionDetour._hard_safety(safety), safety)
+        for safety in (
+            {'obstacle_kind': 'static', 'applied': True,
+             'reason': 'front_corridor'},
+            {'obstacle_kind': 'static', 'applied': False,
+             'reason': 'already_braking',
+             'reasons': ['already_braking']},
+            {}, None,
+        ):
+            self.assertFalse(ConstructionDetour._hard_safety(safety), safety)
+
+    def test_hard_safety_preserves_control_and_brake(self):
+        wall = _grid(8.0, 30.0, -1.0, -0.4)
+        control = {'throttle': 0.31, 'brake': 0.65, 'steer': -0.12,
+                   'reverse': False, 'hand_brake': False}
+        for safety in (
+            {'obstacle_kind': 'static', 'applied': True,
+             'reason': 'ttc_brake'},
+            {'obstacle_kind': 'static', 'applied': False,
+             'reason': 'already_braking',
+             'reasons': ['already_braking', 'ttc_brake']},
+        ):
+            detour = ConstructionDetour(DetourConfig(enabled=False))
+            out = detour.apply(
+                control, wall, 1.5, safety, 'ep-hard',
+                task_id='S5-AUTO', right_offset=0.0, route_yaw=0.0,
+                ego_yaw=0.0, route_s=10.0)
+            self.assertIs(out, control)
+            self.assertEqual(out['brake'], 0.65)
+            self.assertEqual(out['throttle'], 0.31)
+            self.assertEqual(out['steer'], -0.12)
+            self.assertEqual(detour.last_telemetry.get('reason'),
+                             's5_safety_hard')
+            self.assertEqual(detour.last_telemetry.get('mode'), 's5_lane')
+
+    def test_soft_front_corridor_keeps_s5_lane_assist_running(self):
+        wall = _grid(8.0, 30.0, -1.0, -0.4)
+        control = _control()
+        safety = {'obstacle_kind': 'static', 'applied': True,
+                  'reason': 'front_corridor'}
+        detour = ConstructionDetour(DetourConfig(enabled=False))
+        common = dict(episode_id='ep-soft', task_id='S5-AUTO',
+                      route_yaw=0.0, ego_yaw=0.0, right_offset=0.0,
+                      safety=safety)
+        detour.apply(control, wall, 1.5, route_s=10.0, **common)
+        out = detour.apply(control, wall, 1.5, route_s=22.0, **common)
+        tele = detour.last_telemetry
+        self.assertIsNot(out, control)
+        self.assertTrue(tele.get('active'))
+        self.assertEqual(tele.get('reason'), 'construction_detour')
+        self.assertEqual(tele.get('mode'), 's5_lane')
+        self.assertGreater(tele.get('target_offset'), 0.5)
+        self.assertEqual(out.get('brake'), 0.0)
+        self.assertEqual(out.get('steer'), 0.27)
+
+    def test_route_ego_update_allows_negative_offset_and_clamps_4m(self):
+        for offset in (-1.135, -4.0, 4.0):
+            model_input = _model_input_with_s5_offset(offset)
+            self.assertTrue(np.allclose(model_input.route_ego[0],
+                                        [0.0, 0.0]))
+            self.assertTrue(np.allclose(model_input.route_ego[1:, 1],
+                                        offset, atol=1e-6))
+        ignored = _model_input_with_s5_offset(-4.01)
+        self.assertTrue(np.allclose(ignored.route_ego[1:, 1], 0.0))
 
     def test_no_obstacle_does_not_activate(self):
         detour = ConstructionDetour(DetourConfig(enabled=False))
