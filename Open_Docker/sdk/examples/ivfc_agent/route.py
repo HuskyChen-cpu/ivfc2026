@@ -267,6 +267,8 @@ class RouteTracker:
         straight_overshoot_m: float = 2.5,
         gps_offset_m: float = 0.0,
         step_m: float = 0.5,
+        origin_xy: tuple[float, float] | None = None,
+        origin_yaw: float | None = None,
     ) -> 'RouteTracker | None':
         """Extend/rebuild the route from the current ego projection to a
         parking destination that lies beyond the nominal route end.
@@ -278,16 +280,31 @@ class RouteTracker:
         smooth lateral merge and stops within the evaluator's 0.8 m
         destination radius.  GPS is regenerated with the tracker's existing
         metre/degree scale so projection keeps working.
+
+        ``origin_xy``/``origin_yaw`` let the autonomous Scene6 search rebuild
+        from the live ego pose after it has driven straight past the nominal
+        route end in the driving lane (where route projection would otherwise
+        snap back to the parked P0 endpoint).
         """
         try:
             if self.world.shape[0] < 2:
                 return None
-            proj = self.project_world(float(ego_x), float(ego_y))
-            if proj is None:
-                return None
-            yaw = float(proj.tangent_yaw)
+            if origin_xy is not None:
+                proj_x, proj_y = float(origin_xy[0]), float(origin_xy[1])
+                if origin_yaw is not None and math.isfinite(float(origin_yaw)):
+                    yaw = float(origin_yaw)
+                else:
+                    yaw = float(self.world_yaw[-1]) if self.world_yaw.size else 0.0
+                proj_index = -1
+            else:
+                proj = self.project_world(float(ego_x), float(ego_y))
+                if proj is None:
+                    return None
+                proj_x, proj_y = float(proj.x), float(proj.y)
+                yaw = float(proj.tangent_yaw)
+                proj_index = int(proj.index)
             fx, fy = math.cos(yaw), math.sin(yaw)
-            dx, dy = float(dest_x) - float(proj.x), float(dest_y) - float(proj.y)
+            dx, dy = float(dest_x) - proj_x, float(dest_y) - proj_y
             along_raw = dx * fx + dy * fy
             if not math.isfinite(along_raw) or along_raw < 0.5:
                 return None
@@ -344,10 +361,13 @@ class RouteTracker:
                     (s - merge_start) / merge_len)
 
             # Prefix of the existing route up to the current projection.
-            idx = max(1, min(int(proj.index) + 1,
-                             int(self.world.shape[0]) - 1))
-            prefix = self.world[:idx].copy()
-            new_world = [tuple(map(float, p)) for p in prefix]
+            if proj_index < 0:
+                new_world = []
+            else:
+                idx = max(1, min(proj_index + 1,
+                                 int(self.world.shape[0]) - 1))
+                prefix = self.world[:idx].copy()
+                new_world = [tuple(map(float, p)) for p in prefix]
             total_len = along + max(0.0, float(straight_overshoot_m))
             n_steps = max(1, int(math.ceil(total_len / max(0.1, float(step_m)))))
             path_xy = []
@@ -355,8 +375,8 @@ class RouteTracker:
                 s = total_len * k / n_steps
                 s_path = min(s, along)
                 a = _alpha(s_path)
-                px = proj.x + fx * s + lat_x * a
-                py = proj.y + fy * s + lat_y * a
+                px = proj_x + fx * s + lat_x * a
+                py = proj_y + fy * s + lat_y * a
                 if abs(s_path - along) < 1e-6:
                     # Exact abeam point for numerical determinism, then
                     # continue straight along the bay heading so short

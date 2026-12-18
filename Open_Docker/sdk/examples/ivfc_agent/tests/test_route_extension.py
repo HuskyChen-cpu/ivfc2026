@@ -80,6 +80,19 @@ class TestParkingRouteExtension(unittest.TestCase):
         end = new_route.world[-1]
         self.assertGreater(float(end[1]), 4.0)
 
+    def test_origin_override_after_driving_past_route_end(self):
+        route = _straight_route()
+        new_route = route.extended_to_parking_point(
+            70.0, 5.0, 0.0, 55.0, 2.0,
+            straight_overshoot_m=2.0, gps_offset_m=1.3936, step_m=0.5,
+            origin_xy=(55.0, 2.0), origin_yaw=0.0)
+        self.assertIsNotNone(new_route)
+        # Starts from the live ego pose, not the stale P0 route endpoint.
+        self.assertAlmostEqual(float(new_route.world[0][0]), 55.0, places=2)
+        self.assertAlmostEqual(float(new_route.world[0][1]), 2.0, places=2)
+        self.assertEqual(len(new_route.gps), len(new_route.world))
+        self.assertLess(float(new_route.world[:, 0].max()), 73.0)
+
 
 if __name__ == '__main__':
     unittest.main()

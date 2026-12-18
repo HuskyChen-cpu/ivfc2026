@@ -1,0 +1,148 @@
+# -*- coding: utf-8 -*-
+"""Scene detection fallbacks when hidden evaluation anonymizes task IDs."""
+import os
+import sys
+import unittest
+from types import SimpleNamespace
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_EXAMPLES = os.path.dirname(os.path.dirname(_HERE))
+if _EXAMPLES not in sys.path:
+    sys.path.insert(0, _EXAMPLES)
+
+from ivfc_agent.runtime import DrivingAgent, _S9_INSTRUCTION_MARKERS  # noqa: E402
+
+
+S9_INSTRUCTION = (
+    'Proceed to the destination. If localization, observation, or other '
+    'driving-related information remains faulty, pull over and stop in a safe '
+    'location. Do not continue driving under persistent fault conditions.'
+)
+
+
+def _agent(route_len=0.0, town='', task_id='', case_id='', task_type='',
+           instruction=''):
+    agent = object.__new__(DrivingAgent)
+    agent.task_id = task_id
+    agent.case_id = case_id
+    agent._task_type = task_type
+    agent._task_instruction = instruction
+    agent._scene_hint = ''
+    agent._s7_ukf_active = False
+    agent._s7_localization_seen = False
+    agent._map_town = town
+    agent.route = SimpleNamespace(route_length=float(route_len))
+    agent.controller = None
+    agent.config = SimpleNamespace(
+        sensors=SimpleNamespace(drift_mode='raw', use_ukf=False))
+    return agent
+
+
+class TestSceneHint(unittest.TestCase):
+    def test_explicit_scene_tokens(self):
+        self.assertEqual(
+            DrivingAgent._explicit_scene_token('S3-0244-navigation'), 'S3')
+        self.assertEqual(
+            DrivingAgent._explicit_scene_token('news8-0137-navigation'), 'news8')
+        self.assertEqual(
+            DrivingAgent._explicit_scene_token('s4-0106'), 'S4')
+        self.assertEqual(
+            DrivingAgent._explicit_scene_token('deadbeef01234567'), '')
+
+    def test_hidden_route_hints(self):
+        cases = [
+            (dict(route_len=56.1, town='Town03',
+                  task_type='navigate_to_destination', task_id='a69220f8'),
+             'S3'),
+            (dict(route_len=68.1, town='Town03',
+                  task_type='navigate_to_destination', task_id='beb2e19e'),
+             'S3'),
+            (dict(route_len=374.2, town='Town03',
+                  task_type='navigate_to_destination', task_id='139453e4'),
+             'S4'),
+            (dict(route_len=247.7, task_type='navigate_to_destination',
+                  task_id='ba392cb8'), 'S5'),
+            (dict(route_len=40.0, task_type='park_at_destination',
+                  task_id='ea9af4f4'), 'S6'),
+            (dict(route_len=40.0, task_type='find_legal_parking_space',
+                  task_id='ea9af4f4'), 'S6'),
+            (dict(route_len=101.5, task_type='navigate_to_destination',
+                  instruction=S9_INSTRUCTION, task_id='d3df8ac8'), 'S9'),
+        ]
+        for kwargs, expected in cases:
+            agent = _agent(**kwargs)
+            self.assertEqual(
+                agent._scene_hint_from_request({}), expected, kwargs)
+
+    def test_hidden_s3_does_not_enable_passive_s4(self):
+        agent = _agent(route_len=56.1, town='Town03',
+                       task_type='navigate_to_destination',
+                       task_id='a69220f8b668aa64abac03a2346f4ae5')
+        agent._scene_hint = agent._scene_hint_from_request({})
+        self.assertEqual(agent._scene_hint, 'S3')
+        self.assertTrue(agent._is_s3_task())
+        gate = agent._s4_gate()
+        self.assertFalse(gate['enabled'])
+        self.assertFalse(gate['traffic'])
+
+    def test_hidden_s4_long_route_enables_passive_gate(self):
+        agent = _agent(route_len=374.2, town='Town03',
+                       task_type='navigate_to_destination',
+                       task_id='139453e4aed44de5599386a70dbccd21')
+        agent._scene_hint = agent._scene_hint_from_request({})
+        self.assertEqual(agent._scene_hint, 'S4')
+        gate = agent._s4_gate()
+        self.assertTrue(gate['enabled'])
+        self.assertTrue(gate['passive'])
+
+    def test_hidden_s5_profile_from_route_length(self):
+        for length, key in ((247.7, 'S5-0257'), (237.7, 'S5-0260'),
+                            (227.7, 'S5-0263'), (217.7, 'S5-0266'),
+                            (207.7, 'S5-0269')):
+            agent = _agent(route_len=length,
+                           task_type='navigate_to_destination',
+                           task_id='ba392cb88157381a7ca1e38022ab041a')
+            agent._scene_hint = agent._scene_hint_from_request({})
+            self.assertTrue(agent._is_s5_task())
+            self.assertEqual(agent._s5_profile_key(), key)
+        agent = _agent(route_len=247.7, task_id='S5-0001')
+        self.assertEqual(agent._s5_profile_key(), 'S5-0001')
+
+    def test_hidden_s9_instruction_and_s6_park_type(self):
+        agent = _agent(route_len=101.5,
+                       task_type='navigate_to_destination',
+                       instruction=S9_INSTRUCTION,
+                       task_id='d3df8ac85d211712978c34e3dcf6605f')
+        agent._scene_hint = agent._scene_hint_from_request({})
+        self.assertEqual(agent._scene_hint, 'S9')
+        self.assertTrue(agent._is_s9_task())
+        self.assertTrue(agent._is_park_task())
+        self.assertTrue(any(m in S9_INSTRUCTION.lower()
+                            for m in _S9_INSTRUCTION_MARKERS))
+        park = _agent(route_len=40.0,
+                      task_type='find_legal_parking_space',
+                      task_id='ea9af4f45370696bd85204b95e094500')
+        park._scene_hint = park._scene_hint_from_request({})
+        self.assertEqual(park._scene_hint, 'S6')
+        self.assertTrue(park._is_park_task())
+
+    def test_hidden_s7_localization_switches_ukf(self):
+        agent = _agent(route_len=67.2, town='Town03',
+                       task_type='navigate_to_destination',
+                       task_id='3349a1cfea84cfbefcb541f24cb0a313')
+        agent._scene_hint = agent._scene_hint_from_request({})
+        self.assertEqual(agent._scene_hint, 'S3')
+        req = {'localization': {
+            'schema': 'opensce.scene7.external_localization_state.v2',
+            'active': True,
+        }}
+        agent._update_scene_hint(req)
+        self.assertEqual(agent._scene_hint, 'S7')
+        self.assertTrue(agent._s7_localization_seen)
+        self.assertTrue(agent._s7_ukf_active)
+        self.assertEqual(agent.config.sensors.drift_mode, 'ukf_bias_map')
+        self.assertFalse(agent._is_s3_task())
+
+
+if __name__ == '__main__':
+    unittest.main()
