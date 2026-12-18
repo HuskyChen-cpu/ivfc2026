@@ -192,3 +192,29 @@
 - **S5=0.00（`ba392cb88157381a7ca1e38022ab041a`）**：369 点 / 247.7m，`task_failed`，sim 52.5s / frame1303 / sample_count1050；frame499 `COLLISION_STATIC` 撞 `static.prop.streetbarrier` (197.493,237.594)，frame1303 `VEHICLE_BLOCKED`；special status=FAIL，hard_gates entered/shift/returned/clearance 全 false，subscores 全 0，`clearance_zeroed_by_collision=true`，`score_coverage_pct=100`、`unknown_fields=[]`。**属于已测试但严重失败，非缺测**。
 - **S10=0.00（`d3df8ac85d211712978c34e3dcf6605f`）**：204 点 / 101.5m，`task_failed`，sim 69.4s / frame1652 / sample_count1388；common RouteCompletion=100、CollisionTest=0、AgentBlockedTest=1（blocked_duration_s=40.0）；special status=INCOMPLETE，`final_score_0_100=null`，`unavailable_reason=["selected_bay_id"]`，`fault_confirmation_observed=true`、`fault_response_observed=false`、`selected_bay_id=""`、`heading_error_deg=80.72`、`continuous_stop_duration_s=0.0`、eligible bays B01/B02/B03/B05/B06 但未响应/未泊车；日志无任何 `s9_parking` 决策（匿名 task_id 导致未触发）。**属于已测试但特殊任务 INCOMPLETE（null 按 0 计），非缺测**。
 - 备注：全部 29 条 `MinSpeedTest` 均因 `no_valid_background_speed_samples` 为 unavailable，是全局指标口径，与 S5/S10 零分无关。
+
+## 10. r76 覆盖映射补充与最新闭环结果（2026-12-18）
+
+### 10.1 r76 隐藏 29 场景族映射与“未测到”三层分类（explorer 子代理）
+- 29/29 实跑：23 passed / 6 task_failed；scene 族计数 S1×5、S2×5、S3×2、S4×1、S5×1、S6×3、S7×1、S8×5、S9/S10×1、news8×5。
+  - S1×5：112.0m n144，隐藏 site 无精确公开匹配（最近 Town04/05/07 S1 junction 族），全 passed。
+  - S2×5：179.4m n217，隐藏 site 最近 S2 Town05 site20 / Town04/06 族，全 passed。
+  - S3×2：`a692` n86/56.1=S3-0241 L1 passed；`beb2` n104/68.1=S3-0242 L2 failed。
+  - S4×1：n533/374.2 隐藏 site（公开无精确 n/L 匹配），special 25。
+  - S5×1：精确实锤 S5-0257 n369/247.7，旧版撞 streetbarrier special 0。
+  - S6×3：40.0m n60 隐藏 site（精确公开不匹配）；`129101/14b9` passed 99.81/99.82，`ea9af` special 50。
+  - S7×1：n71/67.2，S7 漂移族 failed。
+  - S8×5：79.8m×4（Town05 site032 L1-L4）+60.0m×1（L5），全 passed 100。
+  - S9/S10×1：n204/101.5，匹配 site27/site29 族（S9-0120 twin），INCOMPLETE 记 0。
+  - news8×5：精确实锤 news8-0137/0139/0141/0143/0145 Town04 site012 L1–L5，全 passed 100。
+- 未测到三类：
+  1. `MinSpeedTest` 29/29 unavailable：官方 evaluator 设 `SCENARIO_RUNNER_DISABLE_BACKGROUND=1`，无 `role_name=='background'` 样本；S3/S4/S8 自带交通 role 不匹配；公开老版无样本默认 100 是口径陷阱；跟车速度 0/29 有效测试。
+  2. `completion` 仅 d3df8ac8 unavailable（selected_bay_id）：实跑 69.4s/1652 帧，Route100/Collision0，fault_confirmation 5.7s 但 fault_response false、无 s9_parking 决策、无选位、heading 80.7°、hold0、blocked40s → INCOMPLETE=0。
+  3. preflight 58/58 `Connection refused→rule_fallback`（模型异步加载约28-35s，public-check 只到 frame8）；主跑 29/29 `model_active` 且之后 0 fallback。
+- RunningRedLight/RunningStop：仅 S4 `139453e4` 有真实 stop:2242 + signal 2031/2016 hold/pass 触发证据且 0 违规；其他 28 条无信号/停止触发证据，0 不能当能力通过。OutsideRouteLanes 29/29 真实逐帧 0 通过。无掉头、ego 自主变道、独立 AEB 判据进入样本。
+
+### 10.2 最新闭环
+- **S9-0121 L2（ws2 r92-ws2）**：**passed**，GLOBAL SUCCESS，Timeout 95.45≤240，parking→aligning→holding→exiting 全流程、所有碰撞判据 SUCCESS。
+- **S6-0015 L3 跨场地（ws2 r96-ws2，后表面中心+直线车道中心线修复）**：**passed**，RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion SUCCESS 0.396、Timeout 65.6≤300、GLOBAL SUCCESS；选中 P1 `[131.004,210.009]` vs 真值 `[131.027,210.054]` 误差约 5cm。
+- **S5-0257 L1（ws2 r97-ws2，target 1.01 + 感知兜底）**：RouteCompletion 100、Collision 0、Timeout 63.55≤98；公开 `S5TemporaryGuidanceCompliance=0.200<0.30`（从 0.171 提升），与公开 AABB 上限 0.2447 一致；对官方 detail `temporary_clearance_m=0.15` 口径余量 +0.05m。实际 right_offset 平台 1.008~1.010。
+- **本机 S6-0007 L4（r96-local）**：Scene6ParkingCompletion SUCCESS 0.367、Route100，但 CollisionTest=1；本地 CARLA/隧道环境问题待排查，ws2 已重跑 r97-ws2 验证。
