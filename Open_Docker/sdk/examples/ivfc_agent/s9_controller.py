@@ -545,6 +545,39 @@ class S9ParkingController:
         ox, oy, oyaw = self.bay_origin
         start_y = -float(self.bay.l_center)
         goal_y = float(self.config.park_lateral_offset_m)
+        # Short (7 m) L5 shoulder bays: the fixed two-arc S-curve sweeps the
+        # nose through the front boundary vehicle.  Use the generic lattice
+        # planner, which respects the detected bay obstacles and bounds.
+        if float(getattr(self.bay, 'gap_length', 0.0) or 0.0) < 7.8:
+            start_local = getattr(self, '_entry_start_local', None)
+            if start_local is None:
+                return False
+            planner_cfg = PlannerConfig(
+                step_size=0.35, xy_resolution=0.1,
+                yaw_resolution=math.radians(4.0),
+                goal_xy_tolerance=0.12,
+                goal_yaw_tolerance=math.radians(3.0),
+                heuristic_weight=1.5,
+                obstacle_margin=self.config.planner_margin_m,
+                max_expansions=self.config.planner_max_expansions,
+                bounds_x=(-3.5, 15.0),
+                bounds_y=(-abs(start_y) - 2.5, 2.5),
+                corner_y_bounds=(-4.68, 1.14))
+            t0 = time.perf_counter()
+            path = plan_parallel_park(
+                start_local,
+                (-float(spec.reference_to_center), goal_y, 0.0),
+                self.bay.obstacles, spec=spec, cfg=planner_cfg)
+            self.plan_wall_s = time.perf_counter() - t0
+            if path:
+                world_path = world_path_from_local(path, ox, oy, oyaw)
+                fcfg = FollowerConfig(
+                    max_speed=self.config.park_speed,
+                    k_cte=1.2, k_yaw=1.8, balanced_coast=True)
+                self.entry_plan = world_path
+                self._entry_plan_local = path
+                self.follower = PathFollower(world_path, fcfg, spec)
+                return True
         dy = goal_y - start_y
         if abs(dy) < 0.3:
             return False
@@ -665,11 +698,16 @@ class S9ParkingController:
         c, sn = math.cos(lyaw), math.sin(lyaw)
         cx = lx + r * c
         cy = ly + r * sn
+        x_lo, x_hi = -4.20, 4.65
+        if (self.bay is not None
+                and float(getattr(self.bay, 'gap_length', 0.0) or 0.0) < 7.8):
+            lim = max(0.8, 0.5 * float(self.bay.gap_length) - 0.32)
+            x_lo, x_hi = -lim, lim
         for sx in (-1.0, 1.0):
             for sy in (-1.0, 1.0):
                 px = cx + c * sx * hl - sn * sy * hw
                 py = cy + sn * sx * hl + c * sy * hw
-                if not (-4.20 <= px <= 4.65 and -1.175 <= py <= 1.19):
+                if not (x_lo <= px <= x_hi and -1.175 <= py <= 1.19):
                     return False
         return True
 

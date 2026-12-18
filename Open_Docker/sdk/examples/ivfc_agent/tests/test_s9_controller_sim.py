@@ -190,3 +190,14 @@ def test_s9_shoulder_parallel_parking_mission_sim():
     assert speed > 0.8
     assert s > bay_s + 7.5
     assert abs(lateral) < 0.7
+
+
+def test_s9_short_bay_safe_box_bounds():
+    from types import SimpleNamespace
+    ctrl = S9ParkingController(S9ControllerConfig(enabled=True))
+    r = float(ctrl.vehicle.reference_to_center)
+    ctrl.bay = SimpleNamespace(gap_length=7.5)
+    assert ctrl._park_box_safe(-r, -0.04, 0.0)
+    assert not ctrl._park_box_safe(-r + 1.1, -0.04, 0.0)
+    ctrl.bay = SimpleNamespace(gap_length=10.4)
+    assert ctrl._park_box_safe(-r + 1.1, -0.04, 0.0)
