@@ -253,3 +253,16 @@
 - **S5 加固 `d28cc5c`**：按 explorer 审计修复：`_S5_ROUTE_PROFILE_KEYS` 增加点数约束（247.7/369、237.7/354、227.7/339、217.7/324、207.7/309，±5），消除 29 个公开错 level 长度命中；scene hint S5 长度下界 200→195；`detour` S5 硬安全制动（ttc/aeb/emergency，含 reasons/already_braking）优先返回不覆盖；感知兜底 `sy/cy` 作用域提前、目标用障碍中位数并 clamp ±4、10 帧确认后回正、perception_obstacle 标识修正；runtime 允许负 S5 route_ego 横向平移。全量单测 **317 passed, 1 skipped**。本机 r102-local 正在跑 S5-0257 回归。
 - **S4/S6 安全理由扩展 `2b3be19`**：`_s4_hard_safety_active` 同时扫描 `reasons`（覆盖 `already_braking` + `ttc_brake` 情况），S6 search 也改用该 helper 判断硬安全优先；全量单测 **317 passed, 1 skipped**。
 - **S6 lane hold 回归修复 `e98a08b`**：r100 首次实测发现自动泊车选中 P1 并重建路线后，`extended_to_parking_point` 终点距 P1 约 1.1m，被 lane hold 的 P0 距离回退误判再次触发，导致 31.7s 后强制停驶（x133.27,y207.2）。修复：P0 距离回退仅在 `_parking_route_key is None and _auto_parking_dest is None` 时启用；全量单测 **309 passed, 1 skipped**；r101-local/r101-ws2 已重建复测。
+
+## 13. S6 L4 双站点通过、S5 r102 回归、最新安全收紧（2026-12-18 16:00）
+
+- **S6 L4 碰撞修复验证**：
+  - `S6-0017` L4（本机 r101-local）：passed，CollisionTest 0、Scene6ParkingCompletion 0.363、Timeout 71.45≤300。
+  - `S6-0007` L4（ws2 r101-ws2）：passed，Route100、CollisionTest 0、Scene6ParkingCompletion 0.354、Timeout 83.4≤300（修复前 r96/r97 均为 CollisionTest=1）。
+  - 说明 lane hold + `e98a08b` + `8053aa0` 消除贴 parked_row 碰撞，且不会在选位重建路线后误停。
+- **S5-0257 r102-local（含 d28cc5c）**：Route100、Collision0、Timeout63.55≤98、S5TemporaryGuidanceCompliance 0.200<0.30（公开几何上限）、平台期 right_offset 1.007~1.021、安全层介入 0；与 r97 一致。
+- **安全优先级最后收紧**：
+  - `2b3be19`：`_s4_hard_safety_active` 扫描 `reasons` 列表（覆盖 `already_braking` 中隐藏的 ttc/aeb）；S6 search 改用 helper。
+  - `da58dd1`：S6 search/lane hold 同时检查任何 `safety_layer.applied`（含 front_corridor/prediction_stale/gps_invalid）与 hard reasons，不再覆盖安全层。
+  - 全量单测 **317 passed, 1 skipped**。ws2 最新源码镜像 r105-ws2 正在跑 `S6-0272` L2（Town05 显式 alternative，最接近隐藏 S6 通过行场地）；本机 r104-local 正在跑 `S6-0294` L2（Town05 显式 P1，含 no-destination 短窗口）。
+- 子代理已完成 5/6：S4 深挖、S5 泛化、回归审计、oracle、fixer；仅 S6 泛化 explorer 仍在运行。
