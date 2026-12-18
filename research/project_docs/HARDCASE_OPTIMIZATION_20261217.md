@@ -327,3 +327,10 @@
 - **守卫逻辑**：fallback 仅当无 4–22m 正常 gap 对，且边界车簇 `face_high is True`（已通过）才允许；更新 variant1 旧单测 ego 初始在通过后位置，新增 variant0 密排行不提前误触发测试；全量单测 329 passed, 1 skipped。
 - **explorer 残余风险（未加改动）**：variant1 patrol-paired 6 例若 patrol 簇宽被低估且 mini 被遮挡可能误锚定；S6-0031（coupe 占据 P4，无对齐边界车）与 S6-0066（P0 后无前景车）无法精确选位；variant0 通过后若远侧边界车被遮挡仍有小概率走 fallback（误差 ~0.7m 级）。
 - **WS1 最终候选重建中**：HEAD `47370a2`（84 文件）基于 `submit-r78-6ch-v1` overlay 重建 `submit-r79-6ch-v1`，校验后记录；未 push。
+
+### 21.1 WS1 r79 最终候选（47370a2）重建与校验（2026-12-18 20:02）
+
+- **镜像**：WS1 `myteam/model:submit-r79-6ch-v1`，image id / local sha256 `sha256:deadbed12091ab8bd50f2e5a8181d2ccb84809d87728d2dac0ecba7befce557d`，Size `36,655,969,543` B；基于 `submit-r78-6ch-v1` overlay 当前 HEAD `47370a2` 的 `ivfc_agent`（84 文件）。
+- **校验**：镜像 `/app/ivfc_agent` 84 文件 sha256 与本地 HEAD manifest 排序比对 **0 差异**；镜像内 `/app/ivfc_agent/runtime.py` 与 `/app/sdk/examples/ivfc_agent/runtime.py` 均为 `509f9919c6e38aafb5565c7e5f13b12e3c53b56cbfd6841e0ab3a092be37787b`；`route.py` `5f2648ab...`、`detour.py` `f7ed0efa...` 与本地一致。
+- **配置一致性**：Config.Env md5 `fb89e8cc8cc8396340a39dfb20d3c70c`、Entrypoint/User/Workdir md5 `7b33e1a7a5ec325a51c7aaa1a8e34a14`，均与 r78/r76 相同。
+- **状态**：**未 push registry**；等 `S6-0005` r108-ws2 WALL=1800 重跑通过后即可按用户指令 push。
