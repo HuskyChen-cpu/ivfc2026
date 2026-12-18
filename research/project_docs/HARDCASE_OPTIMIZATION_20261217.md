@@ -396,3 +396,9 @@
 - **Registry**：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r80-6ch-v1`；`PUSH_RC=0 PUSH_END=2026-12-18 21:27:39`，RepoDigests 与本地一致；证据 `/media/root1/3b683efe-17ed-4ba0-86a6-7e4e1bbe8e71/tmp/submit_release/r80-6ch-v1/`。
 - **验证依据**：r112-local `S6-0005` passed（0.368/58.8s）；r112-ws2 `S6-0041` passed（0.321/67.0s，旧 yaw fallback + 深过冲 yaw16°）；单测 329 passed, 1 skipped；r112-ws2 `S6-0015` 回归运行中（启动 21:22:04 CST，历史同基线 r96-ws2 已 passed）。
 - **提交建议**：官网提交 `r80-6ch-v1`；**不要提交 r79**（含 r108 reverse 极限环）。r76 仍为官方保底。
+
+### 28.1 r112 S6-0015 回归通过——r80 三例全部闭环（2026-12-18 21:40）
+
+- **r112-ws2 `S6-0015` passed**：RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion SUCCESS **0.452**、Timeout **56.6/300**、GLOBAL SUCCESS、summary status=passed。证据：`/media/lenovo/8TB/ivfc/runs/ws2_S6-0015_20261218T132204_gpu0`。
+- r80 (`a929df7`, digest `sha256:e19bdb1c...`) 三例闭环齐全：r112-local `S6-0005` 0.368/58.8s、r112-ws2 `S6-0015` 0.452/56.6s、r112-ws2 `S6-0041` 0.321/67.0s；全部 Route100/Collision0/GLOBAL SUCCESS。
+- **r80 可提交官网**；r79 严禁提交；r76 维持官方保底。
