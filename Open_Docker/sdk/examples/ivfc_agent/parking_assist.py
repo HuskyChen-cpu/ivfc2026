@@ -294,9 +294,17 @@ class ParkingAssist:
                 tyaw = float(target_yaw)
                 along_bay = ex * math.cos(tyaw) + ey * math.sin(tyaw)
                 cross_bay = -ex * math.sin(tyaw) + ey * math.cos(tyaw)
-                inside = (abs(along_bay) <= 0.22
-                          and abs(cross_bay) <= 0.10
-                          and abs(yaw_err) <= math.radians(2.5))
+                # Tight slot window, or a slightly relaxed total-distance
+                # settle window that still keeps the footprint inside the
+                # bay while stopping small lateral-residual oscillations.
+                settled = (abs(along_bay) <= 0.22
+                           and abs(cross_bay) <= 0.18
+                           and actor_distance <= 0.32
+                           and abs(yaw_err) <= math.radians(3.0))
+                inside = ((abs(along_bay) <= 0.22
+                           and abs(cross_bay) <= 0.10
+                           and abs(yaw_err) <= math.radians(2.5))
+                          or settled)
                 # If the bay centre is already behind us but heading/lateral
                 # error remain, use the route's straight 2.5 m overshoot to
                 # finish alignment; then reverse straight back into the bay.
@@ -333,8 +341,9 @@ class ParkingAssist:
                                        10.0 * (-yaw_err + gps_cross)))
                         spd_mag = abs(float(speed))
                         out['throttle'] = (
-                            0.32 if spd_mag < 0.30 else 0.0)
-                        out['brake'] = 0.0
+                            0.26 if spd_mag < 0.16 else 0.0)
+                        out['brake'] = (
+                            0.20 if spd_mag > 0.24 else 0.0)
                         out['steer'] = steer
                         out['reverse'] = True
                         out['hand_brake'] = False
@@ -367,10 +376,11 @@ class ParkingAssist:
                         steer = 0.0
                         desired = 0.0
                     else:
-                        if (along_bay > 0.0 and actor_distance <= 0.9
-                                and abs(cross_bay) <= 0.08):
-                            # Very close and laterally centred: aim at bay
-                            # centre and kill yaw.
+                        if (along_bay > 0.0 and actor_distance <= 1.2
+                                and abs(cross_bay) <= 0.25):
+                            # Close to the bay: aim at centre and kill yaw
+                            # even with moderate residual lateral error so
+                            # the controller converges instead of cycling.
                             by = (ex * math.cos(yaw) + ey * math.sin(yaw))
                             bx = (-ex * math.sin(yaw) + ey * math.cos(yaw))
                             bearing = math.atan2(bx, max(0.20, by))
