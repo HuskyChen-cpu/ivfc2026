@@ -409,3 +409,14 @@
 - **WS1 镜像**：`myteam/model:submit-r81-6ch-v1`（FROM submit-r78-6ch-v1 overlay 最新 84 文件），digest `sha256:2c98fa8d0cabb6fc39082cbbad8198da0a6b5a0bc8326b1b4b63bd98dfdde9ef`，Size `36,656,023,772` B；`runtime.py=62a0731c...`、`parking_assist.py=77767913...`；84 文件 MANIFEST_MATCH、Env/Entrypoint md5 与 r78/r76 一致、`IMPORT_OK`。
 - **Registry**：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r81-6ch-v1`，`PUSH_RC=0 PUSH_END=2026-12-18 21:58:49`，RepoDigests 一致。
 - 说明：r80 保持可用；r81 相对 r80 仅追加匿名 S9/S10 识别兜底，公共 S9 markers 行为不变；新语义/route 路径仅离线单测与公开 1300 例零误命中分析，无额外 CARLA 实跑。证据 WS1 `.../tmp/submit_release/r81-6ch-v1/`。
+
+## 30. r82 候选：S9 L5 短车位支持（2026-12-18 22:12）
+
+- 代码 `b9502c4`：
+  - `s9_parking.py` `S9Config.min_gap_m` 8.2→7.0（L5 实际 gap 7.32–7.56；L1–L3 gap≥8.35、被占副 gap≤3.4 不误选）；
+  - `s9_controller.py` 短 bay（`gap_length<7.8`）入口改用 `plan_parallel_park` 通用规划器，长 bay 保留原 S 弯路径；`_park_box_safe` 对短 bay 纵向边界自适应 `±(gap/2-0.32)`，长 bay 保持原 `[-4.20,4.65]`；
+  - 新增短 L5 检测与自适应安全框单测，全量 **332 passed, 1 skipped**。
+- 验证镜像已建：`r82-local`（806f2c68...）、`r82-ws2`（59a5b316...），运行中：
+  - 本地 S9-0120 L1 回归 `20261218T221116-S9-0120`
+  - ws2 S9-0135 L5 `ws2_S9-0135_20261218T141116_gpu0`
+- 待两例通过后 WS1 重建 `submit-r82-6ch-v1` 并 push；r81 仍可用，r79 不可提交。
