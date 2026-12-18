@@ -307,3 +307,14 @@
 
 - **S4-0106 r98-ws2 完整 evaluator 通过**：GLOBAL RESULT **SUCCESS**，Timeout `395.05/636`；`S4RoadClosureOutcome`、`S4BatchInteraction`、RouteCompletion、Collision、S4BatchClosureCollision_0..123 全部 SUCCESS（0 碰撞）。r76 S4 隐藏碰撞根因（safety 制动被 s4_follower 覆盖）对应修复在真实模型完整长回归闭环得到确认；`2b3be19` 仅更保守 helper 扫描，无代码回退。
 - **S9-0135 L5（Town04 site27，130.6m，sensor_only）失败**：`S9MultiBayParking FAILURE 0.0`、status=task_failed；RouteCompletion/Collision/Timeout(101.1/240) 正常。该 L5 为 sensor_only（无 task_update，P1 锥桶关闭，P2 边界模型不同），当前 S9 固定 P1/P2 检测不适用；r76 隐藏固定 S9 场景已验证通过，按 oracle 决策不在截止前扩展 L5 多车位逻辑，记为残余风险。
+
+## 20. S6 seeded-variant（S6_PARKING_VARIANT=1）L3 fallback 修复与 S6-0041 通过（2026-12-18 19:40）
+
+- **发现（多样化测试 S6-0041，Town03 L3，route 48.3m n67）**：r106 在 variant1 布局失败——P1/P2 间边界车外移形成 ~29.8m 空隙，被 `4.0<=gap<=22.0` 拒绝，一直 `no_gap`，停在 P2 旁行车道（Scene6ParkingCompletion 2.758m FAILURE、RouteCompletion 0）。
+- **分析**：公开 S6 140 例中 60 例为 variant1（12 个 anchor × 5 等级）；12 个 variant1 L3 中有 10 个在路线末端后方存在对齐的 `p1_rear_boundary_vehicle` mini（车中心距候选槽近边 5.6m，slot 半长 5.8..8.2m 随机）。另有 S6-0031/S6-0066 无对齐边界车（仍为已知残余风险）。
+- **修复 `5093e3f`（仅新增 fallback + 延伸方向修正，不改 variant0 正常路径）**：
+  - `_extended_route_world_for_bay` 优先使用 `route.world_yaw[-1]`（真实停车带切向；原用末段两点差分在 S6-0041 偏 ~0.9°，导致 0.25m 级横向误差）。
+  - `_detect_s6_auto_bay`：仅当无任何 4–22m 正常空隙对时启用边界车锚定 fallback；选 mini 宽度（2.0–4.3m）且其后 3m 无紧邻车的簇（跳过 patrol+mini 紧邻对的 patrol），目标 `target_s = s_center + 9.1`（5.6m 边距 + 假设 3.5m 半槽长），要求目标 ±3.2m 无其它车簇；仍遵守 `ego_s>=route_end+9` 与 s_stop 限制。
+  - 新增 3 个离线单测（variant1 边界锚定、相邻 patrol+mini 取 mini、world_yaw 延伸）；全量单测 **328 passed, 1 skipped**。
+- **S6-0041 r107-local 实跑通过**：选中 `bay=[230.125,-52.98]`（真值 P1 `[230.043,-52.672]`，误差 0.319m）；evaluator：RouteCompletion **100**、CollisionTest **0**、Scene6ParkingCompletion SUCCESS **0.39**、Timeout **53.4/300**、GLOBAL RESULT **SUCCESS**。证据 `runs/closed_loop_runs/20261218T191022-S6-0041`。
+- **并行回归**：ws2 r107-ws2 `S6-0005`（variant0 L3 自主）运行中，用于确认 yaw 修正/fallback 不影响原通过路径；WS1 正在重建 `submit-r79-6ch-v1` 最终候选（未 push）。
