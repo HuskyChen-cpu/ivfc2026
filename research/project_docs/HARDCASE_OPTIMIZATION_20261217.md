@@ -361,3 +361,16 @@
   - 本地 `S6-0005` `/home/husky/IdeaProjects/ivfc2026_data/runs/closed_loop_runs/20261218T203113-S6-0005`
   - ws2 `S6-0015` `/media/lenovo/8TB/ivfc/runs/ws2_S6-0015_20261218T123159_gpu0`
 - oracle 的 r80 GO 条件：新修复需闭环显示 reverse_back 次数/速度收敛、S6-0005/S6-0015/S6-0041 通过、WS1 重建校验 0 差异后才 push 新 tag `r80-6ch-v1`；r79 不提交官网。
+
+## 25. r110 新极限环与 r111 回退 r106 泊车基线（2026-12-18 20:48）
+
+- **r110 (5b3a81b) 失败**：本地 S6-0005 r110-local 在 t119.5 仍 reverse_back（rev=4，revsteps=1014≈50s，maxrev 0.29，bay_along=-1.08，cross=0.25，yaw6.4°）；fixer 观察到 r110 倒车限速过慢，13s/260 步上限只倒 ~1.4m 无法退回，退出后在 -2.4m 过冲再次触发，形成新循环。r110 不可用。
+- **r111 回退决策（commit `ee1974f`）**：
+  - `parking_assist.py` 及 `test_parking_assist.py` 恢复到 47370a2（即 r106 已通过基线）；
+  - `_extended_route_world_for_bay` 恢复旧 delta-yaw（r106 normal gap 路径），**保留 variant1 boundary_anchor fallback 与 face_high 守卫**；移除 terminal yaw 单测；
+  - 全量单测 **328 passed, 1 skipped**。
+  - 静态估算：旧 yaw 在 S6-0041 fallback target 距真值约 0.16m（仍 <0.8m）；variant0 S6-0005 / S6-0015 回到 r106 通过轨迹。
+- **r111 验证镜像**：local `myteam/ivfc-agent:r111-local` (`e56ff932...`)，ws2 `myteam/ivfc-agent:r111-ws2` (`4a488485...`)；运行中：
+  - 本地 S6-0005 `20261218T204612-S6-0005`（WALL=1800）
+  - ws2 S6-0041 `ws2_S6-0041_20261218T124632_gpu0`（WALL=1800）
+- r79 已 push 不提交官网；r80 仍需 r111 通过 + 安全/综合复核后重建。
