@@ -2320,7 +2320,11 @@ class DrivingAgent:
                             self._emit_decision(
                                 request, 'parking_assist', 'search_start',
                                 obs=obs)
-                        if not self._s4_hard_safety_active(telemetry):
+                        safety_applied = bool(
+                            self.safety_layer is not None
+                            and self.safety_layer.applied)
+                        if (not safety_applied
+                                and not self._s4_hard_safety_active(telemetry)):
                             control = self._s6_search_control(ego, control)
                             telemetry['safety_source'] = 's6_search'
                     elif s6_lane_hold:
@@ -2328,7 +2332,11 @@ class DrivingAgent:
                             'enabled': bool(self._parking_assist.config.enabled),
                             'active': False, 'reason': 'lane_hold'}
                         telemetry['s6_lane_hold'] = True
-                        if not self._s4_hard_safety_active(telemetry):
+                        safety_applied = bool(
+                            self.safety_layer is not None
+                            and self.safety_layer.applied)
+                        if (not safety_applied
+                                and not self._s4_hard_safety_active(telemetry)):
                             control = self._s6_search_control(ego, control)
                             telemetry['safety_source'] = 's6_hold'
                     else:
