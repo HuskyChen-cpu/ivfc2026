@@ -318,3 +318,12 @@
   - 新增 3 个离线单测（variant1 边界锚定、相邻 patrol+mini 取 mini、world_yaw 延伸）；全量单测 **328 passed, 1 skipped**。
 - **S6-0041 r107-local 实跑通过**：选中 `bay=[230.125,-52.98]`（真值 P1 `[230.043,-52.672]`，误差 0.319m）；evaluator：RouteCompletion **100**、CollisionTest **0**、Scene6ParkingCompletion SUCCESS **0.39**、Timeout **53.4/300**、GLOBAL RESULT **SUCCESS**。证据 `runs/closed_loop_runs/20261218T191022-S6-0041`。
 - **并行回归**：ws2 r107-ws2 `S6-0005`（variant0 L3 自主）运行中，用于确认 yaw 修正/fallback 不影响原通过路径；WS1 正在重建 `submit-r79-6ch-v1` 最终候选（未 push）。
+
+## 21. S6 variant0 守卫验证与 r108 冲刺状态（2026-12-18 19:55）
+
+- **`S6-0041` r108-local（守卫后 variant1）passed**：选中 `bay=[230.121,-52.753]`（真值 `[230.043,-52.672]`，误差 0.113m），Route100、Collision0、Scene6ParkingCompletion SUCCESS 0.389、Timeout 66.7/300、GLOBAL SUCCESS。
+- **`S6-0015` r108-ws2（variant0 跨场地 L3）passed**：常规 gap 路径 `target_s=73.62`，Route100、Collision0、Scene6ParkingCompletion SUCCESS 0.428、Timeout 56.85/300。
+- **`S6-0005` r108-ws2 首跑 wall timeout 截断（非守卫回归）**：正常 gap 选中 `target_s=73.61`、`bay=[-91.286,-45.597]`（距真值约 0.06m）；1200s wall 到期时仍处于收敛末段（min distance 0.374m、reverse_back/route_approach 接近完成），evaluator `Scene6ParkingCompletion FAILURE actual=0.374`、Timeout 70.4、summary `infrastructure_error signal15`；已用 1800s 单独重跑。
+- **守卫逻辑**：fallback 仅当无 4–22m 正常 gap 对，且边界车簇 `face_high is True`（已通过）才允许；更新 variant1 旧单测 ego 初始在通过后位置，新增 variant0 密排行不提前误触发测试；全量单测 329 passed, 1 skipped。
+- **explorer 残余风险（未加改动）**：variant1 patrol-paired 6 例若 patrol 簇宽被低估且 mini 被遮挡可能误锚定；S6-0031（coupe 占据 P4，无对齐边界车）与 S6-0066（P0 后无前景车）无法精确选位；variant0 通过后若远侧边界车被遮挡仍有小概率走 fallback（误差 ~0.7m 级）。
+- **WS1 最终候选重建中**：HEAD `47370a2`（84 文件）基于 `submit-r78-6ch-v1` overlay 重建 `submit-r79-6ch-v1`，校验后记录；未 push。
