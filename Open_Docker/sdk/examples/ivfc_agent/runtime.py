@@ -389,6 +389,7 @@ class DrivingAgent:
         self._auto_bay_log_step = -1000
         self._s6_search_origin = None
         self._s6_search_yaw = None
+        self._s6_search_stop_along = None
         self._s6_search_prev_state = None
         self._map_town = ''
         self._end_hold_steps = 0
@@ -1231,6 +1232,7 @@ class DrivingAgent:
                     self._auto_parking_debug = None
                 self._s6_search_origin = None
                 self._s6_search_yaw = None
+                self._s6_search_stop_along = None
                 return park_task
             if not (getattr(self, '_scene_hint', '') == 'S6'
                     or self._explicit_scene_for_agent() == 'S6'):
@@ -1273,24 +1275,29 @@ class DrivingAgent:
         try:
             if self._s6_search_origin is None:
                 yaw0 = float(ego.yaw)
+                origin = (float(ego.x), float(ego.y))
                 route = getattr(self, 'route', None)
                 if route is not None and getattr(route, 'world', None) is not None:
-                    # Prefer the straight road prefix heading; the terminal
-                    # route curve into P0 must not yaw the search lane into
-                    # the parked row when task_change fires slightly late.
+                    # Follow the straight driving-lane centreline from the
+                    # nominal route prefix, not the ego pose (which may have
+                    # drifted left toward P0 during parking approach).  The
+                    # terminal curve into P0 must not yaw the search either.
+                    world = np.asarray(route.world, dtype=np.float64)
                     yaws = getattr(route, 'world_yaw', None)
-                    if yaws is not None and len(yaws):
-                        prefix_yaw = float(yaws[0])
+                    if world.shape[0] >= 2:
+                        prefix_yaw = (float(yaws[0]) if yaws is not None
+                                      and len(yaws) else yaw0)
                         diff = (prefix_yaw - yaw0 + math.pi) % (
                             2.0 * math.pi) - math.pi
                         if abs(diff) <= math.radians(25.0):
                             yaw0 = prefix_yaw
-                    else:
-                        proj = route.project_world(float(ego.x), float(ego.y))
-                        if proj is not None and float(proj.distance) <= 3.0:
-                            yaw0 = float(proj.tangent_yaw)
-                self._s6_search_origin = (float(ego.x), float(ego.y))
+                            origin = (float(world[0, 0]), float(world[0, 1]))
+                fx0, fy0 = math.cos(yaw0), math.sin(yaw0)
+                along0 = ((float(ego.x) - origin[0]) * fx0
+                          + (float(ego.y) - origin[1]) * fy0)
+                self._s6_search_origin = origin
                 self._s6_search_yaw = yaw0
+                self._s6_search_stop_along = along0 + 48.0
             x0, y0 = self._s6_search_origin
             yaw0 = float(self._s6_search_yaw)
             fx, fy = math.cos(yaw0), math.sin(yaw0)
@@ -1311,7 +1318,9 @@ class DrivingAgent:
             out['steer'] = steer
             out['reverse'] = False
             out['hand_brake'] = False
-            if along >= 48.0:
+            stop_along = float(getattr(self, '_s6_search_stop_along', None)
+                              or (along + 48.0))
+            if along >= stop_along:
                 out['throttle'] = 0.0
                 out['brake'] = 1.0
             elif speed < 1.8:

@@ -147,14 +147,16 @@ class TestSceneHint(unittest.TestCase):
         agent = object.__new__(DrivingAgent)
         agent._s6_search_origin = None
         agent._s6_search_yaw = None
+        agent._s6_search_stop_along = None
         agent.route = SimpleNamespace(
-            world=np.zeros((2, 2), dtype=float),
+            world=np.array([[5.0, 7.0], [6.0, 7.0]], dtype=float),
             world_yaw=np.array([1.50, 1.70]),
             project_world=lambda x, y: SimpleNamespace(
                 distance=0.0, tangent_yaw=1.70))
         ego = SimpleNamespace(x=0.0, y=0.0, yaw=1.60, speed=1.0)
         agent._s6_search_control(ego, {})
         self.assertAlmostEqual(agent._s6_search_yaw, 1.50, places=3)
+        self.assertEqual(agent._s6_search_origin, (5.0, 7.0))
 
     def test_hidden_s7_localization_switches_ukf(self):
         agent = _agent(route_len=67.2, town='Town03',
