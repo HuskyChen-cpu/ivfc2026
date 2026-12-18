@@ -374,3 +374,9 @@
   - 本地 S6-0005 `20261218T204612-S6-0005`（WALL=1800）
   - ws2 S6-0041 `ws2_S6-0041_20261218T124632_gpu0`（WALL=1800）
 - r79 已 push 不提交官网；r80 仍需 r111 通过 + 安全/综合复核后重建。
+
+## 26. r111 S6-0005 通过并回到 r106 轨迹（2026-12-18 20:55）
+
+- **本地 r111-local `S6-0005` passed**：RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion SUCCESS **0.368**、Timeout **58.8/300**、GLOBAL SUCCESS、summary status=passed——与 r106 旧通过值一致，说明回退泊车控制+旧 normal-gap yaw 已恢复稳定轨迹。
+- 证据：`/home/husky/IdeaProjects/ivfc2026_data/runs/closed_loop_runs/20261218T204612-S6-0005`。
+- 待 ws2 r111-ws2 `S6-0041`（旧 yaw + variant1 fallback）结果；通过后重建 WS1 r80。
