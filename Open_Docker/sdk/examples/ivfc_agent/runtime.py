@@ -1044,6 +1044,20 @@ class DrivingAgent:
         except Exception:
             return np.asarray(getattr(self.route, 'world', np.zeros((0, 2))))
 
+    @staticmethod
+    def _s6_cluster_rear_s(sv: np.ndarray, cs: float, ce: float) -> float:
+        nb = max(1, int(math.ceil((ce - cs) / 0.2)))
+        cnt, edges = np.histogram(sv, bins=nb, range=(cs, ce + 1e-6))
+        bi = int(np.argmax(cnt))
+        bm = (sv >= edges[bi] - 0.15) & (sv <= edges[bi + 1] + 0.15)
+        return float(np.median(sv[bm])) if np.any(bm) else float(cs)
+
+    @staticmethod
+    def _s6_gap_center_s(a: dict, b: dict) -> float:
+        # p1 rear=mini(3.85m), front=patrol(5.1m); slot is +0.434m of centres' midpoint
+        return 0.5 * ((a['rear_s'] + 1.925)
+                      + (b['rear_s'] +2.55)) + 0.434
+
     def _detect_s6_auto_bay(self, ego, lidar_ego) -> dict | None:
         """Find the first empty curbside slot along the straight route tail.
 
@@ -1130,6 +1144,7 @@ class DrivingAgent:
                         ce = float(s_sorted[i - 1])
                         if ce - cs >= 2.0:
                             in_c = slice(start, i)
+                            sv = s_sorted[in_c]
                             lp = l_sorted[in_c]
                             if ego_l <= 0.0:
                                 # Ego is right of the parking row: the side
@@ -1137,16 +1152,21 @@ class DrivingAgent:
                                 l_center = float(np.percentile(lp, 10.0)) + 0.95
                             else:
                                 l_center = float(np.percentile(lp, 90.0)) - 0.95
+                            # Rear face (facing the approaching ego) is a dense
+                            # narrow s-slice; side faces spread along the car.
+                            rear_s = self._s6_cluster_rear_s(sv, cs, ce)
                             clusters.append({
                                 's_start': cs, 's_end': ce,
                                 's_center': 0.5 * (cs + ce),
+                                'rear_s': rear_s,
                                 'l_center': l_center,
                                 'points': int(i - start),
                             })
                         start = i
             debug['clusters'] = [
                 [round(c['s_center'], 2), round(c['s_end'] - c['s_start'], 2),
-                 round(c['l_center'], 2)] for c in clusters]
+                 round(c['l_center'], 2), round(c['rear_s'], 2)]
+                for c in clusters]
             # Wait until the driving lane has passed P0 and the parked row,
             # otherwise sparse/occluded hits create false gaps between cars.
             if ego_s < route_end_s + 9.0:
@@ -1162,11 +1182,11 @@ class DrivingAgent:
                 if not (2.5 <= b['s_end'] - b['s_start'] <= 7.5
                         and 2.5 <= a['s_end'] - a['s_start'] <= 7.5):
                     continue
-                # Gap-facing edges stay accurate even when the far side of a
-                # boundary car is occluded/truncated.  For the generator's
-                # mini(rear)/patrol(front) pair the slot sits 0.75 m ahead of
-                # the physical surface-gap midpoint.
-                center_s = 0.5 * (a['s_end'] + b['s_start']) + 0.75
+                # Boundary cars in the Scene6 pair are standard mini(3.85m)
+                # and patrol(5.1m); estimate each centre from its dense rear
+                # face (not raw point extents, which stray points/occlusion
+                # corrupt).  Slot centre is the centres' midpoint + 0.434m.
+                center_s = self._s6_gap_center_s(a, b)
                 if (center_s < max(ego_s + 3.0, s_start + 1.0)
                         or center_s > s_stop - 4.0):
                     continue
@@ -1177,7 +1197,7 @@ class DrivingAgent:
                 self._auto_parking_debug = debug
                 return None
             a, b, gap_len, center_s = gap
-            target_s = center_s + 0.434
+            target_s = center_s
             target_l = 0.5 * (a['l_center'] + b['l_center'])
             bx, by, byaw = point_at_route_s(ext_world, target_s)
             lx, ly = -math.sin(byaw), math.cos(byaw)

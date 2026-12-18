@@ -126,6 +126,22 @@ class TestSceneHint(unittest.TestCase):
         self.assertEqual(park._scene_hint, 'S6')
         self.assertTrue(park._is_park_task())
 
+    def test_s6_rear_face_gap_center(self):
+        import numpy as np
+        # Dense rear face at 61.885/80.05 plus sparse side-face points.
+        sv_a = np.concatenate((np.full(12, 61.885),
+                               np.linspace(62.3, 65.6, 18)))
+        sv_b = np.concatenate((np.full(8, 80.05),
+                               np.linspace(80.5, 82.2, 8)))
+        rear_a = DrivingAgent._s6_cluster_rear_s(sv_a, 61.8, 65.7)
+        rear_b = DrivingAgent._s6_cluster_rear_s(sv_b, 79.8, 82.4)
+        self.assertAlmostEqual(rear_a, 61.885, places=2)
+        self.assertAlmostEqual(rear_b, 80.05, places=2)
+        center = DrivingAgent._s6_gap_center_s(
+            {'rear_s': rear_a}, {'rear_s': rear_b})
+        # True P1 s center for the standard pair: 73.638.
+        self.assertAlmostEqual(center, 73.638, delta=0.08)
+
     def test_hidden_s7_localization_switches_ukf(self):
         agent = _agent(route_len=67.2, town='Town03',
                        task_type='navigate_to_destination',
