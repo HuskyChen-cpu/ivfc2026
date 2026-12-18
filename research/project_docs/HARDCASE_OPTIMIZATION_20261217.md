@@ -431,3 +431,9 @@
 - **r82 (b9502c4) 验证未通过/未闭环**：r82-local S9-0120 L1 passed (94.45/240)，但 r82-ws2 S9-0135 L5 在成功选位（gap7.75/obstacles2）→ approach → parking 后卡在 planner follower `idx=1, seg_end_idx=69, gear=-1, d_end=32.0, v≈0.01`（t135s 仍未前进），未在截止前完成；且 S9 L5 不在 r76 固定 29 集，决定不 push r82（WS1 已预上传可回退，但无 registry 镜像）。
 - **最终提交版本：r81-6ch-v1**（`sha256:2c98fa8d0cabb6fc39082cbbad8198da0a6b5a0bc8326b1b4b63bd98dfdde9ef`，Size 36,656,023,772 B，21:58:49 push），包含 r80 全部修复（S6 三例 r112 闭环） + S9/S10 匿名识别语义/route 签名兜底；单测 330 passed,1 skipped。
 - **禁止提交 r79**（reverse 极限环回归）；r80 也可用（`sha256:e19bdb1c...`）但推荐 r81；r76 官方保底 75.86/Q29.29。
+
+## 32. r82 S9-0135 L5 结果：失败，放弃 r82，最终仍提交 r81（2026-12-18 22:57）
+
+- r82-ws2 `S9-0135` 最终 evaluator：`RouteCompletionTest SUCCESS 54.85/100`、`CollisionTest FAILURE 1`、`S9MultiBayParking FAILURE 0.0`、`Timeout 137.15/240`、GLOBAL FAILURE，summary infrastructure_error(signal15，wall2400s)。
+- 轨迹：成功检测 short bay `gap=7.75, obstacles=2` → approach → parking；planner follower `idx=1, seg_end_idx=69, gear=-1, d_end=32.0` 反复给 reverse throttle 0.27/steer0.80，但车 t≈70–146s 几乎不动，最终碰撞（CollisionTest=1），说明新短 bay planner 入口路径/跟踪在 L5 上不安全，r82 (b9502c4) 不发布。
+- **最终提交固化 r81-6ch-v1**：`sha256:2c98fa8d0cabb6fc39082cbbad8198da0a6b5a0bc8326b1b4b63bd98dfdde9ef`，Size 36,656,023,772 B，21:58:49 push；沿用 r80 全部验证 + S9 匿名识别兜底；单测 330 passed,1 skipped。r82 未 push、r79 不可提交。
