@@ -334,3 +334,11 @@
 - **校验**：镜像 `/app/ivfc_agent` 84 文件 sha256 与本地 HEAD manifest 排序比对 **0 差异**；镜像内 `/app/ivfc_agent/runtime.py` 与 `/app/sdk/examples/ivfc_agent/runtime.py` 均为 `509f9919c6e38aafb5565c7e5f13b12e3c53b56cbfd6841e0ab3a092be37787b`；`route.py` `5f2648ab...`、`detour.py` `f7ed0efa...` 与本地一致。
 - **配置一致性**：Config.Env md5 `fb89e8cc8cc8396340a39dfb20d3c70c`、Entrypoint/User/Workdir md5 `7b33e1a7a5ec325a51c7aaa1a8e34a14`，均与 r78/r76 相同。
 - **状态**：**未 push registry**；等 `S6-0005` r108-ws2 WALL=1800 重跑通过后即可按用户指令 push。
+
+## 22. r79 已 push，但 S6-0005 r108 极限环暴露后需 r80（2026-12-18 20:25）
+
+- **r79 已推送**（用户明确指示）：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r79-6ch-v1`，digest `sha256:deadbed12091ab8bd50f2e5a8181d2ccb84809d87728d2dac0ecba7befce557d`，Size `36,655,969,543` B，`PUSH_RC=0 20:00:45`；WS1 build 复用 r78 的 46 层 base，rootfs 前缀一致、仅新增 3 层，8 秒构建完成；84 文件/manifest/Env/Entrypoint 校验通过，`IMPORT_OK`；但**不要提交官网**。
+- **oracle 确认 S6-0005 r108-ws2 回归**：并非单纯 wall timeout 截断，而是可复现 `parking_assist` `route_approach ↔ reverse_back` 极限环。正常 gap 选位 `target_s=73.61`/bay `[-91.286,-45.597]`（距真值约 0.06m），但小过冲 `along_bay<=-0.10` 反复重武装 reverse_back（每 4s 周期），速度拉到 0.5+ m/s，最多 hold 0.75s，无法满足 1s；r106 旧 yaw 的 bay `[-91.322,-45.597]` 只触发一次 reverse 后通过。
+- **修复 `9dbc22d`**：`parking_assist` reverse_back 触发阈值 `along_bay <= -0.10` → `<= -0.25`；新增 `small_overshoot_does_not_rearm_reverse` 单测；全量单测 **330 passed, 1 skipped**；S6-0041/S6-0015 的 reverse 起点均为 `-2m` 级大过冲，不受影响。
+- **r109 验证镜像**：local `myteam/ivfc-agent:r109-local` (b4520f5e...), ws2 `myteam/ivfc-agent:r109-ws2` (dfb7c042...); 正在本地跑 `S6-0005`（20261218T201602, WALL=1800）、ws2 跑 `S6-0015`（T121632_gpu0, WALL=1800）。
+- **explorer 补充残余**：variant1 6 个 patrol-paired anchor 在双簇可见时已被现有 next-cluster/overlap 守卫覆盖（最紧 S6-0106 +0.55m 误差）；S6-0031/0066 无 mini 无解；variant1 L4 存在 P2 被占、假 normal gap 风险（隐藏固定集不含 L4/L5，不改 normal gap band）。
