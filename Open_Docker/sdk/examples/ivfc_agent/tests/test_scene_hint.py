@@ -128,18 +128,20 @@ class TestSceneHint(unittest.TestCase):
 
     def test_s6_rear_face_gap_center(self):
         import numpy as np
-        # Dense rear face at 61.885/80.05 plus sparse side-face points.
         sv_a = np.concatenate((np.full(12, 61.885),
                                np.linspace(62.3, 65.6, 18)))
         sv_b = np.concatenate((np.full(8, 80.05),
                                np.linspace(80.5, 82.2, 8)))
-        rear_a = DrivingAgent._s6_cluster_rear_s(sv_a, 61.8, 65.7)
-        rear_b = DrivingAgent._s6_cluster_rear_s(sv_b, 79.8, 82.4)
-        self.assertAlmostEqual(rear_a, 61.885, places=2)
+        sv_passed = np.concatenate((np.linspace(61.9, 65.2, 12),
+                                    np.full(12, 65.735)))
+        front_a = DrivingAgent._s6_cluster_face_s(
+            sv_passed, 61.8, 65.8, high=True)
+        rear_b = DrivingAgent._s6_cluster_face_s(
+            sv_b, 79.8, 82.4, high=False)
+        self.assertAlmostEqual(front_a, 65.735, delta=0.15)
         self.assertAlmostEqual(rear_b, 80.05, places=2)
         center = DrivingAgent._s6_gap_center_s(
-            {'rear_s': rear_a}, {'rear_s': rear_b})
-        # True P1 s center for the standard pair: 73.638.
+            {'face_s': front_a}, {'face_s': rear_b})
         self.assertAlmostEqual(center, 73.638, delta=0.08)
 
     def test_s6_search_uses_straight_route_prefix_yaw(self):

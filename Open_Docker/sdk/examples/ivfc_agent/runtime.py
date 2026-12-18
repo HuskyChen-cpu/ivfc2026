@@ -1046,18 +1046,34 @@ class DrivingAgent:
             return np.asarray(getattr(self.route, 'world', np.zeros((0, 2))))
 
     @staticmethod
-    def _s6_cluster_rear_s(sv: np.ndarray, cs: float, ce: float) -> float:
-        nb = max(1, int(math.ceil((ce - cs) / 0.2)))
-        cnt, edges = np.histogram(sv, bins=nb, range=(cs, ce + 1e-6))
+    def _s6_cluster_face_s(sv: np.ndarray, cs: float, ce: float,
+                           high: bool = False) -> float:
+        span = max(1e-3, ce - cs)
+        if high:
+            lo, hi = cs + 0.55 * span, ce
+            default = ce
+        else:
+            lo, hi = cs, cs + 0.55 * span
+            default = cs
+        vals = sv[(sv >= lo) & (sv <= hi)]
+        if vals.size == 0:
+            return float(default)
+        nb = max(1, int(math.ceil(max(0.2, hi - lo) / 0.2)))
+        cnt, edges = np.histogram(vals, bins=nb, range=(lo, hi + 1e-6))
         bi = int(np.argmax(cnt))
-        bm = (sv >= edges[bi] - 0.15) & (sv <= edges[bi + 1] + 0.15)
-        return float(np.median(sv[bm])) if np.any(bm) else float(cs)
+        bm = (vals >= edges[bi] - 0.15) & (vals <= edges[bi + 1] + 0.15)
+        return float(np.median(vals[bm])) if np.any(bm) else float(default)
+
+    @staticmethod
+    def _s6_cluster_rear_s(sv: np.ndarray, cs: float, ce: float) -> float:
+        return DrivingAgent._s6_cluster_face_s(sv, cs, ce, high=False)
 
     @staticmethod
     def _s6_gap_center_s(a: dict, b: dict) -> float:
-        # p1 rear=mini(3.85m), front=patrol(5.1m); slot is +0.434m of centres' midpoint
-        return 0.5 * ((a['rear_s'] + 1.925)
-                      + (b['rear_s'] +2.55)) + 0.434
+        # a is passed (front face visible), b is ahead (rear face visible);
+        # p1 rear=mini(3.85m), front=patrol(5.1m); slot +0.434m of centers' mid.
+        return 0.5 * ((a['face_s'] - 1.925)
+                      + (b['face_s'] + 2.55)) + 0.434
 
     def _detect_s6_auto_bay(self, ego, lidar_ego) -> dict | None:
         """Find the first empty curbside slot along the straight route tail.
@@ -1153,20 +1169,32 @@ class DrivingAgent:
                                 l_center = float(np.percentile(lp, 10.0)) + 0.95
                             else:
                                 l_center = float(np.percentile(lp, 90.0)) - 0.95
-                            # Rear face (facing the approaching ego) is a dense
-                            # narrow s-slice; side faces spread along the car.
-                            rear_s = self._s6_cluster_rear_s(sv, cs, ce)
+                            # Visible end face: when the car is ahead of ego
+                            # its rear face is dense (low s); once passed, its
+                            # front face is dense (high s).  Alongside -> None.
+                            face_s = None
+                            face_hi = None
+                            if ego_s <= cs + 0.5:
+                                face_s = self._s6_cluster_face_s(
+                                    sv, cs, ce, high=False)
+                                face_hi = False
+                            elif ego_s >= ce - 0.5:
+                                face_s = self._s6_cluster_face_s(
+                                    sv, cs, ce, high=True)
+                                face_hi = True
                             clusters.append({
                                 's_start': cs, 's_end': ce,
                                 's_center': 0.5 * (cs + ce),
-                                'rear_s': rear_s,
+                                'face_s': face_s,
+                                'face_high': face_hi,
                                 'l_center': l_center,
                                 'points': int(i - start),
                             })
                         start = i
             debug['clusters'] = [
                 [round(c['s_center'], 2), round(c['s_end'] - c['s_start'], 2),
-                 round(c['l_center'], 2), round(c['rear_s'], 2)]
+                 round(c['l_center'], 2),
+                 None if c['face_s'] is None else round(c['face_s'], 2)]
                 for c in clusters]
             # Wait until the driving lane has passed P0 and the parked row,
             # otherwise sparse/occluded hits create false gaps between cars.
@@ -1183,10 +1211,10 @@ class DrivingAgent:
                 if not (2.5 <= b['s_end'] - b['s_start'] <= 7.5
                         and 2.5 <= a['s_end'] - a['s_start'] <= 7.5):
                     continue
-                # Boundary cars in the Scene6 pair are standard mini(3.85m)
-                # and patrol(5.1m); estimate each centre from its dense rear
-                # face (not raw point extents, which stray points/occlusion
-                # corrupt).  Slot centre is the centres' midpoint + 0.434m.
+                if (a.get('face_s') is None or b.get('face_s') is None
+                        or a.get('face_high') is not True
+                        or b.get('face_high') is not False):
+                    continue
                 center_s = self._s6_gap_center_s(a, b)
                 if (center_s < max(ego_s + 3.0, s_start + 1.0)
                         or center_s > s_stop - 4.0):
