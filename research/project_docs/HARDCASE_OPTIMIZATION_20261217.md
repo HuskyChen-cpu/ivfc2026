@@ -242,3 +242,10 @@
 - 复查 r76 隐藏 S4（`139453e4`）日志：detour 重规划后 `s4_route_follow` 激活；t=193 在信号 2016 附近 `safety_layer ttc_brake`（speed 4.112，distance 3.603）后仅减速到 2.905，t=194 frame3948 撞 `vehicle.audi.a2` (-107.216,0.331)，随后 blocked。
 - 根因：`s4_follower` 在 safety_layer 之后执行并用 follow 控制覆盖了安全层全制动（速度下降慢，未及时停住）。
 - 修复：`DrivingAgent._s4_hard_safety_active(telemetry)` 判断硬安全 reason（ttc_brake/aeb_brake/emergency_brake）且 applied；`s4_follower` 激进时保留跟随转向但强制 throttle=0、brake=1，不覆盖安全层。全量单测 **308 passed, 1 skipped**；已构建 `myteam/ivfc-agent:r98-ws2`，ws2 GPU1 正在跑 `S4-0106` 完整回归。
+
+## 12. S9 L4 通过、S6 L4 碰撞根因与修复（2026-12-18 15:30）
+
+- **S9-0133 L4（本机 r96-local，真实模型）**：passed，`GLOBAL RESULT SUCCESS`，Timeout 109.0≤240，所有 S9Collision SUCCESS；流程 wait→bay_search→approach→parking→aligning→holding→exiting→resume。至此 S9 L1–L4（S9-0120/0121/0127/0133）全部 passed。
+- **S6 L4 碰撞根因**：S6-0007 L4（a001）与 S6-0017 L4（a005）均出现 `Scene6ParkingCompletion=0.37/0.342 SUCCESS`、Route100，但 `CollisionTest=1`。用 manifest 停放车精确世界坐标+ego 轨迹 OBB 回放发现：L4 的 `notification_trigger_distance_m=12.5m` 比 L3 的 17.5m 更晚，ego 在收到 task_change 前已沿 nominal route 弯入停车带，贴着 `parked_row_03/04` 行驶（回放最小间距 0.0m / 0.078m）→ 碰撞；不是泊入 P1 时撞边界车。
+- **修复 `2bbab1c`（S6 lane hold）**：S6 场景下当任务 destination 仍为 P0 且 route 剩余 ≤22m 时，在 safety 未硬介入时先保持直线行车道中心（复用 `_s6_search_control` 并初始化 origin/yaw），避免沿占用 P0 的弯道贴停放排；收到明确 alternative/autonomous 任务后沿用同一 origin 重建路线；`_auto_s6_parking_task` 不再清掉已建立的 origin。全量单测 **309 passed, 1 skipped**；已构建 r99-ws2 与 r99-local，正在分别复跑 ws2 `S6-0007` L4 与本机 `S6-0017` L4 验证碰撞消失。
+- **S4 修复 `89b8dd3`**：ws2 GPU1 r98-ws2 `S4-0106` 完整回归运行中；S6 L4 验证待结果。
