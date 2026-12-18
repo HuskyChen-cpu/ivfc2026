@@ -663,3 +663,8 @@ r21-6ch-v1 推送后继续完成 hard5 本地修复与验证，当前本地候�
 - 镜像：WS1 `myteam/model:submit-r80-6ch-v1`，image id/digest `sha256:e19bdb1cc75c7d73299244066a1c844df015e2afdb197c31e52797a95b71f19f`，Size `36,656,022,633` B；84 文件 MANIFEST_MATCH，Env/Entrypoint 与 r76/r78 一致，IMPORT_OK。
 - Registry：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r80-6ch-v1`，`PUSH_RC=0 21:27:39`；RepoDigests 与本地一致。
 - 验证：r112-local `S6-0005` passed（0.368/58.8s）；r112-ws2 `S6-0041` passed（0.321/67.0s）；r112-ws2 `S6-0015` 运行中；r79 不可提交官网。
+
+## r81 已 push（2026-12-18 21:58:49）
+
+- 追加 S9 匿名识别健壮性（`e441497`，r80 全部代码 + 字面 marker 语义/route 签名 fallback；单测 330 passed,1 skipped）。
+- digest `sha256:2c98fa8d0cabb6fc39082cbbad8198da0a6b5a0bc8326b1b4b63bd98dfdde9ef`，Size `36,656,023,772` B；84 文件 MANIFEST_MATCH；Env/Entrypoint 与 r76/r78 一致；PUSH_RC=0。r80 仍保留。

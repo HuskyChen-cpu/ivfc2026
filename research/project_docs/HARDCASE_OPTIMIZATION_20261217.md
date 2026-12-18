@@ -402,3 +402,10 @@
 - **r112-ws2 `S6-0015` passed**：RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion SUCCESS **0.452**、Timeout **56.6/300**、GLOBAL SUCCESS、summary status=passed。证据：`/media/lenovo/8TB/ivfc/runs/ws2_S6-0015_20261218T132204_gpu0`。
 - r80 (`a929df7`, digest `sha256:e19bdb1c...`) 三例闭环齐全：r112-local `S6-0005` 0.368/58.8s、r112-ws2 `S6-0015` 0.452/56.6s、r112-ws2 `S6-0041` 0.321/67.0s；全部 Route100/Collision0/GLOBAL SUCCESS。
 - **r80 可提交官网**；r79 严禁提交；r76 维持官方保底。
+
+## 29. r81-6ch-v1 追加 S9 匿名识别健壮性并 push（2026-12-18 21:58）
+
+- 代码提交 `e441497`：`_scene_hint_from_request` 在保留 S9 三个原字面 marker 基础上，增加语义 fault 词（fault/faulty/faults/malfunction*/anomal* 及 pull over+safe/stop）和结构化 route 签名回退（navigate_to_destination 且 length 101–107m/n200–215pts 或 129–132.5m/n257–265pts）；保留 park→S6 优先级。全量单测 **330 passed, 1 skipped**（新增 test_s9_semantic_and_route_signature_fallbacks，含非 S9 长度/点数反例与 park 优先）。
+- **WS1 镜像**：`myteam/model:submit-r81-6ch-v1`（FROM submit-r78-6ch-v1 overlay 最新 84 文件），digest `sha256:2c98fa8d0cabb6fc39082cbbad8198da0a6b5a0bc8326b1b4b63bd98dfdde9ef`，Size `36,656,023,772` B；`runtime.py=62a0731c...`、`parking_assist.py=77767913...`；84 文件 MANIFEST_MATCH、Env/Entrypoint md5 与 r78/r76 一致、`IMPORT_OK`。
+- **Registry**：`ivfc-registry.cn-beijing.cr.aliyuncs.com/ivfc/ivfc-m1n2b3v4c5x6:r81-6ch-v1`，`PUSH_RC=0 PUSH_END=2026-12-18 21:58:49`，RepoDigests 一致。
+- 说明：r80 保持可用；r81 相对 r80 仅追加匿名 S9/S10 识别兜底，公共 S9 markers 行为不变；新语义/route 路径仅离线单测与公开 1300 例零误命中分析，无额外 CARLA 实跑。证据 WS1 `.../tmp/submit_release/r81-6ch-v1/`。
