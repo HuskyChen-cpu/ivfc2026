@@ -1044,15 +1044,10 @@ class DrivingAgent:
             world = np.asarray(self.route.world, dtype=np.float64)
             if world.shape[0] < 2:
                 return world
-            yaw = None
-            yaws = getattr(self.route, 'world_yaw', None)
-            if yaws is not None and len(yaws):
-                yaw = float(yaws[-1])
-            if yaw is None or not math.isfinite(yaw):
-                d = world[-1, :2] - world[-2, :2]
-                if float(np.hypot(d[0], d[1])) < 1e-6:
-                    return world
-                yaw = math.atan2(float(d[1]), float(d[0]))
+            d = world[-1, :2] - world[-2, :2]
+            if float(np.hypot(d[0], d[1])) < 1e-6:
+                return world
+            yaw = math.atan2(float(d[1]), float(d[0]))
             ux, uy = math.cos(yaw), math.sin(yaw)
             n = int(max(1, round(float(extra_m))))
             tail = np.zeros((n, world.shape[1]), dtype=np.float64)

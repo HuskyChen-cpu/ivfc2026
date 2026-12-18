@@ -272,17 +272,6 @@ class TestS6FaceGapAndLaneHold(unittest.TestCase):
         self.assertEqual(debug.get('mode'), 'boundary_anchor')
         self.assertAlmostEqual(debug['target_s'], 66.525 + 9.1, delta=0.35)
 
-    def test_extended_bay_route_uses_terminal_route_yaw(self):
-        world = [{'x': float(x), 'y': 0.0, 'z': 0.0,
-                  'yaw': 90.0 if abs(x - 5.0) < 1e-6 else 0.0,
-                  'command': 'LANEFOLLOW'} for x in range(6)]
-        route = RouteTracker({'routes': {'dense': {'world': world}}})
-        agent = object.__new__(DrivingAgent)
-        agent.route = route
-        ext = DrivingAgent._extended_route_world_for_bay(agent, 4.0)
-        self.assertAlmostEqual(float(ext[-1, 0]), 5.0, delta=0.05)
-        self.assertAlmostEqual(float(ext[-1, 1]), 4.0, delta=0.05)
-
     def test_lane_hold_origin_survives_explicit_destination(self):
         agent = object.__new__(DrivingAgent)
         agent._auto_parking_dest = {'id': 'AUTO'}
