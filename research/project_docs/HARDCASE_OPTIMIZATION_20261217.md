@@ -218,3 +218,27 @@
 - **S6-0015 L3 跨场地（ws2 r96-ws2，后表面中心+直线车道中心线修复）**：**passed**，RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion SUCCESS 0.396、Timeout 65.6≤300、GLOBAL SUCCESS；选中 P1 `[131.004,210.009]` vs 真值 `[131.027,210.054]` 误差约 5cm。
 - **S5-0257 L1（ws2 r97-ws2，target 1.01 + 感知兜底）**：RouteCompletion 100、Collision 0、Timeout 63.55≤98；公开 `S5TemporaryGuidanceCompliance=0.200<0.30`（从 0.171 提升），与公开 AABB 上限 0.2447 一致；对官方 detail `temporary_clearance_m=0.15` 口径余量 +0.05m。实际 right_offset 平台 1.008~1.010。
 - **本机 S6-0007 L4（r96-local）**：Scene6ParkingCompletion SUCCESS 0.367、Route100，但 CollisionTest=1；本地 CARLA/隧道环境问题待排查，ws2 已重跑 r97-ws2 验证。
+
+## 11. 0c8b991–89b8dd3 连续验证（2026-12-18 下午）
+
+### 11.1 已通过闭环（真实模型）
+- **S3 L1/L2/L3 连续通过**：
+  - `S3-0241` L1：ws2 r92-ws2 passed，GLOBAL SUCCESS，S3BatchNegotiationInteraction SUCCESS 14.0，Timeout 19.9/22。
+  - `S3-0242` L2：ws2 r88-ws2 passed，GLOBAL SUCCESS，S3BatchInteraction SUCCESS 6.063，Timeout 43.95（表项 FAILURE 但 wrapper passed）。
+  - `S3-0243` L3：ws2 r97-ws2 `RESULT status=passed`，Route100/Collision0，S3BatchInteraction SUCCESS 4.731，GLOBAL SUCCESS。
+- **S9 L1/L2/L3 连续通过**：
+  - `S9-0120` L1（ws2 r92-ws2）：passed，Timeout 94.45≤240。
+  - `S9-0121` L2（ws2 r92-ws2）：passed，Timeout 95.45≤240，parking→aligning→holding→exiting 全流程。
+  - `S9-0127` L3（local r96-local）：passed，Timeout 97.6≤240，GLOBAL SUCCESS，全部 S9Collision SUCCESS。
+- **S6**：
+  - `S6-0005` L3 自主泊车：ws2 r92-ws2 passed，Scene6ParkingCompletion 0.361，Timeout 40.9≤300。
+  - `S6-0015` L3 跨场地（r96-ws2，后表面中心+直线车道中心线修复）：passed，Route100、Collision0、Scene6ParkingCompletion 0.396、Timeout 65.6≤300；选位 `[131.004,210.009]` vs 真值 `[131.027,210.054]`。
+  - `S6-0169` L2 显式 alternative：ws2 r92-ws2 passed，Scene6ParkingCompletion 0.367，Timeout 41.85≤300。
+  - `S6-0007` L4：`Scene6ParkingCompletion=0.342` SUCCESS、Route100，但 `CollisionTest=1`（本机 r96 与 ws2 r97 都失败；非静态停放车/边界车近距碰撞，疑似动态车或碰撞传感器环境事件，暂未定位）。
+- **S7-0013 L3**：ws2 r97-ws2 再次 passed，GLOBAL SUCCESS，Route100/Collision0，Scene7LocalizationDrift 2.0、Scene7LocalLaneRetention 0.0664、Timeout 18.7≤26。
+- **S5-0257 L1**：ws2 r97-ws2 Route100/Collision0/Timeout63.55≤98；公开 `S5TemporaryGuidanceCompliance=0.200<0.30`（较 0.171 提升），实际 right_offset 平台 1.008~1.010。按官方 detail `temporary_clearance_m=0.15` 口径余量 +0.05m。
+
+### 11.2 S4 隐藏碰撞根因修复（commit `89b8dd3`）
+- 复查 r76 隐藏 S4（`139453e4`）日志：detour 重规划后 `s4_route_follow` 激活；t=193 在信号 2016 附近 `safety_layer ttc_brake`（speed 4.112，distance 3.603）后仅减速到 2.905，t=194 frame3948 撞 `vehicle.audi.a2` (-107.216,0.331)，随后 blocked。
+- 根因：`s4_follower` 在 safety_layer 之后执行并用 follow 控制覆盖了安全层全制动（速度下降慢，未及时停住）。
+- 修复：`DrivingAgent._s4_hard_safety_active(telemetry)` 判断硬安全 reason（ttc_brake/aeb_brake/emergency_brake）且 applied；`s4_follower` 激进时保留跟随转向但强制 throttle=0、brake=1，不覆盖安全层。全量单测 **308 passed, 1 skipped**；已构建 `myteam/ivfc-agent:r98-ws2`，ws2 GPU1 正在跑 `S4-0106` 完整回归。
