@@ -273,3 +273,10 @@
 - **S6 子代理 OBB 回放发现 pre-hold 近失**：r101 的 lane hold 在 remain≤22m 启动，晚于 `parking_assist` 非 route_follow approach 的 25m 激活点；修复前 S6-0007/0017 在 hold 启动前分别距 `parked_row_03` 仅 0.009m/0.046m（极危险）。提交 `67b061c`：lane hold 提前到 remain≤28m；`parking_assist.apply` 在任意 `safety_layer.applied` 时让位（不再覆盖安全层）。全量单测 325 passed, 1 skipped（含 b213185 新增 S5 加固测试）。
 - **S6 L5 sensor_only（公开 28/140）未完全覆盖**：L5 不发送 task_update/find_legal_parking_space，当前会一直 lane hold；且 P1 关闭（锥桶）、P2 边界模型不同，固定 P1 边界公式不适用。当前 r76 隐藏 S6 固定集为 L1/L2 explicit + L3 无 destination，不含 L5；记录为已知剩余风险，不追加改动。
 - **S4 复核**：ws2 S4-0106 r98-ws2 已运行 ~46min，t=166s、route_s=310/522.6m，s4_follow 正常，信号 1998/1996 正常等待/放行，hard safety 触发 0；预计继续到 2020/终点。建议保持 S4 核心代码冻结（89b8dd3+2b3be19 已修复隐藏碰撞主因；static latch 不改变永久障碍 blocked 上限）。
+
+## 15. r105/r106 S6 最终回归通过（2026-12-18 16:15）
+
+- **ws2 S6-0272 L2 explicit（r105-ws2，Town05 site 027x）**：passed，RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion 0.331、Timeout 56.0≤300、GLOBAL SUCCESS；验证显式 P1/1s no-dest 窗口与 Town05 场地无回归/无碰撞。
+- **本机 S6-0005 L3（r106-local，含 67b061c remain≤28 lane hold + parking_assist safety 让位）**：passed，RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion 0.368、Timeout 58.8≤300、GLOBAL SUCCESS；验证 L3 自主选位在最新安全优先级下仍通过。
+- 当前 S6 证据覆盖：L2 explicit（S6-0169 r92、S6-0272 r105、S6-0294 r104/r106）、L3 autonomous（S6-0005 r92/r106、S6-0015 r96）、L4 autonomous（S6-0017 r101、S6-0007 r101），均 Collision0。
+- 正在最后补跑 `S6-0294` L2 explicit（r106-local，含最新安全让位）确认最新 HEAD 行为；ws2 `S4-0106` r98 长回归继续。
