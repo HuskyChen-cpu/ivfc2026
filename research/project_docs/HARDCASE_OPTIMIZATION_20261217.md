@@ -380,3 +380,11 @@
 - **本地 r111-local `S6-0005` passed**：RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion SUCCESS **0.368**、Timeout **58.8/300**、GLOBAL SUCCESS、summary status=passed——与 r106 旧通过值一致，说明回退泊车控制+旧 normal-gap yaw 已恢复稳定轨迹。
 - 证据：`/home/husky/IdeaProjects/ivfc2026_data/runs/closed_loop_runs/20261218T204612-S6-0005`。
 - 待 ws2 r111-ws2 `S6-0041`（旧 yaw + variant1 fallback）结果；通过后重建 WS1 r80。
+
+## 27. r112 S6-0041 与 S6-0005 双通过，最终代码 a929df7（2026-12-18 21:20）
+
+- **r112-local `S6-0005` passed**：Route100、Collision0、Scene6ParkingCompletion 0.368、Timeout 58.8/300、GLOBAL SUCCESS（1 次 reverse 后正常，r106/r111 一致）。
+- **r112-ws2 `S6-0041`（旧 normal-gap yaw + variant1 fallback + a929df7 深过冲 yaw16°）passed**：选中 `target_s=68.44, bay=[229.993,-52.694]`（距真值约 0.055m），`pa parked` bay_along0.15/cross0.09/yaw2.3；Route100、Collision0、Scene6ParkingCompletion SUCCESS **0.321**、Timeout **67.0/300**、GLOBAL SUCCESS。
+- 证据：本地 `20261218T210102-S6-0005`；ws2 `ws2_S6-0041_20261218T130122_gpu0`。
+- 最新代码 `a929df7`：r106 泊车基线 + 旧 normal-gap yaw + variant1 boundary_anchor/face_high 守卫 + 深过冲(≤-1.0m) reverse yaw limit 16°；单测 **329 passed, 1 skipped**。
+- 额外启动 ws2 `S6-0015` r112-ws2 回归；WS1 重建 `submit-r80-6ch-v1` 并 push。
