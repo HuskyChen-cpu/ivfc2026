@@ -280,3 +280,10 @@
 - **本机 S6-0005 L3（r106-local，含 67b061c remain≤28 lane hold + parking_assist safety 让位）**：passed，RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion 0.368、Timeout 58.8≤300、GLOBAL SUCCESS；验证 L3 自主选位在最新安全优先级下仍通过。
 - 当前 S6 证据覆盖：L2 explicit（S6-0169 r92、S6-0272 r105、S6-0294 r104/r106）、L3 autonomous（S6-0005 r92/r106、S6-0015 r96）、L4 autonomous（S6-0017 r101、S6-0007 r101），均 Collision0。
 - 正在最后补跑 `S6-0294` L2 explicit（r106-local，含最新安全让位）确认最新 HEAD 行为；ws2 `S4-0106` r98 长回归继续。
+
+## 16. Oracle 最终 go/no-go（2026-12-18 16:20）
+
+- **结论：条件 GO**，代码无需再改；等待 `S6-0294 r106-local` 结果：通过则冻结 HEAD `b1239f9`；若在 `67b061c` 上失败/`yield_safety` 停驶/泊不进，则仅回退 `67b061c` 到 `37aeb8f`（保留 `da58dd1`/`2b3be19`），不要重写。
+- 最终候选镜像建议在 WS1 用 `FROM myteam/model:submit-r78-6ch-v1` overlay 当前 HEAD `ivfc_agent`；核对 83 个 agent 文件 sha256、Env md5 `fb89e8cc...`、Entrypoint/User/Workdir md5 `7b33e1a7...`，无实验 env；不 push 除非用户明确指令；r76 仍官方保底。
+- 提交依据：S6 L2 explicit（0272/0294）、L3（0005/0015）、L4（0007/0017）均 Collision0 passed；S5-0257（Route100/Collision0/clearance0.200）；S3 L1-L3、S7-0013、S9 L1-L4 passed；S4 `89b8dd3` 对应 hidden 碰撞主因，r98 S4-0106 长回归继续跑。
+- 未验证风险：隐藏 S6 两条 99.8 passed 行的 mini 碰撞大概率仍在（P1 route_approach 中段，当前修改未针对该段）；`67b061c` 后显式 S6 只等 S6-0294 r106；S4-0106 完整闭环未出；S5 官方 0.15 门槛证据不足、目标 1.01 距公开带上限仅 0.04m；匿名识别路径无 CARLA 全流程；S6 L5 sensor_only 不支持；S3 L2 21s 终点等待导致公开 Timeout 判据 FAILURE 但 wrapper passed。
