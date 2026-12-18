@@ -270,6 +270,6 @@
 ## 14. S6-0294 通过、pre-hold 近失修复与子代理复核（2026-12-18 16:10）
 
 - **S6-0294 L2（本机 r104-local，Town05 explicit P1，10.5s no-dest→11.5s explicit）**：passed，RouteCompletion100、CollisionTest0、Scene6ParkingCompletion 0.332、Timeout 57.3≤300、GLOBAL SUCCESS。
-- **S6 子代理 OBB 回放发现 pre-hold 近失**：r101 的 lane hold 在 remain≤22m 启动，晚于 `parking_assist` 非 route_follow approach 的 25m 激活点；修复前 S6-0007/0017 在 hold 启动前分别距 `parked_row_03` 仅 0.009m/0.046m（极危险）。提交 `67b061c`：lane hold 提前到 remain≤28m；`parking_assist.apply` 在任意 `safety_layer.applied` 时让位（不再覆盖安全层）。全量单测 317 passed。
+- **S6 子代理 OBB 回放发现 pre-hold 近失**：r101 的 lane hold 在 remain≤22m 启动，晚于 `parking_assist` 非 route_follow approach 的 25m 激活点；修复前 S6-0007/0017 在 hold 启动前分别距 `parked_row_03` 仅 0.009m/0.046m（极危险）。提交 `67b061c`：lane hold 提前到 remain≤28m；`parking_assist.apply` 在任意 `safety_layer.applied` 时让位（不再覆盖安全层）。全量单测 325 passed, 1 skipped（含 b213185 新增 S5 加固测试）。
 - **S6 L5 sensor_only（公开 28/140）未完全覆盖**：L5 不发送 task_update/find_legal_parking_space，当前会一直 lane hold；且 P1 关闭（锥桶）、P2 边界模型不同，固定 P1 边界公式不适用。当前 r76 隐藏 S6 固定集为 L1/L2 explicit + L3 无 destination，不含 L5；记录为已知剩余风险，不追加改动。
 - **S4 复核**：ws2 S4-0106 r98-ws2 已运行 ~46min，t=166s、route_s=310/522.6m，s4_follow 正常，信号 1998/1996 正常等待/放行，hard safety 触发 0；预计继续到 2020/终点。建议保持 S4 核心代码冻结（89b8dd3+2b3be19 已修复隐藏碰撞主因；static latch 不改变永久障碍 blocked 上限）。
