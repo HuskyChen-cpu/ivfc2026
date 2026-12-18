@@ -80,6 +80,12 @@ class TestS4RuntimeFixes(unittest.TestCase):
             {'safety_layer': {'applied': True, 'reason': 'front_corridor'}}))
         self.assertFalse(DrivingAgent._s4_hard_safety_active(
             {'safety_layer': {'applied': False, 'reason': 'ttc_brake'}}))
+        self.assertTrue(DrivingAgent._s4_hard_safety_active(
+            {'safety_layer': {'applied': False, 'reason': 'already_braking',
+                              'reasons': ['already_braking', 'ttc_brake']}}))
+        self.assertFalse(DrivingAgent._s4_hard_safety_active(
+            {'safety_layer': {'applied': False, 'reason': 'already_braking',
+                              'reasons': ['already_braking']}}))
 
     def test_detect_map_town_from_header_date(self):
         self.assertEqual(

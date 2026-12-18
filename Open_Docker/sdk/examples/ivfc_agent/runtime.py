@@ -547,10 +547,15 @@ class DrivingAgent:
     @staticmethod
     def _s4_hard_safety_active(telemetry: dict) -> bool:
         sl = telemetry.get('safety_layer') if isinstance(telemetry, dict) else None
-        if not isinstance(sl, dict) or not sl.get('applied'):
+        if not isinstance(sl, dict):
             return False
-        return str(sl.get('reason') or '') in (
-            'ttc_brake', 'aeb_brake', 'emergency_brake')
+        hard = ('ttc_brake', 'aeb_brake', 'emergency_brake')
+        if sl.get('applied') and str(sl.get('reason') or '') in hard:
+            return True
+        reasons = sl.get('reasons') or []
+        if isinstance(reasons, (list, tuple)):
+            return any(str(r) in hard for r in reasons)
+        return False
 
     def _s4_post_goal_control(self, sim_t: float,
                               speed: float = 0.0) -> tuple[dict, bool]:
@@ -2315,8 +2320,7 @@ class DrivingAgent:
                             self._emit_decision(
                                 request, 'parking_assist', 'search_start',
                                 obs=obs)
-                        if not (self.safety_layer is not None
-                                and self.safety_layer.applied):
+                        if not self._s4_hard_safety_active(telemetry):
                             control = self._s6_search_control(ego, control)
                             telemetry['safety_source'] = 's6_search'
                     elif s6_lane_hold:
