@@ -71,6 +71,16 @@ class TestS4RuntimeFixes(unittest.TestCase):
                        task_type='navigate_to_destination', town='')
         self.assertFalse(g['enabled'])
 
+    def test_s4_hard_safety_precedence_helper(self):
+        self.assertTrue(DrivingAgent._s4_hard_safety_active(
+            {'safety_layer': {'applied': True, 'reason': 'ttc_brake'}}))
+        self.assertTrue(DrivingAgent._s4_hard_safety_active(
+            {'safety_layer': {'applied': True, 'reason': 'emergency_brake'}}))
+        self.assertFalse(DrivingAgent._s4_hard_safety_active(
+            {'safety_layer': {'applied': True, 'reason': 'front_corridor'}}))
+        self.assertFalse(DrivingAgent._s4_hard_safety_active(
+            {'safety_layer': {'applied': False, 'reason': 'ttc_brake'}}))
+
     def test_detect_map_town_from_header_date(self):
         self.assertEqual(
             DrivingAgent._detect_map_town(

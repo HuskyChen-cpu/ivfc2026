@@ -541,6 +541,14 @@ class DrivingAgent:
                 return key
         return ''
 
+    @staticmethod
+    def _s4_hard_safety_active(telemetry: dict) -> bool:
+        sl = telemetry.get('safety_layer') if isinstance(telemetry, dict) else None
+        if not isinstance(sl, dict) or not sl.get('applied'):
+            return False
+        return str(sl.get('reason') or '') in (
+            'ttc_brake', 'aeb_brake', 'emergency_brake')
+
     def _s4_post_goal_control(self, sim_t: float,
                               speed: float = 0.0) -> tuple[dict, bool]:
         """Hold at nominal goal; creep minimally every 25 s to reset timers.
@@ -2402,8 +2410,20 @@ class DrivingAgent:
                         ego, float(self.dt))
                     telemetry['s4_follow'] = f_tel
                     if f_ctrl is not None:
-                        control = f_ctrl
-                        telemetry['safety_source'] = 's4_route_follow'
+                        if self._s4_hard_safety_active(telemetry):
+                            # Keep the follower's steering but never override
+                            # a hard safety brake with follower throttle;
+                            # hidden S4 collided with a crossing vehicle when
+                            # follower control masked ttc_brake.
+                            held = dict(f_ctrl)
+                            held['throttle'] = 0.0
+                            held['brake'] = 1.0
+                            control = held
+                            telemetry['safety_source'] = 's4_route_follow'
+                            telemetry['s4_follow_safety_brake'] = True
+                        else:
+                            control = f_ctrl
+                            telemetry['safety_source'] = 's4_route_follow'
                     fs = 'active' if self.s4_follower.active else 'done'
                     if fs != self._s4_follow_prev_state:
                         self._s4_follow_prev_state = fs
