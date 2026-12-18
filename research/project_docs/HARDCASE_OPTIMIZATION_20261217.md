@@ -348,3 +348,16 @@
 - **本地 r109-local `S6-0005`（variant0 L3，含 `9dbc22d` 阈值 -0.25）passed**：RouteCompletion 100、CollisionTest 0、Scene6ParkingCompletion SUCCESS **0.346**、Timeout **76.9/300**、GLOBAL SUCCESS、summary status=passed。证明 `route_approach ↔ reverse_back` 极限环已消除，r108 的 0.374 FAILURE 不再复现。
 - 证据：`/home/husky/IdeaProjects/ivfc2026_data/runs/closed_loop_runs/20261218T201602-S6-0005`。
 - 待 ws2 r109-ws2 `S6-0015` evaluator；两例通过后重建 WS1 `submit-r80-6ch-v1` 并 push（r79 暂勿提交官网）。
+
+## 24. 纠正：r109 S6-0005 仍为 4 次 reverse 循环；r110 根因修复（2026-12-18 20:35）
+
+- oracle 复核 r109-local S6-0005 日志：虽然 evaluator passed（Route100/Collision0/completion 0.346/Timeout 76.9），但仍有 4 次 reverse_back（第 2/3 次由 -0.25/-0.26m 小过冲触发，第 4 次从 -1.28m 倒回才进窗），文档 §23 “极限环已消除”不准确；9dbc22d 仅移动触发阈值，不满足 r80 GO 标准。r109-ws2 S6-0015 未出 evaluator 已被终止，不记通过。
+- **r110 修复提交 `5b3a81b`**（`parking_assist.py`）：
+  - 新增 `settled` 停车窗：`abs(along_bay)<=0.22 && abs(cross_bay)<=0.18 && actor_distance<=0.32 && abs(yaw_err)<=3.0°`，保持 along 紧窗（既有 0.22m 单测全部满足），仅容许小横向残余时制动驻车；
+  - 近距直瞄比例条件放宽为 `along_bay>0 && actor_distance<=1.2 && abs(cross_bay)<=0.25`，主动归中减少横向残余；
+  - reverse_back 限速：throttle `0.26 if speed<0.16 else 0`，brake `0.20 if speed>0.24 else 0`（避免 0.56m/s 倒车惯性）；
+  - 新增 `test_route_follow_settles_in_relaxed_window`；全量单测 **331 passed, 1 skipped**。
+- **r110 验证镜像**：local `myteam/ivfc-agent:r110-local` (`871fd740...`)，ws2 `myteam/ivfc-agent:r110-ws2` (`f13cbe64...`)；运行中：
+  - 本地 `S6-0005` `/home/husky/IdeaProjects/ivfc2026_data/runs/closed_loop_runs/20261218T203113-S6-0005`
+  - ws2 `S6-0015` `/media/lenovo/8TB/ivfc/runs/ws2_S6-0015_20261218T123159_gpu0`
+- oracle 的 r80 GO 条件：新修复需闭环显示 reverse_back 次数/速度收敛、S6-0005/S6-0015/S6-0041 通过、WS1 重建校验 0 差异后才 push 新 tag `r80-6ch-v1`；r79 不提交官网。
