@@ -25,6 +25,16 @@ class TestS4Evidence(unittest.TestCase):
         self.assertTrue(tel['triggered'])
         self.assertGreaterEqual(tel['best_run_px'], 200)
 
+    def test_orange_terrain_band_does_not_trigger_closure(self):
+        det = S4ClosureDetector(S4EvidenceConfig(confirm_frames=1))
+        img = np.zeros((900, 1600, 3), dtype=np.uint8)
+        # Broad orange verge/terrain patch (33 rows tall, 590 px wide).
+        img[570:603, 390:980] = (220, 125, 30)
+        t, tel = det.update(img)
+        self.assertFalse(t)
+        self.assertFalse(tel['triggered'])
+        self.assertGreater(tel['band_height_px'], 22)
+
     def test_small_orange_object_and_empty_road_do_not_trigger(self):
         det = S4ClosureDetector(S4EvidenceConfig(confirm_frames=1))
         img = np.zeros((900, 1600, 3), dtype=np.uint8)
@@ -53,6 +63,19 @@ class TestS4Evidence(unittest.TestCase):
             rng.uniform(-0.8, 0.2, 70)])
         self.assertIsNone(lidar_closure_row_distance(np.vstack([ground, car])))
 
+    def test_lidar_detects_final_three_metre_lane_barrier_row(self):
+        rng = np.random.default_rng(13)
+        ground = np.column_stack([
+            rng.uniform(2, 60, 1200), rng.uniform(-8, 8, 1200),
+            np.full(1200, -1.5)])
+        # Final S4 barriers span lateral [-1.5, 1.5] (3.0 m wide).
+        row = np.column_stack([
+            rng.normal(19.0, 0.2, 90), rng.uniform(-1.5, 1.5, 90),
+            rng.uniform(-0.8, 0.2, 90)])
+        dist = lidar_closure_row_distance(np.vstack([ground, row]))
+        self.assertIsNotNone(dist)
+        self.assertAlmostEqual(float(dist), 19.0, delta=0.8)
+
     def test_lidar_rejects_high_slab_and_roadside_edge_clusters(self):
         rng = np.random.default_rng(11)
         ground = np.column_stack([
@@ -74,6 +97,46 @@ class TestS4Evidence(unittest.TestCase):
                 rng.uniform(-0.8, -0.4, 60)]),
         ])
         self.assertIsNone(lidar_closure_row_distance(np.vstack([ground, edges])))
+
+    def test_lidar_barrier_row_on_curved_route_uses_route_frame(self):
+        rng = np.random.default_rng(17)
+        # Curved route turning left ~7 deg at the barrier; ego at s=0 heading 0.
+        world = []
+        x = y = 0.0
+        for k in range(81):
+            ang = 0.02 * k
+            world.append((x, y, ang))
+            x += math.cos(ang) * 1.0
+            y += math.sin(ang) * 1.0
+        rw = np.array([[p[0], p[1]] for p in world])
+        # Barrier at route s=19, lateral +/-1.5 m -> shifted ~1.1 m in ego frame.
+        i = 19
+        cx, cy, ang = world[i]
+        lat_dir = (-math.sin(ang), math.cos(ang))
+        pts = []
+        for s in np.linspace(-1.5, 1.5, 7):
+            for l in np.linspace(-1.5, 1.5, 7):
+                wx = cx + s * math.cos(ang) + l * lat_dir[0]
+                wy = cy + s * math.sin(ang) + l * lat_dir[1]
+                pts.append((wx, wy, rng.uniform(0.5, 0.9)))
+        # Transform world -> ego lidar frame (origin at route s=0 ego pose).
+        px0, py0 = rw[0]
+        ci, si = 1.0, 0.0
+        ox, oy = px0, py0
+        ego_pts = []
+        for wx, wy, wz in pts:
+            dx, dy = wx - ox, wy - oy
+            ego_pts.append((ci * dx + si * dy, -si * dx + ci * dy, wz))
+        cloud = np.array(ego_pts)
+        ground = np.column_stack([
+            rng.uniform(2, 60, 400), rng.uniform(-8, 8, 400),
+            np.full(400, -0.1)])
+        data = np.vstack([ground, cloud])
+        dist = lidar_closure_row_distance(
+            data, route_world=rw, ego_x=px0, ego_y=py0,
+            ego_yaw=0.0, route_s=0.0)
+        self.assertIsNotNone(dist)
+        self.assertAlmostEqual(float(dist), 19.0, delta=1.2)
 
     def test_lidar_row_route_consistency(self):
         world = [{'x': float(x), 'y': 2.0, 'yaw': 0.0,

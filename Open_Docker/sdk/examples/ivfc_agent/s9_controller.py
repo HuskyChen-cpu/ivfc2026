@@ -352,6 +352,9 @@ class S9ControllerConfig:
     park_steer_rad: float = 0.62
     caution_speed: float = 1.0
     approach_speed: float = 1.3
+    # Early lateral pull-over dip during the approach so the emergency
+    # response is visible inside the 8 s fault-response window.
+    response_offset_m: float = 1.20
     park_speed: float = 0.45
     exit_speed: float = 0.55
     resume_speed: float = 1.5
@@ -381,6 +384,8 @@ class S9ParkingController:
         self.bay_origin = (0.0, 0.0, 0.0)
         self.staging_s = 0.0
         self.staging_pose_local = (0.0, 0.0, 0.0)
+        self.approach_dist0 = 1.0
+        self.response_offset = 0.0
         self.entry_plan: list[PathPoint] = []
         self.exit_plan: list[PathPoint] = []
         self.follower: PathFollower | None = None
@@ -517,16 +522,22 @@ class S9ParkingController:
 
     def _lane_follow(self, route_world: np.ndarray, ego: Any,
                      route_s: float, desired_speed: float,
-                     base: dict | None) -> tuple[dict, float]:
+                     base: dict | None, *,
+                     lateral_offset: float = 0.0,
+                     lookahead: float | None = None) -> tuple[dict, float]:
         """Steer toward the route centreline ahead; return (control, dist)."""
         spec = self.vehicle
         route_world = np.asarray(route_world, dtype=np.float64)
         ego_s = float(route_s)
-        lookahead = max(1.6, 0.9 * max(0.5, abs(float(ego.speed))))
+        if lookahead is None:
+            lookahead = max(1.6, 0.9 * max(0.5, abs(float(ego.speed))))
         s_tgt = min(float(len(route_world)) + 1e4, ego_s + lookahead)
         # Route polyline is in metres; s is arc length already handled by
         # point_at_route_s, so s_tgt is clamped inside the helper.
-        tx, ty, _tyaw = point_at_route_s(route_world, s_tgt)
+        tx, ty, tyaw = point_at_route_s(route_world, s_tgt)
+        if abs(float(lateral_offset)) > 1e-6:
+            tx += -math.sin(tyaw) * float(lateral_offset)
+            ty += math.cos(tyaw) * float(lateral_offset)
         dx, dy = tx - float(ego.x), ty - float(ego.y)
         c, s = math.cos(float(ego.yaw)), math.sin(float(ego.yaw))
         fx = c * dx + s * dy
@@ -537,6 +548,44 @@ class S9ParkingController:
         ctrl = self._speed_control(
             base, float(ego.speed), desired_speed, steer=steer)
         return ctrl, math.hypot(dx, dy)
+
+    def _response_offset(self, dist_s: float) -> float:
+        """Early pull-over bump kept inside the open gap before the front car."""
+        if self.bay is None:
+            return 0.0
+        amp = float(self.config.response_offset_m)
+        if amp <= 0.0:
+            return 0.0
+        staging = float(self.config.staging_offset_m)
+        x = staging - float(dist_s)  # ego reference x relative to bay centre
+        gap = float(getattr(self.bay, 'gap_length', 9.0) or 9.0)
+        gap = max(6.0, min(12.0, gap))
+        half = 0.5 * gap
+        x_start = staging - max(1.0, float(self.approach_dist0))
+        x_peak = max(x_start + 0.5, -half + 1.2)
+        # Clear the front parked car (front bumper = reference + 3.84 m)
+        # with a safety margin before starting the return to lane centre.
+        x_end = half - 3.84 - 0.85
+        x_hold_end = x_end - max(0.8, 0.22 * gap)
+        if x_hold_end < x_peak + 0.2:
+            x_hold_end = x_peak + 0.2
+        if x_end < x_hold_end + 0.25:
+            x_end = x_hold_end + 0.25
+
+        def smooth(t: float) -> float:
+            t = max(0.0, min(1.0, float(t)))
+            return t * t * (3.0 - 2.0 * t)
+
+        if x <= x_start or x >= x_end:
+            w = 0.0
+        elif x < x_peak:
+            w = smooth((x - x_start) / max(1e-6, x_peak - x_start))
+        elif x <= x_hold_end:
+            w = 1.0
+        else:
+            w = 1.0 - smooth((x - x_hold_end) / max(1e-6, x_end - x_hold_end))
+        side = 1.0 if float(self.bay.l_center) >= 0.0 else -1.0
+        return side * amp * w
 
     def _make_entry_follower(self) -> bool:
         if self.bay is None:
@@ -745,6 +794,8 @@ class S9ParkingController:
                 self.staging_s = est.s_center + cfg.staging_offset_m
                 self.staging_pose_local = (
                     cfg.staging_offset_m, -est.l_center, 0.0)
+                self.approach_dist0 = max(1.0, self.staging_s - route_s)
+                self.response_offset = 0.0
                 self._set_state('approach')
 
         if self.state == 'approach':
@@ -756,8 +807,14 @@ class S9ParkingController:
                                  cfg.approach_speed)
                 if dist_s <= 0.12:
                     desired = 0.0
+                offset = self._response_offset(dist_s)
+                self.response_offset = float(offset)
+                look = None
+                if abs(offset) > 1e-4:
+                    look = 2.2 + 0.5 * max(0.0, speed)
                 ctrl, _ = self._lane_follow(
-                    route_world, ego, route_s, desired, base_control)
+                    route_world, ego, route_s, desired, base_control,
+                    lateral_offset=offset, lookahead=look)
                 if dist_s <= 0.18 and abs(speed) < 0.08:
                     self._stop_timer += max(0.0, float(dt))
                 else:
@@ -771,6 +828,7 @@ class S9ParkingController:
                     'state': 'approach',
                     'dist_s': round(dist_s, 3),
                     'stop_timer': round(self._stop_timer, 2),
+                    'response_offset': round(self.response_offset, 3),
                 }
                 if dist_s <= 0.18 \
                         and abs(speed) < 0.08 \

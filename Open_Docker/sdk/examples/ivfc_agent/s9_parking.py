@@ -75,11 +75,17 @@ def _polyline_arcs(world: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarra
     return world, diffs, arcs
 
 
-def project_points_to_polyline(points_xy: np.ndarray, world: np.ndarray
-                               ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def project_points_to_polyline(
+    points_xy: np.ndarray,
+    world: np.ndarray,
+    s_window: tuple[float, float] | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Project points (N,2) onto polyline (M,2).
 
     Returns ``(s, lateral_left_positive, tangent_yaw)`` per point.
+    ``s_window=(s0, s1)`` restricts candidates to route segments overlapping
+    that full-route arc-length window; returned ``s`` is still measured from
+    the start of the full polyline.
     """
     pts = np.asarray(points_xy, dtype=np.float64).reshape(-1, 2)
     if pts.shape[0] == 0:
@@ -89,29 +95,61 @@ def project_points_to_polyline(points_xy: np.ndarray, world: np.ndarray
     if world.ndim != 2 or world.shape[0] < 2:
         z = np.zeros(pts.shape[0])
         return z, z, z
-    a = world[:-1]
-    b = world[1:]
-    d = b - a
-    d2 = np.maximum(1e-12, np.sum(d * d, axis=1))
-    # (N, M-1) candidate projections over all segments.
-    rel = pts[:, None, :] - a[None, :, :]
-    t = np.clip(np.sum(rel * d[None, :, :], axis=2) / d2[None, :],
-                0.0, 1.0)
-    proj = a[None, :, :] + t[:, :, None] * d[None, :, :]
-    dist2 = np.sum((pts[:, None, :] - proj) ** 2, axis=2)
-    idx = np.argmin(dist2, axis=1)
-    rows = np.arange(pts.shape[0])
-    seg_t = t[rows, idx]
-    seg_proj = proj[rows, idx]
-    seg_d = d[idx]
-    seg_len = np.sqrt(d2[idx])
     _, _, arcs = _polyline_arcs(world)
-    s = arcs[idx] + seg_t * seg_len
-    vec = pts - seg_proj
-    # left normal of segment = (-dy, dx); cross(d, vec) = len*left_component
-    cross = seg_d[:, 0] * vec[:, 1] - seg_d[:, 1] * vec[:, 0]
-    lateral = cross / np.maximum(1e-9, seg_len)
-    tang = np.arctan2(seg_d[:, 1], seg_d[:, 0])
+    d_all = np.diff(world, axis=0)
+    n_seg_all = d_all.shape[0]
+    if s_window is None:
+        i0, i1 = 0, n_seg_all - 1
+    else:
+        s0, s1 = float(s_window[0]), float(s_window[1])
+        if s0 > s1:
+            s0, s1 = s1, s0
+        sel = np.flatnonzero((arcs[1:] >= s0) & (arcs[:-1] <= s1))
+        if sel.size:
+            i0, i1 = int(sel[0]), int(sel[-1])
+        elif s1 < arcs[0]:
+            i0 = i1 = 0
+        else:
+            i0 = i1 = n_seg_all - 1
+    a = world[i0:i1 + 1]
+    d = d_all[i0:i1 + 1]
+    seg_arcs = arcs[i0:i1 + 1]
+    ax = a[:, 0].copy()
+    ay = a[:, 1].copy()
+    dx = d[:, 0].copy()
+    dy = d[:, 1].copy()
+    d2 = np.maximum(1e-12, np.sum(d * d, axis=1))
+    n_seg = d.shape[0]
+    # Bound the (points, segments) broadcast workspace independent of N*M.
+    pair_budget = 500_000
+    chunk = max(1, min(1024, pair_budget // max(1, n_seg)))
+    n_pts = pts.shape[0]
+    s = np.empty(n_pts)
+    lateral = np.empty(n_pts)
+    tang = np.empty(n_pts)
+    for start in range(0, n_pts, chunk):
+        stop = min(n_pts, start + chunk)
+        cpts = pts[start:stop]
+        px = cpts[:, 0, None]
+        py = cpts[:, 1, None]
+        relx = px - ax[None, :]
+        rely = py - ay[None, :]
+        t = np.clip((relx * dx + rely * dy) / d2[None, :], 0.0, 1.0)
+        projx = ax[None, :] + t * dx[None, :]
+        projy = ay[None, :] + t * dy[None, :]
+        dist2 = (px - projx) ** 2 + (py - projy) ** 2
+        idx = np.argmin(dist2, axis=1)
+        rows = np.arange(stop - start)
+        seg_t = t[rows, idx]
+        seg_d = d[idx]
+        seg_proj = a[idx] + seg_t[:, None] * seg_d
+        seg_len = np.sqrt(d2[idx])
+        s[start:stop] = seg_arcs[idx] + seg_t * seg_len
+        vec = cpts - seg_proj
+        # left normal of segment = (-dy, dx); cross(d, vec) = len*left_component
+        cross = seg_d[:, 0] * vec[:, 1] - seg_d[:, 1] * vec[:, 0]
+        lateral[start:stop] = cross / np.maximum(1e-9, seg_len)
+        tang[start:stop] = np.arctan2(seg_d[:, 1], seg_d[:, 0])
     return s, lateral, tang
 
 
@@ -175,9 +213,13 @@ def detect_parking_bay(
     if world_pts.shape[0] < 40:
         est.reason = 'few_lidar'
         return est
-    # Restrict to near-road points ahead/around the ego.
+    # Restrict to near-road points ahead/around the ego. The projection window
+    # only needs a small margin around the search band, keeping long routes
+    # cheap to evaluate.
+    s_window = (max(0.0, ego_s - 12.0),
+                ego_s + cfg.search_range_m + 12.0)
     s_all, l_all, yaw_all = project_points_to_polyline(
-        world_pts[:, :2], world)
+        world_pts[:, :2], world, s_window=s_window)
     near = ((s_all >= ego_s - 4.0)
             & (s_all <= ego_s + cfg.search_range_m))
     if int(np.count_nonzero(near)) < 30:

@@ -1,6 +1,6 @@
 # 1号 / 2号工作站远程连接与有线网络交接文档
 
-> 给后续接手对话/agent 使用。两台工作站都在实验室内网 `192.168.110.0/24`，远程 SSH 通过 Cloudflare Tunnel 暴露到固定公网域名，不依赖 `192.168.50.x` 直连。
+> 给后续接手对话/agent 使用。两台工作站都在实验室内网 `192.168.110.0/24`，远程 SSH 通过 Cloudflare Tunnel 暴露到固定公网域名；本机与 2号 另有 `192.168.50.0/24` 有线直连（最快、最稳）。
 
 ## 0. 命名与角色
 
@@ -90,19 +90,25 @@ ssh -o ProxyCommand="/path/to/cloudflared access ssh --hostname %h" \
 
 ### 1.4 有线路径别名（本机 ssh_config）
 
-本机不在实验室网段，走有线到 2号 需要经 1号 跳转：
+本机与 2号之间有一条**专用有线直连**（不经过隧道、不依赖 1号）：`192.168.50.0/24`。本机 `enp5s0 = 192.168.50.1`，2号 `eno2 = 192.168.50.2`，网线直连两端，延迟约 0.2ms。这条路径最稳定，优先使用。
 
 ```bash
-# 有线路径：本机 → (隧道) 1号 → 有线局域网 → 2号
-ssh -F /home/husky/IdeaProjects/ivfc2026/tools/ssh_config ws2-wired
-
-# 直连备用：仅当本机接入 192.168.110.0/24 有线网络时可用
+# 有线直连（推荐）：本机 enp5s0 ↔ 2号 eno2
 ssh -F /home/husky/IdeaProjects/ivfc2026/tools/ssh_config ws2-lan
+
+# 备用：本机 → (隧道) 1号 → 有线局域网 → 2号（当上面不通时用）
+ssh -F /home/husky/IdeaProjects/ivfc2026/tools/ssh_config ws2-wired
 ```
 
 对应配置：
 
 ```sshconfig
+Host ws2-lan
+  HostName 192.168.50.2
+  User lenovo
+  StrictHostKeyChecking accept-new
+  ConnectTimeout 10
+
 Host ws2-wired
   HostName 192.168.110.252
   User lenovo
@@ -110,15 +116,9 @@ Host ws2-wired
   StrictHostKeyChecking accept-new
   ServerAliveInterval 30
   ConnectTimeout 30
-
-Host ws2-lan
-  HostName 192.168.110.252
-  User lenovo
-  StrictHostKeyChecking accept-new
-  ConnectTimeout 10
 ```
 
-> `ws2-wired` 已实测可用（返回 `lenovo`）；它仍依赖 1号 的隧道，只是最后一跳走有线局域网。
+> 两者都已实测：`ws2-lan` 连续 5/5 成功（直连，无隧道抖动）；`ws2-wired` 走 1号 跳转也可用。
 
 ---
 
@@ -139,13 +139,35 @@ NetworkManager 连接：有线连接 1 → eno1 (802-3-ethernet)
 **2号：**
 
 ```text
-eno1  UP  192.168.110.252/24
+eno1  UP  192.168.110.252/24        ← 接实验室路由器（上网 + 隧道）
+eno2  UP  192.168.50.2/24           ← 接本机 enp5s0（专用直连 SSH）
 default via 192.168.110.1 dev eno1 proto dhcp
 ```
 
-2号使用 netplan（cloud-init）管理网络；`nmcli` 存在但当前没有 NM 连接条目，属正常。
+2号使用 netplan 管理网络；`nmcli` 存在但当前没有 NM 连接条目，属正常。
 
-> 旧的 `192.168.50.x` 直连静态地址已不再使用。两台现在统一走实验室路由器 `192.168.110.1`。
+> 两段网络互不干扰：`192.168.110.0/24` 是两台工作站上网/隧道的实验室网络；`192.168.50.0/24` 是本机与 2号 的**专用直连**（本机 `enp5s0=192.168.50.1` ↔ 2号 `eno2=192.168.50.2`），不经过路由器/隧道。
+
+### 2.1.1 2号 eno2 直连配置（已持久化）
+
+2号 `/etc/netplan/50-cloud-init.yaml`：
+
+```yaml
+network:
+    ethernets:
+        eno1:
+            dhcp4: true
+        eno2:
+            dhcp4: false
+            addresses: [192.168.50.2/24]
+    version: 2
+```
+
+并写入 `/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg`（内容 `network: {config: disabled}`），防止 cloud-init 在重启时覆盖 netplan。**未执行 `netplan apply`**（避免影响当前连接），当前 `eno2` 已用临时 `ip` 命令达到同样状态，重启后由 netplan 生效。
+
+本机侧：`enp5s0 = 192.168.50.1/24`（NetworkManager 连接「有线连接 1」），无需网关，Wi-Fi 仍是默认路由。
+
+> 交叉验证证据：`tcpdump -i eno2` 抓到来自 `192.168.50.1` 的 ARP/ICMP 双向流量；ping 10/10 通、0% 丢包、RTT 0.19ms；`ws2-lan` SSH 连续 5/5 成功。
 
 ### 2.2 检查有线是否正常
 
@@ -322,6 +344,8 @@ wlp4s0 → 192.168.2.1：50 包丢 5 包（约 10%），RTT avg 26ms / max 133ms
 | `/home/lenovo/.cloudflared/cert.pem` | Cloudflare 登录证书 |
 | `/home/lenovo/.cloudflared/aa6dbb16-36d3-4986-9604-ce1bb8cda2e3.json` | 隧道凭证 |
 | `/home/lenovo/.config/systemd/user/cloudflared-ws2.service` | 用户服务 |
+| `/etc/netplan/50-cloud-init.yaml` | `eno1` DHCP + `eno2` 静态 `192.168.50.2/24` |
+| `/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg` | 阻止 cloud-init 覆盖上面的 netplan |
 
 ### 本机（OpenCode 电脑）
 
@@ -380,15 +404,20 @@ ss -tnp | grep '127.0.0.1:22'
 
 ## 6. 给接手对话的建议执行顺序
 
-1. 先确认 1号、2号都可达（重试容忍）：
+1. **优先用有线直连**（最快、不依赖隧道）：
+   ```bash
+   ssh -F /home/husky/IdeaProjects/ivfc2026/tools/ssh_config ws2-lan 'hostname'
+   ```
+   若不通，再用 `ws2-wired`（经 1号）或 `ws2-remote`（Cloudflare 隧道）。
+2. 先确认 1号、2号都可达（重试容忍）：
    ```bash
    ssh -F /home/husky/IdeaProjects/ivfc2026/tools/ssh_config ws-remote 'hostname'
    ssh -F /home/husky/IdeaProjects/ivfc2026/tools/ssh_config ws2-remote 'hostname'
    ```
-2. 在 2号检查有线 DHCP 与外网（2.2）。
-3. 确认 2号隧道服务 active，必要时重启（2.4）。
-4. 按任务需要在 2号上操作；权限设置：保持和1号一样的权限。
-5. 若网络/隧道有变更，更新本文件并保留验证输出。
+3. 在 2号检查有线 DHCP 与外网（2.2）。
+4. 确认 2号隧道服务 active，必要时重启（2.4）。
+5. 按任务需要在 2号上操作；权限设置：保持和1号一样的权限。
+6. 若网络/隧道有变更，更新本文件并保留验证输出。
 
 ---
 
@@ -396,6 +425,8 @@ ss -tnp | grep '127.0.0.1:22'
 
 - 1号：`ws-remote` 返回 `root1-Precision-5820-Tower`，服务 `active`，`eno1 192.168.110.144/24`，默认路由 DHCP
 - 2号：`ws2-remote` 返回 `lenovo`，服务 `active`，`eno1 192.168.110.252/24`，默认路由 DHCP
+- **有线直连**：本机 `enp5s0=192.168.50.1` ↔ 2号 `eno2=192.168.50.2`；`tcpdump` 抓到双向 ARP/ICMP；ping 10/10 通、0% 丢包、RTT 0.19ms；`ws2-lan` SSH 连续 5/5 成功
+- 2号 netplan 已持久化 `eno2` 配置并禁用 cloud-init 网络覆盖（重启生效，当前已用临时命令达到同等状态）
 - 2号隧道：`ivfc-workstation-2` ID `aa6dbb16-36d3-4986-9604-ce1bb8cda2e3`，已注册 Cloudflare 边缘连接
 - 两台 `Linger=yes`，服务 `enabled`，`Restart=always`
 - 两台隧道均已切换 `TUNNEL_TRANSPORT_PROTOCOL=http2`（原因见 2.6）；切换后 1号注册 4 条 `protocol=http2` 连接、2号预检 `suggested_protocol=http2` 且服务 active，均无新超时错误

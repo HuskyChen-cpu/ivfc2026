@@ -23,7 +23,10 @@ class S4EvidenceConfig:
     enabled: bool = True
     min_orange_pixels: int = 80
     min_band_width_px: int = 100
-    max_band_height_px: int = 140
+    # Real streetbarrier rows are thin horizontal bands; large orange terrain
+    # patches (e.g. dry verges) fill tens of rows and hundreds of pixels.
+    max_band_height_px: int = 22
+    max_band_width_px: int = 520
     # Broaden the road-ahead ROI so different camera pitches / road slopes
     # and foggy, overcast or heavy-rain barrier renderings still land inside.
     roi_top: float = 0.44
@@ -137,7 +140,8 @@ class S4ClosureDetector:
                 and best_len >= cfg.min_band_width_px
                 and covers_center
                 and band_h >= 2
-                and band_h <= cfg.max_band_height_px)
+                and band_h <= cfg.max_band_height_px
+                and best_len <= cfg.max_band_width_px)
         if cond:
             self.streak += 1
         else:
@@ -158,13 +162,18 @@ class S4ClosureDetector:
 
 def lidar_closure_row_distance(lidar_ego: Any, *,
                                min_points: int = 16,
-                               min_width_m: float = 3.2,
+                               min_width_m: float = 2.4,
                                min_range_m: float = 5.0,
                                max_range_m: float = 52.0,
                                min_height_m: float = 0.30,
                                max_height_m: float = 1.3,
                                center_half_width_m: float = 1.5,
-                               min_center_points: int = 2) -> float | None:
+                               min_center_points: int = 2,
+                               route_world: Any = None,
+                               ego_x: float | None = None,
+                               ego_y: float | None = None,
+                               ego_yaw: float | None = None,
+                               route_s: float | None = None) -> float | None:
     """Return forward ego-x of a full-width static row in LiDAR points.
 
     S4 closures are rows of street barriers spanning the whole road.  The
@@ -182,6 +191,29 @@ def lidar_closure_row_distance(lidar_ego: Any, *,
     if arr.shape[0] < min_points:
         return None
     x, y, z = arr[:, 0], arr[:, 1], arr[:, 2]
+    # On curved roads a straight ego-frame corridor shifts a distant 3 m
+    # barrier row laterally by over 1 m.  When the route is supplied, express
+    # the cloud in route arc/lateral coordinates so the row stays centred.
+    if (route_world is not None and ego_x is not None and ego_y is not None
+            and ego_yaw is not None and route_s is not None):
+        try:
+            rw = np.asarray(route_world, dtype=np.float64)
+            ex, ey = float(ego_x), float(ego_y)
+            eyaw, es = float(ego_yaw), float(route_s)
+            if (rw.ndim == 2 and rw.shape[0] >= 2 and rw.shape[1] >= 2
+                    and math.isfinite(ex) and math.isfinite(ey)
+                    and math.isfinite(eyaw) and math.isfinite(es)):
+                from .s9_parking import project_points_to_polyline
+                ce, se = math.cos(eyaw), math.sin(eyaw)
+                wx = ex + ce * x - se * y
+                wy = ey + se * x + ce * y
+                sp, lp, _ = project_points_to_polyline(
+                    np.column_stack((wx, wy)), rw[:, :2],
+                    s_window=(es - 10.0, es + max_range_m + 15.0))
+                x = sp - es
+                y = lp
+        except Exception:
+            pass
     near = (x > 2.4) & (x < 60.0) & (np.abs(y) < 8.0)
     if not np.any(near):
         return None

@@ -35,6 +35,8 @@ class _Geom:
     hdg: float
     kind: str
     k: float = 0.0
+    param: tuple[float, ...] = ()
+    p_range: str = 'normalized'
 
 
 @dataclass
@@ -71,7 +73,25 @@ class OpenDriveGraph:
             else:
                 break
         ds = max(0.0, min(g.length, s - g.s))
-        if abs(g.k) < 1e-9 or g.kind != 'arc':
+        if g.kind == 'paramPoly3' and len(g.param) >= 8 and g.length > 1e-9:
+            a_u, b_u, c_u, d_u, a_v, b_v, c_v, d_v = g.param[:8]
+            if str(g.p_range).lower() == 'arclength':
+                p = ds
+                dscale = 1.0
+            else:
+                p = ds / g.length
+                dscale = 1.0 / g.length
+            u = a_u + b_u * p + c_u * p * p + d_u * p * p * p
+            v = a_v + b_v * p + c_v * p * p + d_v * p * p * p
+            du = (b_u + 2.0 * c_u * p + 3.0 * d_u * p * p) * dscale
+            dv = (b_v + 2.0 * c_v * p + 3.0 * d_v * p * p) * dscale
+            ch = math.cos(g.hdg)
+            sh = math.sin(g.hdg)
+            x = g.x + ch * u - sh * v
+            y = g.y + sh * u + ch * v
+            h = (g.hdg + math.atan2(dv, du)
+                 if math.hypot(du, dv) > 1e-9 else g.hdg)
+        elif abs(g.k) < 1e-9 or g.kind != 'arc':
             x = g.x + ds * math.cos(g.hdg)
             y = g.y + ds * math.sin(g.hdg)
             h = g.hdg
@@ -162,11 +182,18 @@ class OpenDriveGraph:
                 kind = ch.tag if ch is not None else 'line'
                 k = float(ch.get('curvature', 0.0)) if (ch is not None
                                                         and kind == 'arc') else 0.0
+                param = ()
+                p_range = 'normalized'
+                if ch is not None and kind == 'paramPoly3':
+                    param = tuple(float(ch.get(key, 0.0) or 0.0) for key in (
+                        'aU', 'bU', 'cU', 'dU', 'aV', 'bV', 'cV', 'dV'))
+                    p_range = str(ch.get('pRange', 'normalized') or 'normalized')
                 geoms.append(_Geom(
                     s=float(gg.get('s', 0.0)),
                     length=float(gg.get('length', 0.0)),
                     x=float(gg.get('x', 0.0)), y=float(gg.get('y', 0.0)),
-                    hdg=float(gg.get('hdg', 0.0)), kind=kind, k=k))
+                    hdg=float(gg.get('hdg', 0.0)), kind=kind, k=k,
+                    param=param, p_range=p_range))
             geoms.sort(key=lambda z: z.s)
             lane_offsets = []
             for lo in rd.findall('.//lanes/laneOffset'):

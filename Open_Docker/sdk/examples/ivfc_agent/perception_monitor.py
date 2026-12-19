@@ -110,8 +110,11 @@ class PerceptionFreezeMonitor:
             else:
                 stuck = (sim_time - prev[1]) > self.config.stuck_frame_s
         stuck_map[sid] = bool(stuck)
-        stale = (age is not None and age > self.config.stale_age_s)
-        return (not valid) or stale or stuck
+        # S8/news8 deliver delayed or briefly replayed frames with a fresh
+        # moving frame_id; S9 persistent faults hold one frame_id.  Treat a
+        # stream as abnormal only on invalid data or a genuinely frozen
+        # frame counter so delayed perception is not mistaken for a fault.
+        return (not valid) or stuck
 
     def _update_evidence(self, sim_time: float,
                          sensor_samples: dict[str, Any]) -> bool:

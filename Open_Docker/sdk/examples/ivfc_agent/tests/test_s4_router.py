@@ -78,6 +78,26 @@ XODR = """<?xml version="1.0"?>
 </OpenDRIVE>"""
 
 
+class TestOpenDriveParamPoly3(unittest.TestCase):
+    def test_param_poly3_normalized_curve(self):
+        from ivfc_agent.opendrive import OpenDriveGraph
+        xml = '''<OpenDRIVE><road id="1" length="10" junction="-1">
+          <planView><geometry s="0" x="0" y="0" hdg="0" length="10">
+            <paramPoly3 aU="0" bU="10" cU="0" dU="0"
+                        aV="0" bV="10" cV="0" dV="0"
+                        pRange="normalized"/>
+          </geometry></planView>
+          <lanes><laneSection s="0"><right>
+            <lane id="-1" type="driving"><width sOffset="0" a="3" b="0" c="0" d="0"/></lane>
+          </right></laneSection></lanes>
+        </road></OpenDRIVE>'''
+        g = OpenDriveGraph.parse(xml)
+        x, y, h = g._ref_pose(g.roads['1'], 5.0)
+        self.assertAlmostEqual(x, 5.0, places=3)
+        self.assertAlmostEqual(y, 5.0, places=3)
+        self.assertAlmostEqual(h, math.pi / 4.0, places=3)
+
+
 class TestS4Router(unittest.TestCase):
     def test_replan_blocks_straight_and_builds_route(self):
         router = S4Router(XODR, gps_anchor=(120.0, 30.0), gps_scale=1e5,

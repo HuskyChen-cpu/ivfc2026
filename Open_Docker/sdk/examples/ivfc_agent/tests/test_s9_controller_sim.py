@@ -190,3 +190,18 @@ def test_s9_shoulder_parallel_parking_mission_sim():
     assert speed > 0.8
     assert s > bay_s + 7.5
     assert abs(lateral) < 0.7
+
+
+def test_s9_response_offset_profile():
+    ctrl = S9ParkingController(S9ControllerConfig(response_offset_m=1.20))
+    ctrl.bay = SimpleNamespace(l_center=3.2, gap_length=9.0)
+    ctrl.approach_dist0 = 17.0
+    xs = [-9.5, -7.0, -2.5, 0.0, 0.5, 1.0]
+    vals = {x: ctrl._response_offset(8.0 - x) for x in xs}
+    assert vals[-9.5] == 0.0
+    assert vals[-7.0] > 0.3
+    assert abs(vals[-2.5] - 1.20) < 1e-6
+    assert vals[0.0] < 0.8
+    assert vals[0.5] == 0.0
+    ctrl.bay = SimpleNamespace(l_center=-3.2, gap_length=9.0)
+    assert abs(ctrl._response_offset(8.0 - (-2.5)) + 1.20) < 1e-6

@@ -47,17 +47,42 @@ class EgoStateEstimator:
         self._feature_builder = EgoFeatureBuilder(origin_xy=route_tracker.start_xy)
         self.reset()
 
+    @staticmethod
+    def _normalized_mode(settings) -> str:
+        mode = str(getattr(settings, 'drift_mode', 'raw') or 'raw').strip().lower()
+        if mode == 'raw' and getattr(settings, 'use_ukf', False):
+            mode = 'ukf'
+        if mode not in ('raw', 'ukf', 'ukf_map', 'ukf_bias', 'ukf_bias_map', 'blend'):
+            mode = 'raw'
+        return mode
+
+    def _build_ukf(self, mode: str):
+        if mode in ('ukf', 'ukf_map'):
+            return UKF4D()
+        if mode in ('ukf_bias', 'ukf_bias_map'):
+            return UKF6D()
+        return None
+
+    def set_drift_mode(self, mode: str) -> None:
+        """Switch estimator mode in place without losing route progress."""
+        mode = str(mode or 'raw').strip().lower()
+        if mode not in ('raw', 'ukf', 'ukf_map', 'ukf_bias', 'ukf_bias_map', 'blend'):
+            mode = 'raw'
+        self.drift_mode = mode
+        self._state = None
+        self._yaw = None
+        self._speed = 0.0
+        self._last_map_offset = None
+        self._ukf = self._build_ukf(mode)
+        self._prev_raw_gps_world = None
+
     def reset(self) -> None:
         self._state: EgoState | None = None
         self._yaw: float | None = None
         self._speed: float = 0.0
         # 漂移处理模式：raw/ukf/ukf_map/ukf_bias/ukf_bias_map/blend。
         # 兼容旧的 IVFC_USE_UKF=1：mode=raw 时自动切到官方 4D UKF。
-        mode = str(getattr(self.settings, 'drift_mode', 'raw') or 'raw').strip().lower()
-        if mode == 'raw' and getattr(self.settings, 'use_ukf', False):
-            mode = 'ukf'
-        if mode not in ('raw', 'ukf', 'ukf_map', 'ukf_bias', 'ukf_bias_map', 'blend'):
-            mode = 'raw'
+        mode = self._normalized_mode(self.settings)
         self.drift_mode = mode
         self._gps_gate_chi2 = float(getattr(self.settings, 'gps_gate_chi2', 0.0) or 0.0)
         self._gps_gate_inflate = max(
@@ -69,11 +94,8 @@ class EgoStateEstimator:
         self._map_gate_chi2 = float(
             getattr(self.settings, 'map_gate_chi2', 0.0) or 0.0)
         self._last_map_offset: float | None = None
-        self._ukf = None
-        if self.drift_mode in ('ukf', 'ukf_map'):
-            self._ukf = UKF4D()
-        elif self.drift_mode in ('ukf_bias', 'ukf_bias_map'):
-            self._ukf = UKF6D()
+        self._prev_raw_gps_world: tuple[float, float] | None = None
+        self._ukf = self._build_ukf(mode)
         self.route.reset()
 
     # ------------------------------------------------------------------
@@ -167,8 +189,41 @@ class EgoStateEstimator:
             # 官方范式：每次先用上一帧控制量 predict，再用当帧 GPS/罗盘/速度计 update。
             # GPS 失效时只 predict（航位推算），不把过期观测当真值。
             self._ukf.dt = dt
+            # Final S7 drift ends abruptly when the event leaves the route.
+            # A raw-GPS jump much larger than one frame of motion means the
+            # injected offset was removed; clear biased state by reinitialising
+            # the filter on the true measurement instead of carrying a stale
+            # bias down the remaining long route.
+            reset_after_jump = False
+            if (valid and raw_x is not None and raw_y is not None
+                    and isinstance(self._ukf, UKF6D)
+                    and self._ukf.initialized
+                    and self._prev_raw_gps_world is not None):
+                px, py = self._prev_raw_gps_world
+                raw_dx = float(raw_x) - px
+                raw_dy = float(raw_y) - py
+                cy, sy = math.cos(float(yaw_measurement)), math.sin(float(yaw_measurement))
+                fwd_delta = raw_dx * cy + raw_dy * sy
+                lat_delta = -raw_dx * sy + raw_dy * cy
+                # S7 drift ramps smoothly while injected and shifts mostly
+                # laterally (0.5-4 m depending on level); removal snaps raw
+                # GPS sideways/backwards in one frame.  Ignore ordinary
+                # longitudinal motion (and synthetic forward-only GPS jumps).
+                if (abs(lat_delta) > 0.30
+                        or fwd_delta < speed * dt - 0.35):
+                    reset_after_jump = True
+            if valid and raw_x is not None and raw_y is not None:
+                self._prev_raw_gps_world = (float(raw_x), float(raw_y))
             measurement = np.array([x, y, yaw_measurement, speed_raw], dtype=float)
-            if valid:
+            if reset_after_jump:
+                self._ukf = UKF6D()
+                self._ukf.dt = dt
+                self._ukf.initialize(measurement)
+                x, y = float(measurement[0]), float(measurement[1])
+                self._yaw = wrap_angle(float(measurement[2]))
+                self._speed = max(0.0, float(measurement[3]))
+                speed = self._speed
+            elif valid:
                 if not self._ukf.initialized:
                     self._ukf.initialize(measurement)
                 else:

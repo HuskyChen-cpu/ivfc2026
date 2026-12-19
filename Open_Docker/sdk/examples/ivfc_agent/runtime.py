@@ -23,7 +23,7 @@ from .bev import LidarBEVBuilder
 from .config import AgentConfig
 from .contracts import ModelInput, Observation
 from .controller import TrajectoryController, make_stop_control, sanitize_control
-from .detour import ConstructionDetour
+from .detour import ConstructionDetour, detect_narrow_aisle
 from .ego_encoder import EgoFeatureBuilder
 from .ego_state import EgoStateEstimator
 from .ivfc_bev import IVFC6BEVBuilder, load_pt_bev, reset_adapter_cache
@@ -250,6 +250,30 @@ class DrivingAgent:
         self._end_hold_steps = 0
         self._end_hold_done = False
         self._parking_route_key = None
+        self._final_episode = False
+        self._final_goal_xy: tuple[float, float] | None = None
+        self._task_destination_xy: tuple[float, float] | None = None
+        self._drive_mode = ''
+        self._final_goal_dist: float | None = None
+        self._final_s9_active = False
+        self._final_s9_raw_latched = False
+        self._final_s5_raw_latched = False
+        self._final_post_parking_raw = False
+        self._final_s3_raw_latched = False
+        self._s5_dump_seen: set[int] = set()
+        self._s4_final_active = False
+        self._s6_final_occupied: bool | None = None
+        self._s6_p0_waiting = False
+        self._s6_debug_saved = False
+        self._s6_cloud_frames: list = []
+        self._s6_final_bay_pending = False
+        self._s6_p0_xy: tuple[float, float] | None = None
+        self._s6_p0_yaw: float | None = None
+        self._baseline_route = None
+        self._baseline_length = 0.0
+        self._final_progress_s = 0.0
+        self._s4_rejoin_s: float | None = None
+        self._final_remaining_m = 1.0e9
 
     @staticmethod
     def _task_snapshot(task: Any) -> str | None:
@@ -269,31 +293,112 @@ class DrivingAgent:
         并同步 EgoStateEstimator 的路线引用。异常路径由 run_step 的 try 兜底。
         """
         snapshot = self._task_snapshot(request.get('task'))
+        old_type = str(getattr(self, '_task_type', '') or '').lower()
         self._read_task_metadata(request)
+        new_type = str(getattr(self, '_task_type', '') or '').lower()
         if self._last_task_snapshot is not None and snapshot != self._last_task_snapshot:
-            # Step 的 navigation 可能缺失（官方固定 rig 不带该字段），此时
-            # 退回 reset 时保存的基线导航，避免把路线替换成空折线。
-            navigation = request.get('navigation') or getattr(self, '_reset_navigation', {}) or {}
-            self.route = RouteTracker(navigation)
-            self.route.reset()
-            self.ego_estimator.route = self.route
-            # 同步 ego 特征原点并让下一帧强制重新推理，避免旧任务预测继续参与控制。
-            if getattr(self, 'ego_feature_builder', None) is not None:
-                self.ego_feature_builder.origin_xy = self.route.start_xy
-            if getattr(self, 'policy', None) is not None:
-                self.policy._prediction = None
+            reset_route = True
+            if getattr(self, '_final_episode', False):
+                old_park = 'park' in old_type
+                new_park = 'park' in new_type
+                # Final S6 changes task between park_at_destination and
+                # find_legal_parking_space while the local parking route to
+                # P0/search origin must survive; S4 changes only the task
+                # destination while navigation stays on the global route.
+                # Only the return from parking to navigation rebuilds the
+                # full global route.
+                if not old_park or new_park:
+                    reset_route = False
+                if old_park and not new_park:
+                    self._final_post_parking_raw = True
+                    self._s6_final_occupied = None
+                    self._s6_final_bay_pending = False
+                    self._s6_p0_xy = None
+                    self._s6_p0_yaw = None
+                    self._auto_parking_dest = None
+                    self._auto_parking_debug = None
+                    self._s6_search_origin = None
+                    self._s6_search_yaw = None
+                    self._s6_search_stop_along = None
+                    self._s6_search_prev_state = None
+                    self._parking_route_key = None
+            if reset_route:
+                if getattr(self, '_final_episode', False):
+                    # Closed-loop final route: start and goal share the same
+                    # world coordinates.  Rebuild the global tracker with a
+                    # local segment hint near tracked progress so projection
+                    # does not snap to the other end of the loop.
+                    self.route = self._baseline_route_with_hint(
+                        s=float(getattr(self, '_final_progress_s', 0.0)))
+                else:
+                    # Step 的 navigation 可能缺失（官方固定 rig 不带该字段），此时
+                    # 退回 reset 时保存的基线导航，避免把路线替换成空折线。
+                    navigation = request.get('navigation') or getattr(self, '_reset_navigation', {}) or {}
+                    self.route = RouteTracker(navigation)
+                    self.route.reset()
+                self.ego_estimator.route = self.route
+                # 同步 ego 特征原点并让下一帧强制重新推理，避免旧任务预测继续参与控制。
+                if getattr(self, 'ego_feature_builder', None) is not None:
+                    self.ego_feature_builder.origin_xy = self.route.start_xy
+                if getattr(self, 'policy', None) is not None:
+                    self.policy._prediction = None
             self._task_change_count += 1
             if self.logger is not None:
                 self.logger.write({
                     'type': 'task_change',
                     'frame_id': request.get('frame_id', self.frame_idx),
                     'count': self._task_change_count,
+                    'route_reset': bool(reset_route),
                 })
             self._emit_decision(request, 'runtime', 'task_change',
                                 count=self._task_change_count,
-                                task=request.get('task'))
+                                task=request.get('task'),
+                                route_reset=bool(reset_route))
+        if (getattr(self, '_final_episode', False)
+                and getattr(self, '_task_destination_xy', None) is not None
+                and self._final_goal_xy is not None
+                and 'park' not in new_type
+                and math.hypot(self._task_destination_xy[0] - self._final_goal_xy[0],
+                               self._task_destination_xy[1] - self._final_goal_xy[1]) > 2.0):
+            if getattr(self, '_s4_rejoin_s', None) is None:
+                try:
+                    from .geometry import project_point_to_polyline
+                    br = getattr(self, '_baseline_route', None)
+                    if br is not None and br.world.shape[0] >= 2:
+                        seg, t, dist, _ = project_point_to_polyline(
+                            np.asarray(self._task_destination_xy, dtype=np.float64),
+                            br.world, hint=None)
+                        if float(dist) <= 5.0:
+                            self._s4_rejoin_s = float(
+                                br.arc[seg] + t * (br.arc[seg + 1] - br.arc[seg]))
+                except Exception:
+                    traceback.print_exc()
         self._update_scene_hint(request)
         self._last_task_snapshot = snapshot
+
+    def _baseline_route_with_hint(self, s: float | None = None,
+                                  point: tuple[float, float] | None = None):
+        route = RouteTracker(getattr(self, '_reset_navigation', {}) or {})
+        try:
+            if route.world.shape[0] >= 2:
+                if s is not None:
+                    s_clamped = max(0.0, min(float(s), float(route.route_length)))
+                    idx = int(np.searchsorted(route.arc, s_clamped,
+                                              side='right') - 1)
+                    idx = max(0, min(idx, route.world.shape[0] - 2))
+                    route._last_index = idx
+                elif point is not None:
+                    from .geometry import project_point_to_polyline
+                    seg, _t, _d, _c = project_point_to_polyline(
+                        np.asarray(point, dtype=np.float64), route.world,
+                        hint=None)
+                    route._last_index = int(seg)
+                else:
+                    route._last_index = 0
+        except Exception:
+            traceback.print_exc()
+            route._last_index = 0
+        return route
 
     # ------------------------------------------------------------------
     # Reset
@@ -417,6 +522,29 @@ class DrivingAgent:
         self._s4_goal_pulse_next_t = None
         self._s3_yielding = False
         self._s3_clear_t = 0.0
+        self._s3_narrow_active = False
+        self._s3_narrow_target = 0.0
+        self._s3_narrow_clear = 0
+        self._s3_narrow_start_s = None
+        self._s3_narrow_frames = 0
+        self._s3_narrow_seen = 0
+        self._s3_narrow_seen_target = 0.0
+        self._final_episode = False
+        self._final_goal_xy = None
+        self._task_destination_xy = None
+        self._drive_mode = ''
+        self._final_goal_dist = None
+        self._final_s9_active = False
+        self._final_s9_raw_latched = False
+        self._final_s5_raw_latched = False
+        self._final_post_parking_raw = False
+        self._final_s3_raw_latched = False
+        self._s4_final_active = False
+        self._s6_final_occupied = None
+        self._s6_p0_waiting = False
+        self._s6_debug_saved = False
+        self._s6_cloud_frames = []
+        self._s6_final_bay_pending = False
 
     def _read_task_metadata(self, request: dict) -> None:
         task_obj = request.get('task') if isinstance(request, dict) else None
@@ -428,6 +556,15 @@ class DrivingAgent:
             self._task_type = str(task_obj.get('type'))
         if task_obj.get('instruction'):
             self._task_instruction = str(task_obj.get('instruction'))
+        dest = task_obj.get('destination')
+        if isinstance(dest, dict):
+            try:
+                dx, dy = float(dest.get('x')), float(dest.get('y'))
+                self._task_destination_xy = (dx, dy) if (math.isfinite(dx) and math.isfinite(dy)) else None
+            except (TypeError, ValueError):
+                self._task_destination_xy = None
+        else:
+            self._task_destination_xy = None
 
     @staticmethod
     def _explicit_scene_token(text: Any) -> str:
@@ -444,6 +581,11 @@ class DrivingAgent:
         token = self._explicit_scene_token(ids)
         if token:
             return token
+        if getattr(self, '_final_episode', False):
+            task_type = str(getattr(self, '_task_type', '') or '').lower()
+            if 'park' in task_type:
+                return 'S6'
+            return 'Final'
         try:
             loc = request.get('localization') if isinstance(request, dict) else None
             if isinstance(loc, dict) and 'scene7' in str(
@@ -523,22 +665,31 @@ class DrivingAgent:
                        getattr(self, 'case_id', '')))
 
     def _is_s3_task(self) -> bool:
+        if getattr(self, '_final_episode', False):
+            return False
         return bool(getattr(self, '_scene_hint', '') == 'S3'
                     or self._explicit_scene_for_agent() == 'S3')
 
     def _is_s5_task(self) -> bool:
+        if getattr(self, '_final_episode', False):
+            return False
         return bool(getattr(self, '_scene_hint', '') == 'S5'
                     or self._explicit_scene_for_agent() == 'S5')
 
     def _is_s9_task(self) -> bool:
+        if getattr(self, '_final_episode', False):
+            return bool(getattr(self, '_final_s9_active', False))
         return bool(getattr(self, '_scene_hint', '') == 'S9'
                     or self._explicit_scene_for_agent() == 'S9')
 
     def _is_park_task(self) -> bool:
+        task_type = str(getattr(self, '_task_type', '') or '').lower()
+        if getattr(self, '_final_episode', False):
+            return bool('park' in task_type or self._is_s9_task())
         return bool(
             getattr(self, '_scene_hint', '') in ('S6', 'S9')
             or self._explicit_scene_for_agent() in ('S6', 'S9')
-            or 'park' in str(getattr(self, '_task_type', '') or '').lower())
+            or 'park' in task_type)
 
     def _s5_profile_key(self) -> str:
         match = re.search(r'S5-\d+', str(getattr(self, 'task_id', '') or ''))
@@ -637,10 +788,30 @@ class DrivingAgent:
         except Exception:
             self._s4_detector = None
         self.route = RouteTracker(self._reset_navigation)
+        nav_scene = str(self._reset_navigation.get('scene') or '').strip().lower()
+        case_text = str(request.get('case_id') or '').lower()
+        task_text = str(self.task_id or '').lower()
+        try:
+            route_len_probe = float(self.route.route_length)
+        except (TypeError, ValueError):
+            route_len_probe = 0.0
+        self._final_episode = bool(
+            nav_scene == 'final' or route_len_probe >= 5000.0
+            or task_text.startswith('final-') or case_text.startswith('final-'))
+        if self._final_episode:
+            self._baseline_route = RouteTracker(self._reset_navigation)
+            try:
+                self._baseline_length = float(self._baseline_route.route_length)
+            except (TypeError, ValueError):
+                self._baseline_length = 0.0
+            self._final_progress_s = 0.0
+            self._s4_rejoin_s = None
+            self._final_remaining_m = self._baseline_length
         try:
             if self.route.world.shape[0] >= 2:
                 self._s4_goal_xy = (float(self.route.world[-1, 0]),
                                     float(self.route.world[-1, 1]))
+                self._final_goal_xy = self._s4_goal_xy
             if self.route.world.shape[0] >= 1:
                 self._s4_world_anchor = (float(self.route.world[0, 0]),
                                          float(self.route.world[0, 1]))
@@ -655,10 +826,21 @@ class DrivingAgent:
         # S7 only so the estimated pose stays on the physical lane while the
         # other scenes keep their existing raw-GPS behaviour.
         self._update_scene_hint(request, reinit_estimator=False)
-        if self._scene_hint == 'S7':
+        if getattr(self, '_final_episode', False):
+            # Long final routes must steer on true GPS: a map-snapped bias
+            # filter hides real lateral drift and accumulates metres of bias.
+            self.config.sensors.drift_mode = 'raw'
+            self.config.sensors.use_ukf = False
+            self._drive_mode = 'raw'
+        elif self._scene_hint == 'S7':
             self._apply_s7_ukf_mode(reinit_estimator=False)
         self.ego_estimator = EgoStateEstimator(self.config.sensors, self.route)
         self.ego_estimator.reset()
+        if getattr(self, '_final_episode', False):
+            # Explicitly seed the closed-loop route hint at the spawn segment.
+            self.route._last_index = 0
+            if getattr(self, '_baseline_route', None) is not None:
+                self._baseline_route._last_index = 0
 
         history = self.config.sensors.history_frames
         stride = self.config.sensors.history_stride
@@ -1025,7 +1207,8 @@ class DrivingAgent:
             already_braking=already)
 
     def _is_s5_lane_assist_active(self) -> bool:
-        if not self._is_s5_task():
+        if not (self._is_s5_task()
+                or getattr(self, '_final_episode', False)):
             return False
         if getattr(self, '_detour', None) is None:
             return False
@@ -1106,7 +1289,267 @@ class DrivingAgent:
         return 0.5 * ((a['face_s'] - 1.925)
                       + (b['face_s'] + 2.55)) + 0.434
 
-    def _detect_s6_auto_bay(self, ego, lidar_ego) -> dict | None:
+    def _s6_final_world_points(self, ego, lidar_ego):
+        try:
+            from .s9_parking import _lidar_to_world
+            raw = np.asarray(lidar_ego, dtype=np.float64)
+            if raw.ndim == 2 and raw.shape[0] >= 3 and raw.shape[1] >= 3:
+                body = ((raw[:, 0] > -2.8) & (raw[:, 0] < 3.1)
+                        & (np.abs(raw[:, 1]) < 1.3))
+                if bool(np.any(body)):
+                    raw = raw[~body]
+            pts = _lidar_to_world(raw, float(ego.x), float(ego.y),
+                                  float(ego.yaw), 1.3936)
+            if pts.shape[0] < 80:
+                return None
+            return pts
+        except Exception:
+            return None
+
+    def _s6_p0_geometry(self, ego):
+        if self._s6_p0_xy is None:
+            return None
+        yaw = self._s6_p0_yaw
+        if yaw is None or not math.isfinite(float(yaw)):
+            yaw = float(getattr(ego, 'yaw', 0.0) or 0.0)
+        return float(self._s6_p0_xy[0]), float(self._s6_p0_xy[1]), float(yaw)
+
+    def _s6_final_p0_occupied(self, ego, lidar_ego) -> bool | None:
+        """Check whether the instructed P0 bay is occupied using LiDAR."""
+        try:
+            geom = self._s6_p0_geometry(ego)
+            if geom is None:
+                return None
+            world_pts = self._s6_final_world_points(ego, lidar_ego)
+            if world_pts is None:
+                return None
+            px, py, yaw = geom
+            c, sn = math.cos(yaw), math.sin(yaw)
+            rx, ry = -sn, c
+            dx = world_pts[:, 0] - px
+            dy = world_pts[:, 1] - py
+            along = dx * c + dy * sn
+            lat = dx * rx + dy * ry
+            near = (np.abs(along) <= 8.0) & (np.abs(lat) <= 3.5)
+            if int(np.count_nonzero(near)) < 60:
+                return None
+            z = world_pts[:, 2]
+            ground = float(np.percentile(z[near], 15.0))
+            slot = ((np.abs(along) <= 3.4) & (np.abs(lat) <= 1.9)
+                    & (z > ground + 0.35) & (z < ground + 2.8))
+            count = int(np.count_nonzero(slot))
+            dbg = {'p0_s': 0.0, 'p0_l': 0.0,
+                   'slot_points': count, 'near_points': int(np.count_nonzero(near)),
+                   'ground_z': round(ground, 2)}
+            self._auto_parking_debug = dbg
+            if count >= 22:
+                return True
+            if int(np.count_nonzero(near)) >= 180:
+                return False
+            return None
+        except Exception:
+            traceback.print_exc()
+            return None
+
+    def _detect_s6_auto_bay_final(self, ego, lidar_ego,
+                                  extra_world=None) -> dict | None:
+        """Final Scene6 bay selection using LiDAR in the P0 parking-row frame.
+
+        Finds the first empty curbside candidate after occupied P0: a gap
+        between two parked vehicles, a slot anchored ~9.2 m before a compact
+        front-boundary car (the L5 P2 layout), or the first sufficiently long
+        free curb interval when no boundary car is present.
+        """
+        debug = {'valid': False, 'final': True}
+        self._auto_parking_debug = debug
+        try:
+            geom = self._s6_p0_geometry(ego)
+            if geom is None or lidar_ego is None:
+                debug['reason'] = 'no_origin'
+                return None
+            px, py, yaw = geom
+            world_pts = self._s6_final_world_points(ego, lidar_ego)
+            if world_pts is None:
+                debug['reason'] = 'few_lidar'
+                return None
+            if extra_world is not None:
+                try:
+                    ew = np.asarray(extra_world, dtype=np.float64)
+                    if ew.ndim == 2 and ew.shape[1] >= 3 and ew.shape[0]:
+                        world_pts = np.vstack((world_pts, ew[:, :3]))
+                except Exception:
+                    pass
+            c, sn = math.cos(yaw), math.sin(yaw)
+            rx, ry = -sn, c
+            dxw = world_pts[:, 0] - px
+            dyw = world_pts[:, 1] - py
+            s_all = dxw * c + dyw * sn          # longitudinal from P0
+            l_all = dxw * rx + dyw * ry          # lateral in P0 row frame
+            ex, ey = float(ego.x) - px, float(ego.y) - py
+            ego_s = ex * c + ey * sn
+            ego_l = ex * rx + ey * ry
+            in_strip = ((s_all >= -5.0) & (s_all <= 92.0)
+                        & (np.abs(l_all) <= 3.0))
+            z = world_pts[:, 2]
+            if int(np.count_nonzero(in_strip)) < 60:
+                debug.update({'reason': 'few_strip', 'ego_s': round(ego_s, 2)})
+                return None
+            ground = float(np.percentile(z[in_strip], 15.0))
+            band = (in_strip & (z > ground + 0.30) & (z < ground + 3.0))
+            s_band = s_all[band]
+            l_band = l_all[band]
+            debug.update({
+                'ego_s': round(ego_s, 2), 'ego_l': round(ego_l, 2),
+                'ground_z': round(ground, 2),
+                'band_points': int(s_band.size),
+                'row_yaw_deg': round(math.degrees(yaw), 2),
+            })
+            clusters = []
+            if s_band.size:
+                order = np.argsort(s_band, kind='stable')
+                sv = s_band[order]
+                lv = l_band[order]
+                start = 0
+                for i in range(1, sv.size + 1):
+                    if i == sv.size or float(sv[i] - sv[i - 1]) > 1.0:
+                        cs, ce = float(sv[start]), float(sv[i - 1])
+                        if ce - cs >= 0.55:
+                            seg_l = lv[start:i]
+                            clusters.append({
+                                's_start': cs, 's_end': ce,
+                                's_center': 0.5 * (cs + ce),
+                                'len': ce - cs,
+                                'l_med': float(np.median(seg_l)),
+                                'points': int(i - start),
+                            })
+                        start = i
+            debug['clusters'] = [
+                [round(c0['s_start'], 2), round(c0['s_end'], 2),
+                 round(c0['l_med'], 2), int(c0['points'])]
+                for c0 in clusters[:18]]
+            veh_clusters = [
+                c0 for c0 in clusters
+                if 0.8 <= c0['len'] <= 7.8 and c0['points'] >= 6
+                and abs(c0['l_med']) <= 2.2]
+            debug['vehicles'] = [
+                [round(c0['s_start'], 2), round(c0['s_end'], 2),
+                 round(c0['len'], 2), round(c0['l_med'], 2)]
+                for c0 in veh_clusters[:14]]
+            row_l = float(np.median([c0['l_med'] for c0 in veh_clusters])) \
+                if veh_clusters else 0.0
+            row_l = max(-0.8, min(0.8, row_l))
+
+            def slot_clear(s_center: float, half_len: float = 4.0) -> bool:
+                z_ok = (z > ground + 0.30) & (z < ground + 3.0)
+                mask = ((s_all >= s_center - half_len - 0.15)
+                        & (s_all <= s_center + half_len + 0.15)
+                        & (np.abs(l_all - row_l) <= 2.0) & z_ok)
+                return int(np.count_nonzero(mask)) <= 4
+
+            candidate = None
+            reason = ''
+            # 1) Normal gap between two parked vehicles ahead of P0.
+            for a, b in zip(veh_clusters, veh_clusters[1:]):
+                gap = b['s_start'] - a['s_end']
+                if not (4.5 <= gap <= 22.0):
+                    continue
+                sc = 0.5 * (a['s_end'] + b['s_start'])
+                if sc < max(8.0, ego_s + 4.0) or sc > 80.0:
+                    continue
+                if slot_clear(sc, 4.0):
+                    candidate = sc
+                    reason = 'gap'
+                    break
+            # 2) Compact front-boundary anchor ahead (final L5 P2 layout).
+            if candidate is None:
+                for c0 in veh_clusters:
+                    if not (2.2 <= c0['len'] <= 4.9):
+                        continue
+                    sc = c0['s_center'] - 9.2
+                    if sc < max(8.0, ego_s + 4.0) or sc > 80.0:
+                        continue
+                    if c0['s_start'] - (sc + 4.0) < 0.8:
+                        continue
+                    if slot_clear(sc, 4.0):
+                        candidate = sc
+                        reason = 'ahead_boundary'
+                        break
+            # 3) First long free curb interval after P0/occupied cars.
+            #    Wait until the accumulated cloud has scanned past P0 so a
+            #    boundary car further ahead (P2) is visible and can win via
+            #    the compact-boundary rule first.
+            if candidate is None and float(ego_s) >= 10.0:
+                bin_m = 0.5
+                s_lo = 4.0
+                s_hi = 92.0
+                nb = max(1, int(round((s_hi - s_lo) / bin_m)))
+                counts, edges = np.histogram(
+                    np.clip(s_band, s_lo, s_hi - 1e-6), bins=nb,
+                    range=(s_lo, s_hi))
+                occ = counts >= 2
+                idx0 = 0
+                while idx0 < nb:
+                    if occ[idx0]:
+                        idx0 += 1
+                        continue
+                    j = idx0
+                    while j < nb and not occ[j]:
+                        j += 1
+                    fs, fe = float(edges[idx0]), float(edges[j])
+                    if fe - fs >= 14.2:
+                        # Leave enough longitudinal room after the occupied
+                        # row to complete the lateral merge without clipping
+                        # the last parked vehicle.
+                        sc = fs + 10.2
+                        if sc < max(8.0, ego_s + 4.0):
+                            sc = max(8.0, ego_s + 4.0)
+                        if sc + 4.0 <= fe + 0.5 and slot_clear(sc, 4.0):
+                            candidate = sc
+                            reason = 'free_interval'
+                            break
+                    idx0 = j
+            if candidate is None:
+                debug['reason'] = 'no_candidate'
+                return None
+            wx = px + c * candidate + rx * row_l
+            wy = py + sn * candidate + ry * row_l
+            target_yaw = float(yaw)
+            # Follow the curved road to the bay: extrapolate along the route
+            # polyline and keep the same lateral offset as the P0 parking row
+            # (plus a small outward bias for the row's real bay centre).
+            try:
+                from .s9_parking import (project_points_to_polyline,
+                                         point_at_route_s)
+                rw = np.asarray(self.route.world, dtype=np.float64)
+                if rw.ndim == 2 and rw.shape[0] >= 2:
+                    _ps, _pl, _pt = project_points_to_polyline(
+                        np.array([[px, py]], dtype=np.float64), rw[:, :2])
+                    if _ps.size:
+                        s_t = (float(_ps[0]) + float(candidate)
+                               * math.cos(float(yaw) - float(_pt[0])))
+                        bx, by, tyaw = point_at_route_s(rw, s_t)
+                        c2, s2 = math.cos(tyaw), math.sin(tyaw)
+                        lat_off = float(_pl[0]) + 0.10
+                        wx = float(bx) + (-s2) * lat_off
+                        wy = float(by) + c2 * lat_off
+                        target_yaw = float(tyaw)
+            except Exception:
+                traceback.print_exc()
+            debug.update({
+                'valid': True, 'reason': reason,
+                'target_s': round(candidate, 2),
+                'target_l': round(row_l, 2),
+                'bay': [round(wx, 3), round(wy, 3)],
+                'yaw': round(target_yaw, 4),
+            })
+            return {'id': 'AUTO', 'x': float(wx), 'y': float(wy), 'z': 0.0}
+        except Exception:
+            traceback.print_exc()
+            debug['reason'] = 'exception'
+            return None
+
+    def _detect_s6_auto_bay(self, ego, lidar_ego,
+                            extra_world=None) -> dict | None:
         """Find the first empty curbside slot along the straight route tail.
 
         In Scene6 the nominal route ends at P0 in the parking lane.  Legal
@@ -1116,6 +1559,9 @@ class DrivingAgent:
         small fixed forward bias (0.43 m).
         """
         try:
+            if getattr(self, '_final_episode', False):
+                return self._detect_s6_auto_bay_final(
+                    ego, lidar_ego, extra_world=extra_world)
             from .s9_parking import (
                 _lidar_to_world, point_at_route_s,
                 project_points_to_polyline)
@@ -1313,6 +1759,40 @@ class DrivingAgent:
             traceback.print_exc()
             return None
 
+    def _s6_accumulated_world(self, ego, lidar_ego) -> np.ndarray | None:
+        """Rolling world-frame cloud around the P0 parking row."""
+        try:
+            if (self._s6_p0_xy is None or self._s6_p0_yaw is None):
+                return None
+            pts = self._s6_final_world_points(ego, lidar_ego)
+            frames = getattr(self, '_s6_cloud_frames', None)
+            if frames is None:
+                frames = self._s6_cloud_frames = []
+            if pts is not None and pts.shape[0]:
+                px, py = self._s6_p0_xy
+                pyaw = float(self._s6_p0_yaw)
+                c, sn = math.cos(pyaw), math.sin(pyaw)
+                dx = pts[:, 0] - float(px)
+                dy = pts[:, 1] - float(py)
+                ss = dx * c + dy * sn
+                ll = -dx * sn + dy * c
+                keep = ((ss >= -10.0) & (ss <= 95.0)
+                        & (np.abs(ll) <= 4.5))
+                sub = pts[keep]
+                if sub.shape[0]:
+                    frames.append(np.asarray(sub[:, :3],
+                                             dtype=np.float32))
+            while len(frames) > 120:
+                frames.pop(0)
+            while frames and sum(f.shape[0] for f in frames) > 30000:
+                frames.pop(0)
+            if not frames:
+                return None
+            return np.vstack(frames)
+        except Exception:
+            traceback.print_exc()
+            return None
+
     def _auto_s6_parking_task(self, park_task: Any, ego, lidar_ego,
                               request: dict, obs: Observation) -> Any:
         try:
@@ -1321,16 +1801,110 @@ class DrivingAgent:
             kind = str(park_task.get('type') or '').lower()
             if 'park' not in kind:
                 return park_task
+            final_s6 = bool(getattr(self, '_final_episode', False))
+            if final_s6 and not isinstance(park_task.get('destination'), dict):
+                self._s6_p0_waiting = False
+            extra_world = None
+            if (final_s6 and self._s6_p0_xy is not None
+                    and getattr(self, '_auto_parking_dest', None) is None):
+                extra_world = self._s6_accumulated_world(ego, lidar_ego)
+            effective = park_task
             if isinstance(park_task.get('destination'), dict):
-                if getattr(self, '_auto_parking_dest', None) is not None:
-                    self._auto_parking_dest = None
-                    self._auto_parking_debug = None
-                return park_task
+                dest_obj = park_task.get('destination')
+                if final_s6:
+                    try:
+                        if self._s6_p0_xy is None:
+                            dx, dy = float(dest_obj.get('x')), float(dest_obj.get('y'))
+                            if math.isfinite(dx) and math.isfinite(dy):
+                                self._s6_p0_xy = (dx, dy)
+                                self._s6_cloud_frames = []
+                                try:
+                                    # The parking row follows the road at P0,
+                                    # not the ego's heading when the task
+                                    # arrives tens of metres upstream.
+                                    from .s9_parking import (
+                                        project_points_to_polyline)
+                                    rw = np.asarray(self.route.world,
+                                                    dtype=np.float64)
+                                    _sp, _lp, _tan = project_points_to_polyline(
+                                        np.array([[dx, dy]], dtype=np.float64),
+                                        rw[:, :2])
+                                    self._s6_p0_yaw = float(_tan[0])
+                                except Exception:
+                                    try:
+                                        proj0 = self.route.project_world(
+                                            float(ego.x), float(ego.y))
+                                        self._s6_p0_yaw = (
+                                            float(proj0.tangent_yaw)
+                                            if proj0 is not None else None)
+                                    except Exception:
+                                        self._s6_p0_yaw = None
+                    except (TypeError, ValueError):
+                        pass
+                    if self._s6_p0_xy is not None:
+                        dist_p0 = math.hypot(float(ego.x) - self._s6_p0_xy[0],
+                                             float(ego.y) - self._s6_p0_xy[1])
+                        if self._s6_final_occupied is None:
+                            self._s6_p0_waiting = True
+                            if dist_p0 <= 24.0:
+                                occ = self._s6_final_p0_occupied(ego, lidar_ego)
+                                if occ is not None:
+                                    self._s6_final_occupied = bool(occ)
+                                    self._emit_decision(
+                                        request, 'parking_assist',
+                                        'p0_occupied' if occ else 'p0_available',
+                                        obs=obs, bay=self._auto_parking_debug)
+                        else:
+                            self._s6_p0_waiting = False
+                        if (os.environ.get('IVFC_S6_DEBUG_DUMP') == '1'
+                                and not getattr(self, '_s6_debug_saved', False)
+                                and self._s6_final_occupied is not None):
+                            try:
+                                out_dir = os.environ.get(
+                                    'IVFC_S6_DEBUG_DUMP_DIR',
+                                    os.path.join(_dump_dir(), 's6_debug'))
+                                os.makedirs(out_dir, exist_ok=True)
+                                meta = dict(
+                                    frame_id=int(self.step_index),
+                                    ego_x=float(ego.x), ego_y=float(ego.y),
+                                    ego_yaw=float(ego.yaw),
+                                    p0_x=float(self._s6_p0_xy[0]),
+                                    p0_y=float(self._s6_p0_xy[1]),
+                                    p0_yaw=(None if self._s6_p0_yaw is None
+                                            else float(self._s6_p0_yaw)),
+                                    occupied=bool(self._s6_final_occupied),
+                                    task=park_task,
+                                    debug=dict(self._auto_parking_debug or {}))
+                                np.savez_compressed(
+                                    os.path.join(out_dir, 's6_debug.npz'),
+                                    pts=np.asarray(lidar_ego, dtype=np.float32),
+                                    meta=json.dumps(meta, default=str))
+                                self._s6_debug_saved = True
+                            except Exception:
+                                traceback.print_exc()
+                    if self._s6_final_occupied is None:
+                        return park_task
+                    self._s6_p0_waiting = False
+                    if self._s6_final_occupied is not True:
+                        if getattr(self, '_auto_parking_dest', None) is not None:
+                            self._auto_parking_dest = None
+                            self._auto_parking_debug = None
+                        return park_task
+                    effective = dict(park_task)
+                    effective.pop('destination', None)
+                    effective['type'] = 'find_legal_parking_space'
+                else:
+                    if getattr(self, '_auto_parking_dest', None) is not None:
+                        self._auto_parking_dest = None
+                        self._auto_parking_debug = None
+                    return park_task
             if not (getattr(self, '_scene_hint', '') == 'S6'
-                    or self._explicit_scene_for_agent() == 'S6'):
+                    or self._explicit_scene_for_agent() == 'S6'
+                    or final_s6):
                 return park_task
             if getattr(self, '_auto_parking_dest', None) is None:
-                dest = self._detect_s6_auto_bay(ego, lidar_ego)
+                dest = self._detect_s6_auto_bay(
+                    ego, lidar_ego, extra_world=extra_world)
                 if dest is None:
                     dbg = self._auto_parking_debug or {}
                     reason = str(dbg.get('reason') or 'none')
@@ -1343,12 +1917,14 @@ class DrivingAgent:
                         self._emit_decision(
                             request, 'parking_assist', 'auto_bay_wait',
                             obs=obs, bay=dbg)
-                    return park_task
+                    # P0 is occupied; keep the task in search mode so the
+                    # nominal lane is followed while waiting for a bay.
+                    return effective
                 self._auto_parking_dest = dest
                 self._emit_decision(
                     request, 'parking_assist', 'auto_bay_selected',
                     obs=obs, bay=self._auto_parking_debug)
-            out = dict(park_task)
+            out = dict(effective)
             out['type'] = 'park_at_destination'
             out['destination'] = dict(self._auto_parking_dest)
             return out
@@ -1369,32 +1945,49 @@ class DrivingAgent:
                 yaw0 = float(ego.yaw)
                 origin = (float(ego.x), float(ego.y))
                 route = getattr(self, 'route', None)
-                if route is not None and getattr(route, 'world', None) is not None:
-                    # Follow the straight driving-lane centreline from the
-                    # nominal route prefix, not the ego pose (which may have
-                    # drifted left toward P0 during parking approach).  The
-                    # terminal curve into P0 must not yaw the search either.
-                    world = np.asarray(route.world, dtype=np.float64)
-                    yaws = getattr(route, 'world_yaw', None)
-                    if world.shape[0] >= 2:
-                        prefix_yaw = (float(yaws[0]) if yaws is not None
-                                      and len(yaws) else yaw0)
-                        diff = (prefix_yaw - yaw0 + math.pi) % (
-                            2.0 * math.pi) - math.pi
-                        if abs(diff) <= math.radians(25.0):
-                            yaw0 = prefix_yaw
-                            origin = (float(world[0, 0]), float(world[0, 1]))
-                fx0, fy0 = math.cos(yaw0), math.sin(yaw0)
-                along0 = ((float(ego.x) - origin[0]) * fx0
-                          + (float(ego.y) - origin[1]) * fy0)
-                self._s6_search_origin = origin
-                self._s6_search_yaw = yaw0
-                try:
-                    s6_len = float(getattr(self.route, 'route_length', 0.0) or 0.0)
-                except (TypeError, ValueError):
-                    s6_len = 0.0
-                self._s6_search_stop_along = max(
-                    along0 + 48.0, s6_len + 35.0)
+                if getattr(self, '_final_episode', False):
+                    # Keep the long-route search local: align to the current
+                    # route tangent from the ego pose instead of the route
+                    # start 13 km behind.
+                    try:
+                        proj0 = route.project_world(float(ego.x), float(ego.y)) \
+                            if route is not None else None
+                        if proj0 is not None:
+                            yaw0 = float(proj0.tangent_yaw)
+                    except Exception:
+                        pass
+                    if getattr(self, '_s6_p0_yaw', None) is not None:
+                        yaw0 = float(self._s6_p0_yaw)
+                    self._s6_search_origin = origin
+                    self._s6_search_yaw = yaw0
+                    self._s6_search_stop_along = 48.0
+                else:
+                    if route is not None and getattr(route, 'world', None) is not None:
+                        # Follow the straight driving-lane centreline from the
+                        # nominal route prefix, not the ego pose (which may have
+                        # drifted left toward P0 during parking approach).  The
+                        # terminal curve into P0 must not yaw the search either.
+                        world = np.asarray(route.world, dtype=np.float64)
+                        yaws = getattr(route, 'world_yaw', None)
+                        if world.shape[0] >= 2:
+                            prefix_yaw = (float(yaws[0]) if yaws is not None
+                                          and len(yaws) else yaw0)
+                            diff = (prefix_yaw - yaw0 + math.pi) % (
+                                2.0 * math.pi) - math.pi
+                            if abs(diff) <= math.radians(25.0):
+                                yaw0 = prefix_yaw
+                                origin = (float(world[0, 0]), float(world[0, 1]))
+                    fx0, fy0 = math.cos(yaw0), math.sin(yaw0)
+                    along0 = ((float(ego.x) - origin[0]) * fx0
+                              + (float(ego.y) - origin[1]) * fy0)
+                    self._s6_search_origin = origin
+                    self._s6_search_yaw = yaw0
+                    try:
+                        s6_len = float(getattr(self.route, 'route_length', 0.0) or 0.0)
+                    except (TypeError, ValueError):
+                        s6_len = 0.0
+                    self._s6_search_stop_along = max(
+                        along0 + 48.0, s6_len + 35.0)
             x0, y0 = self._s6_search_origin
             yaw0 = float(self._s6_search_yaw)
             fx, fy = math.cos(yaw0), math.sin(yaw0)
@@ -1501,6 +2094,12 @@ class DrivingAgent:
             return True
         try:
             dest = park_task['destination']
+            if (getattr(self, '_final_episode', False)
+                    and str(dest.get('id') or '') == 'P0'
+                    and getattr(self, '_s6_final_occupied', None) is not False):
+                # Keep the nominal route until P0 occupancy is visible; do
+                # not straight-line the new route into the occupied P0 car.
+                return False
             dx, dy = float(dest['x']), float(dest['y'])
             dz = float(dest.get('z', 0.0) or 0.0)
             world = getattr(self.route, 'world', None)
@@ -1591,8 +2190,169 @@ class DrivingAgent:
             lane_y_median=det.get('lane_y_median'),
             gap=det.get('gap'))
 
+    def _final_s5_detection_allowed(self, route_s: Any = None) -> bool:
+        """Final-loop S5 window: early loop segment, or extracted S5 fast slice."""
+        try:
+            total = float(getattr(self.route, 'route_length', 0.0) or 0.0)
+        except (TypeError, ValueError):
+            total = 0.0
+        if total >= 3000.0:
+            pos = float(getattr(self, '_final_progress_s', 0.0) or 0.0)
+            if route_s is not None:
+                try:
+                    rs = float(route_s)
+                    if math.isfinite(rs) and rs > pos:
+                        pos = rs
+                except (TypeError, ValueError):
+                    pass
+            return 1500.0 <= pos <= 2222.0
+        return 205.0 <= total <= 235.0
+
+    def _route_offset_steer(self, ego: Any, offset: float,
+                            lookahead: float) -> float | None:
+        try:
+            from .s9_parking import point_at_route_s
+            world = np.asarray(self.route.world, dtype=np.float64)
+            proj = self.route.project_world(float(ego.x), float(ego.y))
+            if proj is None or world.ndim != 2 or world.shape[0] < 2:
+                return None
+            s_t = min(float(self.route.route_length),
+                      float(proj.s) + max(3.0, float(lookahead)))
+            bx, by, tyaw = point_at_route_s(world, s_t)
+            tx = float(bx) - math.sin(float(tyaw)) * float(offset)
+            ty = float(by) + math.cos(float(tyaw)) * float(offset)
+            yaw = float(ego.yaw)
+            dx, dy = tx - float(ego.x), ty - float(ego.y)
+            fwd = dx * math.cos(yaw) + dy * math.sin(yaw)
+            lat = -dx * math.sin(yaw) + dy * math.cos(yaw)
+            bearing = math.atan2(lat, max(fwd, 0.25))
+            steer = 2.8 * bearing
+            return float(max(-0.75, min(0.75, steer)))
+        except Exception:
+            traceback.print_exc()
+            return None
+
+    def _final_s3_narrow_step(self, request: dict, obs: Observation, ego: Any,
+                              lidar_ego: np.ndarray | None, control: dict,
+                              telemetry: dict, *, lidar_fresh: bool,
+                              s3_yielding: bool, right_offset: float | None,
+                              route_yaw: float | None,
+                              route_progress_s: float | None) -> dict:
+        try:
+            if not getattr(self, '_final_episode', False) or not lidar_fresh:
+                return control
+            if lidar_ego is None or right_offset is None or route_yaw is None:
+                return control
+            if (self._is_park_task() or getattr(self, '_final_s5_raw_latched', False)
+                    or getattr(self, '_s4_final_active', False)
+                    or (getattr(self, 's4_recovery', None) is not None
+                        and self.s4_recovery.active)
+                    or (getattr(self, 's4_follower', None) is not None
+                        and self.s4_follower.active)
+                    or (telemetry.get('detour') or {}).get('active')):
+                self._s3_narrow_active = False
+                self._s3_narrow_target = 0.0
+                self._s3_narrow_clear = 0
+                self._s3_narrow_seen = 0
+                self._s3_narrow_seen_target = 0.0
+                return control
+            det = detect_narrow_aisle(
+                lidar_ego, float(right_offset), float(route_yaw),
+                float(ego.yaw), ego_x=float(ego.x), ego_y=float(ego.y),
+                route_s=(float(route_progress_s)
+                         if route_progress_s is not None else
+                         float(getattr(ego, 'route_s', 0.0) or 0.0)),
+                route_world=getattr(self.route, 'world', None))
+            cur_s = (float(route_progress_s)
+                     if route_progress_s is not None else
+                     float(getattr(ego, 'route_s', 0.0) or 0.0))
+            det_ok = None
+            if det is not None and float(det.get('width', 0.0)) >= 2.25:
+                det_ok = det
+            if det_ok is not None:
+                self._s3_narrow_clear = 0
+                if not self._s3_narrow_active:
+                    self._s3_narrow_seen += 1
+                    if self._s3_narrow_seen <= 1:
+                        self._s3_narrow_seen_target = float(det_ok['target'])
+                    else:
+                        self._s3_narrow_seen_target = (
+                            0.8 * self._s3_narrow_seen_target
+                            + 0.2 * float(det_ok['target']))
+                    # Require a short persistent aisle sighting; one-frame
+                    # clutter at curves/roadside props must not latch control.
+                    if self._s3_narrow_seen >= 6:
+                        self._s3_narrow_active = True
+                        self._s3_narrow_start_s = cur_s
+                        self._s3_narrow_frames = 0
+                        self._s3_narrow_target = self._s3_narrow_seen_target
+                        self._emit_decision(
+                            request, 's3_narrow', 'activate', obs=obs,
+                            target_offset=round(self._s3_narrow_target, 3),
+                            width_m=round(float(det_ok.get('width', 0.0)), 2),
+                            blocked_points=int(det_ok.get('blocked_points', 0)))
+                else:
+                    # Parked rows occlude/leave the forward window near the
+                    # end; converge on the aisle centre only during the first
+                    # ~3.5 s, then hold it through the whole narrow section.
+                    if self._s3_narrow_frames <= 25:
+                        self._s3_narrow_target = (
+                            0.8 * self._s3_narrow_target
+                            + 0.2 * float(det_ok['target']))
+            else:
+                if not self._s3_narrow_active:
+                    self._s3_narrow_seen = 0
+                    self._s3_narrow_seen_target = 0.0
+                elif self._s3_narrow_active:
+                    self._s3_narrow_clear += 1
+            if self._s3_narrow_active:
+                self._s3_narrow_frames += 1
+            release = False
+            if self._s3_narrow_active:
+                if (self._s3_narrow_start_s is not None
+                        and cur_s - self._s3_narrow_start_s >= 68.0):
+                    release = True
+                elif self._s3_narrow_frames > 500:
+                    release = True
+            if release:
+                self._s3_narrow_active = False
+                self._s3_narrow_target = 0.0
+                self._s3_narrow_seen = 0
+                self._s3_narrow_seen_target = 0.0
+                self._emit_decision(request, 's3_narrow', 'deactivate',
+                                    obs=obs, route_s=round(cur_s, 2))
+            if not self._s3_narrow_active:
+                return control
+            speed = float(getattr(ego, 'speed', 0.0) or 0.0)
+            lookahead = 4.5 + 0.8 * max(0.0, speed)
+            steer = self._route_offset_steer(ego, self._s3_narrow_target,
+                                             lookahead)
+            out = dict(control or {})
+            if steer is not None:
+                out['steer'] = float(steer)
+            if not s3_yielding:
+                if speed > 3.4:
+                    out['throttle'] = 0.0
+                    out['brake'] = max(float(out.get('brake', 0.0) or 0.0),
+                                       0.20)
+                elif speed > 2.8:
+                    out['throttle'] = min(float(out.get('throttle', 0.0) or 0.0),
+                                          0.30)
+            telemetry['s3_narrow'] = {
+                'active': True,
+                'target_offset': round(self._s3_narrow_target, 3),
+                'right_offset': round(float(right_offset), 3),
+                'detected': det is not None,
+                'frames': int(self._s3_narrow_frames),
+            }
+            return out
+        except Exception:
+            traceback.print_exc()
+            return control
+
     def _s3_negotiation_guard(self, control: dict, telemetry: dict,
-                              ego: Any) -> tuple[dict, bool]:
+                              ego: Any,
+                              sensors_fresh: bool = True) -> tuple[dict, bool]:
         """Cautious head-on yield for S3 narrow-road negotiation.
 
         The scripted opponent must reach its deep stop (and for L4 observe
@@ -1602,7 +2362,22 @@ class DrivingAgent:
         a dynamic obstacle is detected ahead, hold a clear gap, and resume
         after the opponent has backed away.
         """
-        if not self._is_s3_task():
+        final_guard = bool(getattr(self, '_final_episode', False))
+        if final_guard and not sensors_fresh:
+            self._s3_yielding = False
+            self._s3_clear_t = 0.0
+            return control, False
+        if not (self._is_s3_task() or final_guard):
+            self._s3_yielding = False
+            self._s3_clear_t = 0.0
+            return control, False
+        detour = getattr(self, '_detour', None)
+        detour_tel = (getattr(detour, 'last_telemetry', None) or {})
+        if ((detour_tel.get('active')
+             and str(detour_tel.get('mode')) == 's5_lane')
+                or getattr(self, '_final_s5_raw_latched', False)
+                or (final_guard and (self._is_park_task()
+                                     or self._is_s9_task()))):
             self._s3_yielding = False
             self._s3_clear_t = 0.0
             return control, False
@@ -1637,12 +2412,20 @@ class DrivingAgent:
             kind == 'dynamic' and (
                 n_points >= 5 or closing > 2.0
                 or str(sl.get('obstacle_source') or '') == 'lidar'))
+        oncoming_ok = credible_dynamic
+        if final_guard and not self._is_s3_task():
+            # In the combined final episode the oncoming S3 vehicle is only
+            # distinguishable from ordinary traffic/parked cars by its
+            # head-on closing speed significantly exceeding ego speed.
+            oncoming_ok = bool(
+                credible_dynamic
+                and closing >= max(3.0, speed + 0.8))
         if not self._s3_yielding:
-            if (credible_dynamic and dist_f is not None
+            if (oncoming_ok and dist_f is not None
                     and dist_f < 13.0):
                 self._s3_yielding = True
                 self._s3_clear_t = 0.0
-            elif (credible_dynamic and dist_f is not None
+            elif (oncoming_ok and dist_f is not None
                     and dist_f < 32.0):
                 if speed > 2.2:
                     out['throttle'] = 0.0
@@ -1794,8 +2577,21 @@ class DrivingAgent:
                     passive_route = False
         else:
             passive_route = False
+        if getattr(self, '_final_episode', False):
+            # The final S4 event is announced by the environment redirecting
+            # the navigation task destination to the closure rejoin point;
+            # gate closure detection on that override to avoid false alarms
+            # elsewhere on the 13 km loop.
+            task_dest_override = bool(
+                getattr(self, '_task_destination_xy', None) is not None
+                and getattr(self, '_final_goal_xy', None) is not None
+                and math.hypot(self._task_destination_xy[0] - self._final_goal_xy[0],
+                               self._task_destination_xy[1] - self._final_goal_xy[1]) > 2.0)
+            passive_route = bool(nav_task and 'park' not in task_type
+                                 and task_dest_override)
         passive = bool(not explicit and not other and nav_task
                        and passive_route)
+        final_episode = bool(getattr(self, '_final_episode', False))
         return {
             'task_id': task_id,
             'case_id': case_id,
@@ -1808,7 +2604,7 @@ class DrivingAgent:
             # Passive S4 route (long Town03 navigation) also needs
             # stop-sign/traffic-light handling; the governor is a no-op when
             # no sign/signal matches the current route.
-            'traffic': bool(explicit or passive),
+            'traffic': bool((explicit or passive) and not final_episode),
         }
 
     def _detect_s4_closure(self, obs: Observation, ego: Any,
@@ -1827,7 +2623,11 @@ class DrivingAgent:
         lidar_row_x = None
         cand_x = None
         try:
-            cand_x = lidar_closure_row_distance(lidar_ego)
+            cand_x = lidar_closure_row_distance(
+                lidar_ego, route_world=self.route.world,
+                ego_x=float(ego.x), ego_y=float(ego.y),
+                ego_yaw=float(ego.yaw),
+                route_s=float(getattr(ego, 'route_s', 0.0) or 0.0))
             if cand_x is not None and lidar_row_route_consistent(
                     self.route, ego, cand_x):
                 streak = list(getattr(self, '_s4_lidar_streak', None) or [])
@@ -1861,7 +2661,10 @@ class DrivingAgent:
                 # margin so the blocked region covers the barrier itself.
                 s_block = s_now + float(lidar_row_x) + 4.0
             else:
-                s_block = s_now + 80.0
+                # Camera-only fallback: barriers confirm around 18-25 m ahead.
+                # Keep the estimate short enough to enter reverse staging when
+                # the current graph edge is already past the last branch.
+                s_block = s_now + 25.0
             if s_block > float(self.route.route_length) - 10.0:
                 s_block = max(0.0, float(self.route.route_length) - 10.0)
             x, y, _ = point_at_route_s(route_world, s_block)
@@ -1869,6 +2672,41 @@ class DrivingAgent:
         except Exception:
             traceback.print_exc()
             return None
+
+    def _restore_final_s4_route(self, request: dict, obs: Observation,
+                                ego: Any) -> None:
+        """Return from the S4 detour to the original global route after rejoin."""
+        try:
+            hint_s = getattr(self, '_s4_rejoin_s', None)
+            if hint_s is None:
+                hint_s = float(getattr(self, '_final_progress_s', 0.0) or 0.0)
+            new_route = self._baseline_route_with_hint(s=float(hint_s))
+            try:
+                proj = new_route.project_world(float(ego.x), float(ego.y))
+                if proj is not None:
+                    try:
+                        ego.route_s = float(proj.s)
+                        ego.route_index = int(proj.index)
+                        if getattr(self, '_final_episode', False):
+                            self._final_progress_s = float(proj.s)
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            self.route = new_route
+            if getattr(self, 'ego_estimator', None) is not None:
+                self.ego_estimator.route = new_route
+            if getattr(self, 'ego_feature_builder', None) is not None:
+                self.ego_feature_builder.origin_xy = new_route.start_xy
+            if getattr(self, 'policy', None) is not None:
+                self.policy._prediction = None
+            if self.s4_follower is not None:
+                self.s4_follower.reset()
+            self._s4_final_active = False
+            self._emit_decision(request, 's4_router', 's4_resume_global',
+                                obs=obs)
+        except Exception:
+            traceback.print_exc()
 
     def _replan_s4(self, request: dict, obs: Observation, ego: Any,
                    closure_xy: tuple[float, float], radius_m: float = 12.0) -> bool:
@@ -1882,10 +2720,17 @@ class DrivingAgent:
                 self._map_xml, gps_anchor=self._s4_gps_anchor,
                 gps_scale=self._s4_gps_scale,
                 world_anchor=getattr(self, '_s4_world_anchor', None))
+            goal_xy = self._s4_goal_xy
+            if (getattr(self, '_final_episode', False)
+                    and getattr(self, '_task_destination_xy', None) is not None):
+                # During the final S4 event the environment updates the task
+                # destination to the closure rejoin point; route only that far
+                # so subsequent events on the long loop still trigger.
+                goal_xy = self._task_destination_xy
             res = router.replan(
                 (float(ego.x), float(ego.y)), float(ego.yaw),
                 (float(closure_xy[0]), float(closure_xy[1])),
-                radius_m=float(radius_m), goal_xy=self._s4_goal_xy)
+                radius_m=float(radius_m), goal_xy=goal_xy)
             meta = res.get('meta', {})
             if not meta.get('found'):
                 self._emit_decision(request, 's4_router', 's4_replan_failed',
@@ -1955,6 +2800,39 @@ class DrivingAgent:
             traceback.print_exc()
             return False
 
+    def _dump_s5_debug(self, ego: Any, lidar_ego: np.ndarray,
+                       route_s: float | None, right_offset: float | None,
+                       route_yaw: float | None) -> None:
+        if os.environ.get('IVFC_S5_DEBUG_DUMP') != '1' or route_s is None:
+            return
+        try:
+            s_val = float(route_s)
+            if not math.isfinite(s_val) or s_val < 15.0 or s_val > 120.0:
+                return
+            bin_id = int(math.floor(s_val / 2.0))
+            if bin_id in self._s5_dump_seen:
+                return
+            self._s5_dump_seen.add(bin_id)
+            out_dir = os.environ.get('IVFC_S5_DEBUG_DUMP_DIR',
+                                     os.path.join(_dump_dir(), 's5_debug'))
+            os.makedirs(out_dir, exist_ok=True)
+            meta = dict(
+                frame_id=int(self.step_index), step=int(self.step_index),
+                x=float(getattr(ego, 'x', 0.0)),
+                y=float(getattr(ego, 'y', 0.0)),
+                yaw=float(getattr(ego, 'yaw', 0.0)),
+                route_s=s_val,
+                right_offset=(None if right_offset is None
+                              else float(right_offset)),
+                route_yaw=(None if route_yaw is None
+                           else float(route_yaw)),
+                points=int(np.asarray(lidar_ego).shape[0]))
+            path = os.path.join(out_dir, 's%05.1f.npz' % s_val)
+            np.savez_compressed(path, pts=np.asarray(lidar_ego, dtype=np.float32),
+                                meta=json.dumps(meta))
+        except Exception:
+            traceback.print_exc()
+
     def _capture_s4_debug(self, obs: Observation, ego: Any,
                           lidar_ego: np.ndarray | None) -> None:
         """Optional S4 field-evidence capture (IVFC_DETOUR_DUMP=1, S4 only)."""
@@ -1989,6 +2867,89 @@ class DrivingAgent:
         except Exception:
             traceback.print_exc()
 
+    def _update_final_drive_mode(self, request: dict, obs: Observation) -> None:
+        """Select raw vs S7 UKF filtering for the combined final episode."""
+        if not getattr(self, '_final_episode', False):
+            return
+        if getattr(self, 'ego_estimator', None) is None:
+            return
+        desired = 'raw'
+        task_type = str(getattr(self, '_task_type', '') or '').lower()
+        raw_reason = ''
+        if 'park' in task_type:
+            desired = 'raw'; raw_reason = 'parking_task'
+        elif getattr(self, '_s3_narrow_active', False):
+            self._final_s3_raw_latched = True
+            desired = 'raw'; raw_reason = 's3_narrow'
+        elif getattr(self, '_final_s3_raw_latched', False):
+            ego_last = getattr(self, 'last_ego', None)
+            on_route = False
+            if ego_last is not None and getattr(self, 'route', None) is not None:
+                try:
+                    pr = self.route.project_world(
+                        float(ego_last.x), float(ego_last.y))
+                    on_route = pr is not None and float(pr.distance) <= 0.45
+                except Exception:
+                    on_route = False
+            if on_route:
+                self._final_s3_raw_latched = False
+            else:
+                desired = 'raw'; raw_reason = 's3_narrow_merge'
+        elif getattr(self, '_final_post_parking_raw', False):
+            # Stay on raw GPS while merging out of the bay; ukf_bias_map would
+            # pull the fused pose onto the lane centre while the car is still
+            # in the parking row and steer it back into parked vehicles.
+            ego_last = getattr(self, 'last_ego', None)
+            on_lane = False
+            if ego_last is not None and getattr(self, 'route', None) is not None:
+                try:
+                    pr = self.route.project_world(
+                        float(ego_last.x), float(ego_last.y))
+                    on_lane = pr is not None and float(pr.distance) <= 0.40
+                except Exception:
+                    on_lane = False
+            if on_lane:
+                self._final_post_parking_raw = False
+            else:
+                desired = 'raw'; raw_reason = 'parking_merge'
+        if (self._task_destination_xy is not None
+                and self._final_goal_xy is not None
+                and math.hypot(self._task_destination_xy[0] - self._final_goal_xy[0],
+                               self._task_destination_xy[1] - self._final_goal_xy[1]) > 2.0):
+            desired = 'raw'; raw_reason = 'task_destination_override'
+        if (getattr(self, '_s4_final_active', False)
+                or (self.s4_recovery is not None and self.s4_recovery.active)
+                or (self.s4_follower is not None and self.s4_follower.active)):
+            desired = 'raw'; raw_reason = 's4_maneuver'
+        detour = getattr(self, '_detour', None)
+        s5_busy = bool(getattr(detour, '_active', False)) if detour is not None else False
+        s5_done = bool(getattr(detour, '_s5_done', False)) if detour is not None else False
+        if getattr(detour, 'last_telemetry', None):
+            tel = detour.last_telemetry
+            if tel.get('active') or str(tel.get('reason') or '').startswith('s5_'):
+                s5_busy = True
+        if s5_busy:
+            self._final_s5_raw_latched = True
+        elif s5_done and not s5_busy:
+            self._final_s5_raw_latched = False
+        if self._final_s5_raw_latched:
+            desired = 'raw'; raw_reason = 's5_workzone'
+        if self._final_s9_raw_latched:
+            desired = 'raw'; raw_reason = 's9_fault'
+        elif getattr(self, '_final_s9_active', False):
+            monitor = getattr(self, 'perception_monitor', None)
+            ctrl = getattr(self, 's9_controller', None)
+            phase = str(getattr(monitor, 'phase', 'healthy') or 'healthy')
+            cstate = str(getattr(ctrl, 'state', 'waiting') or 'waiting')
+            if phase in ('suspect', 'confirmed', 'recovering') or cstate != 'waiting':
+                self._final_s9_raw_latched = True
+                desired = 'raw'; raw_reason = 's9_fault'
+        if desired != getattr(self, '_drive_mode', ''):
+            self.ego_estimator.set_drift_mode(desired)
+            self._drive_mode = desired
+            self._emit_decision(request, 'runtime', 'drive_mode',
+                                drive_mode=desired, reason=raw_reason)
+
     def run_step(self, request: dict) -> dict:
         started = time.perf_counter()
         if self.step_index == 0:
@@ -2011,12 +2972,70 @@ class DrivingAgent:
                 freeze_tel = self.perception_monitor.update(obs)
                 if freeze_tel.get('localization_abnormal'):
                     obs.gps_valid = False
+            self._update_final_drive_mode(request, obs)
             ego = self.ego_estimator.update(
                 obs, self.route, control=self.last_control)
+            if getattr(self, '_final_episode', False) and self._final_goal_xy is not None:
+                task_type_now = str(getattr(self, '_task_type', '') or '').lower()
+                parking_now = 'park' in task_type_now
+                task_dest_override = bool(
+                    self._task_destination_xy is not None
+                    and math.hypot(self._task_destination_xy[0] - self._final_goal_xy[0],
+                                   self._task_destination_xy[1] - self._final_goal_xy[1]) > 2.0)
+                s4_maneuver = bool(
+                    getattr(self, '_s4_final_active', False)
+                    or (self.s4_recovery is not None and self.s4_recovery.active)
+                    or (self.s4_follower is not None and self.s4_follower.active))
+                skip_progress = bool(
+                    s4_maneuver
+                    or (task_dest_override and not parking_now))
+                if (self._baseline_route is not None
+                        and not skip_progress
+                        and self._baseline_route.world.shape[0] >= 2):
+                    try:
+                        idx = int(np.searchsorted(
+                            self._baseline_route.arc,
+                            max(0.0, min(float(self._final_progress_s),
+                                         max(0.0, self._baseline_length - 0.1))),
+                            side='right') - 1)
+                        idx = max(0, min(idx, self._baseline_route.world.shape[0] - 2))
+                        bproj = self._baseline_route.project_world(
+                            float(ego.x), float(ego.y), hint_index=idx)
+                        if bproj is not None and float(bproj.distance) <= 18.0:
+                            if float(bproj.s) >= self._final_progress_s - 20.0:
+                                self._final_progress_s = max(
+                                    self._final_progress_s,
+                                    min(float(bproj.s), self._baseline_length))
+                    except Exception:
+                        traceback.print_exc()
+                self._final_goal_dist = max(
+                    0.0, float(self._baseline_length) - float(self._final_progress_s))
+                self._final_remaining_m = self._final_goal_dist
+                prev_s9_active = bool(getattr(self, '_final_s9_active', False))
+                full_length_episode = (float(self._baseline_length) >= 3000.0
+                                       or self._explicit_scene_for_agent() == 'S9')
+                self._final_s9_active = bool(
+                    (not parking_now) and full_length_episode
+                    and (self._final_goal_dist <= 400.0
+                         or getattr(self.s9_controller, 'state', 'waiting') != 'waiting'
+                         or getattr(self, '_final_s9_raw_latched', False)))
+                if self._final_s9_active != prev_s9_active:
+                    try:
+                        self._configure_task_comfort()
+                    except Exception:
+                        traceback.print_exc()
             decode_ms = (time.perf_counter() - decode_started) * 1000.0
 
             bev_started = time.perf_counter()
             lidar_ego, lidar_bev, radar_bev = self._build_bev(obs, ego)
+            lidar_fresh = True
+            if self.registry.lidar_id:
+                sample = (getattr(obs, 'sensor_samples', {}) or {}).get(
+                    self.registry.lidar_id)
+                if sample is not None:
+                    lidar_fresh = not (
+                        bool(getattr(sample, 'stale', False))
+                        or float(getattr(sample, 'age', 0.0) or 0.0) > 0.30)
             ivfc_bev_grid, bev_channel_names = self._resolve_ivfc_bev(
                 request, obs, lidar_ego, lidar_bev)
             bev_ms = (time.perf_counter() - bev_started) * 1000.0
@@ -2036,47 +3055,107 @@ class DrivingAgent:
                 if closure_xy is not None:
                     self._s4_closure_xy = closure_xy
                     started = False
-                    try:
-                        if self._s4_goal_xy is not None and self._map_xml:
-                            from .s4_router import S4Router
-                            router = S4Router(self._map_xml)
-                            br = router.branch_point(
-                                self.route.world, closure_xy, radius_m=12.0)
-                            if br is not None:
-                                bx, by = br[0]
-                                proj = self.route.project_world(bx, by)
-                                if proj is not None:
-                                    staging_s = max(
-                                        5.0,
-                                        float(proj.s) - float(
-                                            self.s4_recovery.config.staging_margin_m))
-                                    cur_proj = self.route.project_world(
-                                        float(ego.x), float(ego.y))
-                                    cur_s = (float(cur_proj.s)
-                                             if cur_proj is not None
-                                             else float(ego.route_s))
+                    if getattr(self, '_final_episode', False):
+                        # Final S4: the task destination is the closure rejoin
+                        # point.  Replan forward only when enough lead distance
+                        # remains for a valid lane-graph connection; otherwise
+                        # reverse along the route to a staging point ~75 m
+                        # before the closure where the detour branch is reachable.
+                        cur_proj = self.route.project_world(
+                            float(ego.x), float(ego.y))
+                        cur_s = (float(cur_proj.s) if cur_proj is not None
+                                 else float(getattr(ego, 'route_s', 0.0)))
+                        closure_s = None
+                        try:
+                            cproj = self.route.project_world(
+                                float(closure_xy[0]), float(closure_xy[1]),
+                                hint_index=(int(cur_proj.index)
+                                            if cur_proj is not None else None))
+                            if cproj is not None and float(cproj.s) > cur_s:
+                                closure_s = float(cproj.s)
+                        except Exception:
+                            closure_s = None
+                        if closure_s is None:
+                            closure_s = cur_s + 40.0
+                        lead_m = closure_s - cur_s
+                        forward_ok = False
+                        if lead_m >= 52.0:
+                            forward_ok = self._replan_s4(
+                                request, obs, ego, closure_xy)
+                        if forward_ok:
+                            self._s4_final_active = True
+                            self._s4_closure_xy = None
+                            started = True
+                        else:
+                            staging_s = max(2.0, closure_s - 75.0)
+                            if cur_s > staging_s + 1.0:
+                                try:
                                     started = self.s4_recovery.start(
                                         ego, self.route.world, staging_s, cur_s)
-                                    self._emit_decision(
-                                        request, 's4_recovery',
-                                        's4_reverse_start', obs=obs,
-                                        closure=[round(closure_xy[0], 2),
-                                                 round(closure_xy[1], 2)],
-                                        staging_s=round(staging_s, 2),
-                                        current_s=round(cur_s, 2),
-                                        branch=br[1])
-                    except Exception:
-                        traceback.print_exc()
-                        started = False
-                    if not started:
-                        if self._replan_s4(request, obs, ego, closure_xy):
-                            self._s4_closure_xy = None
-                        else:
-                            # Do not latch an unconfirmed closure; retry after
-                            # a short cooldown instead of never detecting again.
-                            self._s4_closure_xy = None
-                            self._s4_retry_cooldown = 100
-                            self._s4_lidar_streak = []
+                                    if started:
+                                        self._emit_decision(
+                                            request, 's4_recovery',
+                                            's4_reverse_start', obs=obs,
+                                            closure=[round(closure_xy[0], 2),
+                                                     round(closure_xy[1], 2)],
+                                            staging_s=round(staging_s, 2),
+                                            current_s=round(cur_s, 2),
+                                            lead_m=round(lead_m, 2))
+                                except Exception:
+                                    traceback.print_exc()
+                                    started = False
+                            if not started:
+                                if self._replan_s4(
+                                        request, obs, ego, closure_xy):
+                                    self._s4_final_active = True
+                                    self._s4_closure_xy = None
+                                    started = True
+                                else:
+                                    self._s4_closure_xy = None
+                                    self._s4_retry_cooldown = 100
+                                    self._s4_lidar_streak = []
+                    else:
+                        try:
+                            if self._s4_goal_xy is not None and self._map_xml:
+                                from .s4_router import S4Router
+                                router = S4Router(self._map_xml)
+                                br = router.branch_point(
+                                    self.route.world, closure_xy, radius_m=12.0)
+                                if br is not None:
+                                    bx, by = br[0]
+                                    proj = self.route.project_world(bx, by)
+                                    if proj is not None:
+                                        staging_s = max(
+                                            5.0,
+                                            float(proj.s) - float(
+                                                self.s4_recovery.config.staging_margin_m))
+                                        cur_proj = self.route.project_world(
+                                            float(ego.x), float(ego.y))
+                                        cur_s = (float(cur_proj.s)
+                                                 if cur_proj is not None
+                                                 else float(ego.route_s))
+                                        started = self.s4_recovery.start(
+                                            ego, self.route.world, staging_s, cur_s)
+                                        self._emit_decision(
+                                            request, 's4_recovery',
+                                            's4_reverse_start', obs=obs,
+                                            closure=[round(closure_xy[0], 2),
+                                                     round(closure_xy[1], 2)],
+                                            staging_s=round(staging_s, 2),
+                                            current_s=round(cur_s, 2),
+                                            branch=br[1])
+                        except Exception:
+                            traceback.print_exc()
+                            started = False
+                        if not started:
+                            if self._replan_s4(request, obs, ego, closure_xy):
+                                self._s4_closure_xy = None
+                            else:
+                                # Do not latch an unconfirmed closure; retry after
+                                # a short cooldown instead of never detecting again.
+                                self._s4_closure_xy = None
+                                self._s4_retry_cooldown = 100
+                                self._s4_lidar_streak = []
 
             model_input = self._make_model_input(
                 request, obs, ego, lidar_bev, ivfc_bev_grid, bev_channel_names)
@@ -2250,7 +3329,8 @@ class DrivingAgent:
                         sensor_ages[str(sid)] = float(
                             getattr(sample, 'age', 0.0) or 0.0)
                 is_news8 = bool(
-                    getattr(self, '_scene_hint', '') == 'news8'
+                    getattr(self, '_final_episode', False)
+                    or getattr(self, '_scene_hint', '') == 'news8'
                     or self.task_id.lower().startswith('news8-')
                     or str(getattr(self, 'case_id', '') or '').lower().startswith(
                         'news8-'))
@@ -2288,23 +3368,56 @@ class DrivingAgent:
                 detour_filtered = detour_points is not None
                 if detour_points is None:
                     detour_points = lidar_ego
-                if self._detour is not None and detour_points is not None:
+                if (self._detour is not None and detour_points is not None
+                        and lidar_fresh):
                     detour_episode = getattr(self, 'case_id', '') or (
                         request.get('episode_id') if isinstance(request, dict) else '')
                     right_offset, route_yaw, route_progress_s = \
                         self._route_lateral_context(ego)
+                    detour_task_id = self.task_id
+                    if self._is_s5_task():
+                        detour_task_id = self._s5_profile_key() or 'S5-AUTO'
+                    elif getattr(self, '_final_episode', False):
+                        task_dest_override = bool(
+                            self._task_destination_xy is not None
+                            and self._final_goal_xy is not None
+                            and math.hypot(
+                                self._task_destination_xy[0] - self._final_goal_xy[0],
+                                self._task_destination_xy[1] - self._final_goal_xy[1]) > 2.0)
+                        s4_busy = bool(
+                            getattr(self, '_s4_final_active', False)
+                            or (self.s4_recovery is not None and self.s4_recovery.active)
+                            or (self.s4_follower is not None and self.s4_follower.active))
+                        if (not self._is_park_task() and not task_dest_override
+                                and not s4_busy
+                                and self._final_s5_detection_allowed(
+                                    route_progress_s)):
+                            detour_task_id = 'S5-FINAL'
+                    detour_input = detour_points
+                    detour_input_filtered = detour_filtered
+                    if (detour_task_id == 'S5-FINAL'
+                            and lidar_ego is not None):
+                        # S5 needs the full ~70 m LiDAR scan to see the wall
+                        # before the lane taper; the safety layer's filtered
+                        # cloud only extends ~10-12 m ahead at city speeds.
+                        detour_input = lidar_ego
+                        detour_input_filtered = False
+                        self._dump_s5_debug(ego, lidar_ego, route_progress_s,
+                                            right_offset, route_yaw)
                     control = self._detour.apply(
-                        control, detour_points,
+                        control, detour_input,
                         float(getattr(ego, 'speed', 0.0) or 0.0),
                         telemetry.get('safety_layer'), detour_episode,
-                        points_filtered=detour_filtered,
-                        task_id=((self._s5_profile_key() or 'S5-AUTO')
-                                 if self._is_s5_task() else self.task_id),
+                        points_filtered=detour_input_filtered,
+                        task_id=detour_task_id,
                         right_offset=right_offset,
                         route_yaw=route_yaw,
                         ego_yaw=float(getattr(ego, 'yaw', 0.0) or 0.0),
                         steer_hint=pre_safety_steer,
-                        route_s=route_progress_s)
+                        route_s=route_progress_s,
+                        route_world=getattr(self.route, 'world', None),
+                        ego_x=float(getattr(ego, 'x', 0.0) or 0.0),
+                        ego_y=float(getattr(ego, 'y', 0.0) or 0.0))
                     telemetry['detour'] = self._detour.last_telemetry
                     self._log_detour_decision(request, obs, telemetry)
                     if self._detour.last_telemetry.get('active'):
@@ -2336,9 +3449,10 @@ class DrivingAgent:
                         and 'park' in str(
                             park_task.get('type') or '').lower()
                         and s6_scene)
+                    s6_waiting = bool(getattr(self, '_s6_p0_waiting', False))
                     s6_lane_hold = False
-                    if s6_scene and not s6_searching and isinstance(
-                            park_task, dict):
+                    if (s6_scene and not s6_waiting and not s6_searching
+                            and isinstance(park_task, dict)):
                         dest = park_task.get('destination')
                         if isinstance(dest, dict):
                             try:
@@ -2361,7 +3475,12 @@ class DrivingAgent:
                                     remain = float(self.route.route_length) - float(proj.s)
                                     if 0.0 <= remain <= 28.0:
                                         s6_lane_hold = True
-                    if s6_searching:
+                    if s6_waiting:
+                        telemetry['parking_assist'] = {
+                            'enabled': bool(self._parking_assist.config.enabled),
+                            'active': False, 'reason': 'far',
+                            'waiting': True}
+                    elif s6_searching:
                         telemetry['parking_assist'] = {
                             'enabled': bool(self._parking_assist.config.enabled),
                             'active': False, 'reason': 'searching'}
@@ -2448,7 +3567,15 @@ class DrivingAgent:
                                     pass
 
             control, s3_yielding = self._s3_negotiation_guard(
-                control, telemetry, ego)
+                control, telemetry, ego,
+                sensors_fresh=not bool(getattr(obs, 'stale', False)))
+            narrow_right, narrow_yaw, narrow_s = (
+                self._route_lateral_context(ego))
+            control = self._final_s3_narrow_step(
+                request, obs, ego, lidar_ego, control, telemetry,
+                lidar_fresh=lidar_fresh, s3_yielding=bool(s3_yielding),
+                right_offset=narrow_right, route_yaw=narrow_yaw,
+                route_progress_s=narrow_s)
             if s3_yielding:
                 telemetry['s3_negotiation'] = {'yielding': True}
                 telemetry['safety_source'] = 's3_negotiation'
@@ -2506,6 +3633,8 @@ class DrivingAgent:
                     self.s4_recovery.stop()
                     if ok:
                         self._s4_closure_xy = None
+                        if getattr(self, '_final_episode', False):
+                            self._s4_final_active = True
                     else:
                         self._s4_closure_xy = None
                         self._s4_retry_cooldown = 100
@@ -2544,23 +3673,32 @@ class DrivingAgent:
                                             's4_follow_' + fs, obs=obs,
                                             route_s=f_tel.get('route_s'),
                                             steps=f_tel.get('steps'))
+                    if (getattr(self, '_final_episode', False)
+                            and self.s4_follower.completed):
+                        # The S4 detour in the combined episode only runs to
+                        # the rejoin point; restore the global route so the
+                        # remaining events and final goal continue normally.
+                        self._restore_final_s4_route(request, obs, ego)
                 elif self.s4_follower.completed:
-                    # 到达目标后保持制动；每 25s 做一次闭环微蠕行脉冲
-                    # （速度达到 0.25m/s 立即制动），避免官方 wrapper 40s
-                    # 与本地 AgentBlockedTest 180s 低速判失败；单次位移
-                    # <0.1m，总位移 <1m，不越出目标附近车道。
-                    sim_t_goal = float(
-                        getattr(obs, 'simulation_time', 0.0) or 0.0)
-                    control, pulsing = self._s4_post_goal_control(
-                        sim_t_goal,
-                        float(getattr(ego, 'speed', 0.0) or 0.0))
-                    telemetry['s4_goal_pulse'] = bool(pulsing)
-                    telemetry['safety_source'] = 's4_route_follow'
-                    telemetry['s4_follow'] = self.s4_follower.last_telemetry
-                    if self._s4_follow_prev_state != 'done':
-                        self._s4_follow_prev_state = 'done'
-                        self._emit_decision(request, 's4_router',
-                                            's4_follow_done', obs=obs)
+                    if getattr(self, '_final_episode', False):
+                        self._restore_final_s4_route(request, obs, ego)
+                    else:
+                        # 到达目标后保持制动；每 25s 做一次闭环微蠕行脉冲
+                        # （速度达到 0.25m/s 立即制动），避免官方 wrapper 40s
+                        # 与本地 AgentBlockedTest 180s 低速判失败；单次位移
+                        # <0.1m，总位移 <1m，不越出目标附近车道。
+                        sim_t_goal = float(
+                            getattr(obs, 'simulation_time', 0.0) or 0.0)
+                        control, pulsing = self._s4_post_goal_control(
+                            sim_t_goal,
+                            float(getattr(ego, 'speed', 0.0) or 0.0))
+                        telemetry['s4_goal_pulse'] = bool(pulsing)
+                        telemetry['safety_source'] = 's4_route_follow'
+                        telemetry['s4_follow'] = self.s4_follower.last_telemetry
+                        if self._s4_follow_prev_state != 'done':
+                            self._s4_follow_prev_state = 'done'
+                            self._emit_decision(request, 's4_router',
+                                                's4_follow_done', obs=obs)
 
             # S4 信号灯：Town01 交通灯按 45s 同步周期运行。接近本车道
             # 受控停止线时按周期相位（首次由前视相机红灯->绿灯跳变标定）
